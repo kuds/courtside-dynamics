@@ -2136,7 +2136,12 @@ class InfoDictEvalCallback(BaseCallback):
         # SB3 appends ".zip" only to a path without a suffix; the
         # temporary's ".tmp-<pid>" keeps it as given.
         artifact_paths = {"best_model.zip": staged.stage(model_path)}
-        self.model.save(artifact_paths["best_model.zip"])
+        from courtside_dynamics.callbacks.performance_gate import (
+            restore_paused_gradient_steps,
+        )
+
+        with restore_paused_gradient_steps(self.model):
+            self.model.save(artifact_paths["best_model.zip"])
         get_vec_norm = getattr(self.model, "get_vec_normalize_env", None)
         vec_norm = get_vec_norm() if get_vec_norm is not None else None
         if vec_norm is not None:

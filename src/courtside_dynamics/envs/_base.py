@@ -113,6 +113,17 @@ class CourtsideMujocoEnv(MujocoEnv):
         frame_skip: int = 5,
         **kwargs: Any,
     ) -> None:
+        if isinstance(episode_len, bool) or not isinstance(
+            episode_len, (int, np.integer)
+        ):
+            raise TypeError(
+                f"episode_len must be a positive integer, got {episode_len!r}"
+            )
+        resolved_episode_len = int(episode_len)
+        if resolved_episode_len < 1:
+            raise ValueError(
+                f"episode_len must be at least 1, got {resolved_episode_len}"
+            )
         observation_space = Box(
             low=-np.inf, high=np.inf, shape=(obs_dim,), dtype=np.float64
         )
@@ -123,7 +134,7 @@ class CourtsideMujocoEnv(MujocoEnv):
             observation_space=observation_space,
             **kwargs,
         )
-        self.episode_len = int(episode_len)
+        self.episode_len = resolved_episode_len
         self.step_number = 0
         # Most recent fully finite observation, echoed back if the
         # simulator ever produces a nonfinite state: a single NaN

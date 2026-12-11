@@ -389,6 +389,50 @@ class SubprocEvalVecEnv(SubprocVecEnv):
         )
         return obs_batch, rewards, dones, infos
 
+    def close(self) -> None:
+        safe_close_subproc_vec_env(self)
+
+
+def safe_close_subproc_vec_env(vec_env: SubprocVecEnv) -> None:
+    """Close a ``SubprocVecEnv`` safely even when workers died on SIGINT.
+
+    Stock SB3 ``SubprocVecEnv.close()`` sends ``("close", None)`` without
+    guarding dead pipes and leaves ``self.closed = False`` if any send/recv
+    raises ``BrokenPipeError``/``EOFError``, turning a Ctrl-C interrupt into a
+    secondary crash during teardown and leaking surviving workers/pipes
+    (``ppo-1``).
+    """
+    if vec_env.closed:
+        return
+    try:
+        if vec_env.waiting:
+            for remote in vec_env.remotes:
+                try:
+                    remote.recv()
+                except (BrokenPipeError, EOFError, OSError):
+                    pass
+            vec_env.waiting = False
+        for remote in vec_env.remotes:
+            try:
+                remote.send(("close", None))
+            except (BrokenPipeError, EOFError, OSError):
+                pass
+        for process in vec_env.processes:
+            try:
+                process.join(timeout=5.0)
+                if process.is_alive():
+                    process.terminate()
+                    process.join(timeout=5.0)
+            except (OSError, ValueError):
+                pass
+        for remote in vec_env.remotes:
+            try:
+                remote.close()
+            except OSError:
+                pass
+    finally:
+        vec_env.closed = True
+
 
 def unwrap_frozen_normalizers(
     eval_env: Any,

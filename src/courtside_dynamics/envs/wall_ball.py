@@ -395,6 +395,29 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
             **kwargs,
         )
 
+        for name, value in (
+            ("min_force", min_force),
+            ("serve_speed", serve_speed),
+            ("serve_speed_jitter", serve_speed_jitter),
+            ("paddle_hit_bonus", paddle_hit_bonus),
+            ("track_shaping_scale", track_shaping_scale),
+            ("out_of_bounds_penalty", out_of_bounds_penalty),
+            ("double_bounce_penalty", double_bounce_penalty),
+            ("stall_penalty", stall_penalty),
+            ("floor_bounce_min_speed", floor_bounce_min_speed),
+        ):
+            if not np.isfinite(value) or float(value) < 0.0:
+                raise ValueError(f"{name} must be finite and non-negative")
+        if not np.isfinite(serve_lob):
+            raise ValueError("serve_lob must be finite")
+        if (
+            isinstance(stall_steps, bool)
+            or not isinstance(stall_steps, (int, np.integer))
+            or int(stall_steps) < 1
+        ):
+            raise ValueError(
+                f"stall_steps must be a positive integer, got {stall_steps!r}"
+            )
         self.min_force = float(min_force)
         self.serve_speed = float(serve_speed)
         self.serve_lob = float(serve_lob)
@@ -406,10 +429,14 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # angled receive states -- which a rallying agent otherwise
         # only creates itself, several exchanges in -- into the serve
         # distribution from step one.
-        if not 0.0 < serve_vy_min <= serve_vy_max:
+        if (
+            not np.isfinite(serve_vy_min)
+            or not np.isfinite(serve_vy_max)
+            or not 0.0 < serve_vy_min <= serve_vy_max
+        ):
             raise ValueError(
                 "serve_vy_min must satisfy 0 < serve_vy_min <= "
-                f"serve_vy_max, got ({serve_vy_min}, {serve_vy_max})"
+                f"serve_vy_max with finite values, got ({serve_vy_min}, {serve_vy_max})"
             )
         self.serve_vy_min = float(serve_vy_min)
         self.serve_vy_max = float(serve_vy_max)
@@ -1654,12 +1681,16 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # would otherwise poison the reward and the pending total.
         ball_pos = np.array(self.data.joint("ball_x").qpos[:3])
         paddle_head_pos = np.array(self.data.body("paddle_head").xpos)
-        # Clearing the outgoing baseline on every incoming step is what
-        # keeps the two windows from leaking into each other: whichever
-        # step flips ``_returning`` to False finds it None and starts a
-        # fresh potential, so no reset bookkeeping is needed at the four
-        # sites that flip the flag.
-        if self._returning:
+        # Clearing the outgoing baseline whenever the incoming leg is active
+        # or the return gate is shut (matching accept_wall_contact: e.g. after
+        # a softened early touch in one_bounce mode, where _paddle_hit_since_last_wall
+        # stays False and _rally_phase stays _AWAIT_BOUNCE) keeps the two
+        # windows from leaking into each other and stops an early touch from
+        # paying outgoing wall-approach shaping with the gate shut.
+        outgoing_gate_open = self._paddle_hit_since_last_wall and (
+            self.rally_style == "open" or self._rally_phase == _AWAIT_WALL
+        )
+        if self._returning or not outgoing_gate_open:
             self._prev_ball_to_wall = None
         if (
             self._returning
@@ -1679,6 +1710,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
                 self._prev_paddle_to_ball = dist
         elif (
             not self._returning
+            and outgoing_gate_open
             and style_violation_reason is None
             and not double_bounce_latched
             and self.return_shaping_scale > 0.0
@@ -1741,7 +1773,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
             or double_bounce
             or stalled
         )
-        truncated = self.step_number >= self.episode_len
+        truncated = bool(not terminated and self.step_number >= self.episode_len)
 
         # Mutually-exclusive termination cause, in priority order, so the
         # per-episode fractions in eval aggregation partition cleanly (sum
@@ -2033,6 +2065,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # shaping and the policy has to find the ball cold.
         self._returning = True
         self._prev_paddle_to_ball = None
+        self._prev_ball_to_wall = None
         self._pending_shaping = 0.0
         self._pending_bonus = 0.0
         self._recoverable_bounce_eligible = False

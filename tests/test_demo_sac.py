@@ -691,3 +691,145 @@ class TestObservationFingerprint:
         assert library["observation_names_sha256"] == observation_names_sha256(
             layout
         )
+
+
+class TestDemoSACTrack22Hardening:
+    def test_load_enforces_sha256_pin_on_same_and_different_libraries(
+        self, venv, tmp_path
+    ):
+        """DemoSAC.load(..., demo_library_sha256=pin) verifies the pin for both
+        same-library reloads (prefix or full) and library-path overrides."""
+        lib1, _ = _synthetic_library(tmp_path / "lib1.pkl", venv, seed=0)
+        lib2, _ = _synthetic_library(tmp_path / "lib2.pkl", venv, seed=1)
+        sha1 = hashlib.sha256(open(lib1, "rb").read()).hexdigest()
+        sha2 = hashlib.sha256(open(lib2, "rb").read()).hexdigest()
+        assert sha1 != sha2
+
+        model = DemoSAC(
+            "MlpPolicy", venv, demo_library=lib1, demo_fraction=0.25, **_SMALL
+        )
+        ckpt = tmp_path / "demo_model.zip"
+        model.save(str(ckpt))
+
+        # Swapping library with a wrong pin must refuse loudly (previously
+        # _setup_model silently overwrote the pin without checking).
+        with pytest.raises(ValueError, match="does not match the pinned"):
+            DemoSAC.load(
+                str(ckpt),
+                env=venv,
+                demo_library=lib2,
+                demo_library_sha256=sha1[:12],
+            )
+        # Swapping library with a valid 8-char prefix pin succeeds and banks
+        # the full sha256.
+        swapped = DemoSAC.load(
+            str(ckpt),
+            env=venv,
+            demo_library=lib2,
+            demo_library_sha256=sha2[:8],
+        )
+        assert swapped.demo_library_sha256 == sha2
+        swapped.learn(total_timesteps=8)
+
+        # Swapping library without a pin still succeeds and banks lib2's digest.
+        swapped_unpinned = DemoSAC.load(str(ckpt), env=venv, demo_library=lib2)
+        assert swapped_unpinned.demo_library_sha256 == sha2
+
+        # Reloading the same library with a valid 8-char prefix pin succeeds
+        # (previously _load_demo_library used != instead of startswith).
+        reloaded = DemoSAC.load(
+            str(ckpt), env=venv, demo_library_sha256=sha1[:8]
+        )
+        assert reloaded.demo_library_sha256 == sha1
+        reloaded.learn(total_timesteps=8)
+
+        # Reloading the same library with a mismatched or malformed pin refuses.
+        with pytest.raises(ValueError, match="does not match the pinned"):
+            DemoSAC.load(str(ckpt), env=venv, demo_library_sha256=sha2[:12])
+        with pytest.raises(ValueError, match="lowercase hex, 8 to 64"):
+            DemoSAC.load(str(ckpt), env=venv, demo_library_sha256="BADPIN")
+
+    def test_demo_library_env_kwargs_validated_against_training_env(
+        self, venv, tmp_path
+    ):
+        """artifacts-demo-1: a demo library's recorded env_kwargs must match
+        the training env (ignoring render-only kwargs)."""
+        path, _ = _synthetic_library(tmp_path / "lib.pkl", venv)
+        with open(path, "rb") as f:
+            library = pickle.load(f)
+
+        # Matching episode_len + render-only kwarg loads cleanly.
+        matching = tmp_path / "matching.pkl"
+        with open(matching, "wb") as f:
+            pickle.dump(
+                {
+                    **library,
+                    "env_kwargs": {"episode_len": 750, "render_mode": "rgb_array"},
+                },
+                f,
+            )
+        model = DemoSAC(
+            "MlpPolicy",
+            venv,
+            demo_library=str(matching),
+            demo_fraction=0.25,
+            **_SMALL,
+        )
+        model._ensure_demo_loaded()
+
+        # Mismatched task/reward kwarg is refused loudly.
+        mismatched = tmp_path / "mismatched.pkl"
+        with open(mismatched, "wb") as f:
+            pickle.dump(
+                {**library, "env_kwargs": {"episode_len": 999}},
+                f,
+            )
+        bad_model = DemoSAC(
+            "MlpPolicy",
+            venv,
+            demo_library=str(mismatched),
+            demo_fraction=0.25,
+            **_SMALL,
+        )
+        with pytest.raises(ValueError, match="different env_kwargs.*episode_len"):
+            bad_model._ensure_demo_loaded()
+
+        # Malformed env_kwargs type is refused.
+        malformed = tmp_path / "malformed.pkl"
+        with open(malformed, "wb") as f:
+            pickle.dump({**library, "env_kwargs": "bad"}, f)
+        with pytest.raises(ValueError, match="malformed env_kwargs"):
+            DemoSAC(
+                "MlpPolicy",
+                venv,
+                demo_library=str(malformed),
+                demo_fraction=0.25,
+                **_SMALL,
+            )._ensure_demo_loaded()
+
+    @pytest.mark.parametrize("bad_confirm_step", [-1, 12, 99, True, "3", None])
+    def test_to_confirm_window_rejects_invalid_confirm_step(
+        self, venv, tmp_path, bad_confirm_step
+    ):
+        path, _ = _synthetic_library(tmp_path / "lib.pkl", venv, steps=12)
+        with open(path, "rb") as f:
+            library = pickle.load(f)
+        if bad_confirm_step is None:
+            del library["trajectories"][1]["confirm_step"]
+            match = "lacks 'confirm_step'"
+        else:
+            library["trajectories"][1]["confirm_step"] = bad_confirm_step
+            match = "invalid confirm_step"
+        bad_path = tmp_path / "bad_confirm.pkl"
+        with open(bad_path, "wb") as f:
+            pickle.dump(library, f)
+        model = DemoSAC(
+            "MlpPolicy",
+            venv,
+            demo_library=str(bad_path),
+            demo_fraction=0.25,
+            demo_window="to_confirm",
+            **_SMALL,
+        )
+        with pytest.raises(ValueError, match=match):
+            model._ensure_demo_loaded()

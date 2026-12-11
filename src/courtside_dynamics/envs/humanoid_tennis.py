@@ -1149,7 +1149,57 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
         return False, False, False, False
 
     def step(self, action):
-        self.do_simulation(action, self.frame_skip)
+        action_array = np.asarray(action, dtype=np.float64)
+        if action_array.shape != (self.model.nu,):
+            raise ValueError(
+                f"action must have shape {(self.model.nu,)}, got {action_array.shape}"
+            )
+        if not bool(np.isfinite(action_array).all()) or (
+            not self._physics_state_is_finite()
+        ):
+            # A nonfinite action or pre-step physics state must never enter
+            # MuJoCo: skip simulation, emit a NONFINITE_STATE rules transition,
+            # claw back pending shaping, and echo the last finite observation
+            # (matching BallBalance, BallBounce, WallBall, and PaddleTennis).
+            self.step_number += 1
+            self._latest_event_batch = TennisStepEventBatch(
+                control_step=self.step_number,
+                substeps_sampled=0,
+                events=(),
+                contact_peaks={},
+                active_contact_latches=frozenset(),
+            )
+            latest_substep = self._state_machine.snapshot().last_event_substep
+            transition = self._state_machine.advance(
+                [
+                    RallyEvent(
+                        kind=RallyEventKind.NONFINITE_STATE,
+                        substep=max(0, latest_substep + 1),
+                    )
+                ],
+                contact_peaks={},
+            )
+            observation = self._record_or_echo_observation(self._get_obs(), True)
+            reward, reward_info = self._reward(
+                transition,
+                True,
+                stage_success_now=False,
+                target_miss_terminal=False,
+            )
+            info = self._build_step_info(
+                transition,
+                reward_info=reward_info,
+                terminated=True,
+                truncated=False,
+                observation_sanitized=True,
+                stage_success_terminal=False,
+                target_miss_terminal=False,
+            )
+            if self.render_mode == "human":
+                self.render()
+            return observation, reward, True, False, info
+
+        self.do_simulation(action_array, self.frame_skip)
         self.step_number += 1
 
         # Inspect all observation-producing MuJoCo fields before reducing the
@@ -1216,12 +1266,9 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
             or stage_success_terminal
             or target_miss_terminal
         )
-        # A stage outcome on the final control step is a terminal task result,
-        # not an ambiguous simultaneous timeout.
-        truncated = bool(
-            self.step_number >= self.episode_len
-            and not (stage_success_terminal or target_miss_terminal)
-        )
+        # Any terminal outcome (rules fault, unsafe state, or curriculum
+        # outcome) on the final control step takes precedence over timeout.
+        truncated = bool(not terminated and self.step_number >= self.episode_len)
         reward, reward_info = self._reward(
             transition,
             terminated or truncated,
@@ -1271,20 +1318,35 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
         rew_clawback = 0.0
         rew_fault = 0.0
 
-        # A volley may confirm the previous player's pending return and open a
-        # new one in the same substep.  Commit old escrow before adding new.
-        for side in transition.confirmed_returns:
-            if (
-                self.curriculum_config is None
-                or self.curriculum_config.objective
-                is not StageObjective.VALID_TARGET_RETURN
-                or stage_success_now
-            ):
-                self._pending_shaping[side] = 0.0
-        for side in transition.valid_racket_hits:
-            amount = self.reward_config.valid_hit_shaping
-            rew_shaping += amount
-            self._pending_shaping[side] += amount
+        # Commit confirms and open new hits in exact hit-confirm order:
+        # if a side already had an unconfirmed shot entering this step, its
+        # first confirm commits that prior escrow (leaving any later same-step
+        # hit pending); if not, a same-step confirm commits the hit from this
+        # very step rather than trapping it in escrow.
+        confirm_commits = (
+            self.curriculum_config is None
+            or self.curriculum_config.objective
+            is not StageObjective.VALID_TARGET_RETURN
+            or stage_success_now
+        )
+        amount = self.reward_config.valid_hit_shaping
+        for side in (CourtSide.A, CourtSide.B):
+            n_hits = sum(1 for s in transition.valid_racket_hits if s is side)
+            n_confirms = (
+                sum(1 for s in transition.confirmed_returns if s is side)
+                if confirm_commits
+                else 0
+            )
+            rew_shaping += amount * n_hits
+            if n_confirms > 0:
+                if transition.before.pending_return_hitter is side:
+                    self._pending_shaping[side] = 0.0
+                    unconfirmed_new = max(0, n_hits - (n_confirms - 1))
+                else:
+                    unconfirmed_new = max(0, n_hits - n_confirms)
+                self._pending_shaping[side] += amount * unconfirmed_new
+            elif n_hits > 0:
+                self._pending_shaping[side] += amount * n_hits
 
         if episode_done:
             pending = sum(self._pending_shaping.values())

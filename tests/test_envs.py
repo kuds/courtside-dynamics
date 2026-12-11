@@ -4208,3 +4208,200 @@ class TestSharedBaseGuards:
             assert np.array_equal(obs, healthy_obs)
         finally:
             env.close()
+
+
+class TestTrack22EnvAndAssetInvariants:
+    @pytest.mark.parametrize(
+        "env_cls",
+        [
+            BallBalanceEnv,
+            BallBounceEnv,
+            WallBallEnv,
+            PaddleTennisEnv,
+            HumanoidTennisCoopEnv,
+        ],
+    )
+    @pytest.mark.parametrize("bad_len", [0, -1, True, False, 1.5])
+    def test_episode_len_rejects_invalid_values_across_all_envs(
+        self, env_cls, bad_len
+    ):
+        expected_exc = TypeError if isinstance(bad_len, (bool, float)) else ValueError
+        with pytest.raises((TypeError, ValueError)) as exc_info:
+            env_cls(episode_len=bad_len)
+        assert isinstance(exc_info.value, (expected_exc, ValueError))
+
+    def test_terminated_and_truncated_mutually_exclusive_on_final_step(
+        self, monkeypatch
+    ):
+        # BallBalanceEnv: drop on step == episode_len -> terminated=True, truncated=False
+        bb = BallBalanceEnv(episode_len=1)
+        try:
+            bb.reset(seed=0)
+            bb.data.joint("ball").qpos[2] = -0.5
+            _, _, term, trunc, _ = bb.step(np.zeros(6))
+            assert term is True
+            assert trunc is False
+        finally:
+            bb.close()
+
+        # BallBounceEnv: drop on step == episode_len -> terminated=True, truncated=False
+        bnc = BallBounceEnv(episode_len=1)
+        try:
+            bnc.reset(seed=0)
+            bnc.data.joint("ball_freejoint").qpos[2] = -5.0
+            _, _, term, trunc, info = bnc.step(np.zeros(6))
+            assert term is True
+            assert trunc is False
+            assert info["term_timeout"] is False
+        finally:
+            bnc.close()
+
+        # WallBallEnv: OOB on step == episode_len -> terminated=True, truncated=False
+        wb = WallBallEnv(episode_len=1)
+        try:
+            wb.reset(seed=0)
+            wb.data.joint("ball_x").qpos[0] = -20.0
+            _, _, term, trunc, info = wb.step(np.zeros(3))
+            assert term is True
+            assert trunc is False
+            assert info["term_timeout"] is False
+        finally:
+            wb.close()
+
+        # HumanoidTennisCoopEnv: rules fault on step == episode_len -> terminated=True, truncated=False
+        ht = HumanoidTennisCoopEnv(episode_len=1)
+        try:
+            ht.reset(seed=0)
+            from courtside_dynamics.envs._tennis_events import TennisStepEventBatch
+            from courtside_dynamics.envs.tennis_rules import (
+                RallyEvent,
+                RallyEventKind,
+            )
+
+            def inject_net_fault(_ctrl, _n_frames):
+                ht._latest_event_batch = TennisStepEventBatch(
+                    control_step=1,
+                    substeps_sampled=10,
+                    events=(RallyEvent(kind=RallyEventKind.BALL_NET, substep=1),),
+                    contact_peaks={},
+                    active_contact_latches=frozenset(),
+                )
+
+            monkeypatch.setattr(ht, "_step_mujoco_simulation", inject_net_fault)
+            _, _, term, trunc, info = ht.step(ht.neutral_action)
+            assert term is True
+            assert trunc is False
+            assert info["term_timeout"] is False
+        finally:
+            ht.close()
+
+    def test_ball_balance_post_step_nonfinite_pays_zero_reward(self, monkeypatch):
+        env = BallBalanceEnv(episode_len=50)
+        try:
+            env.reset(seed=0)
+            healthy_obs, *_ = env.step(np.zeros(6))
+
+            def blow_up(_ctrl, _n_frames):
+                env.data.qvel[0] = np.nan
+
+            monkeypatch.setattr(env, "do_simulation", blow_up)
+            obs, reward, terminated, truncated, _ = env.step(np.zeros(6))
+            assert terminated is True
+            assert truncated is False
+            assert reward == 0.0
+            assert np.array_equal(obs, healthy_obs)
+        finally:
+            env.close()
+
+    def test_wall_ball_resets_prev_ball_to_wall_and_blocks_early_touch_shaping(
+        self, monkeypatch
+    ):
+        env = WallBallEnv(
+            rally_style="one_bounce",
+            early_touch_penalty=0.25,
+            return_shaping_scale=0.5,
+            track_shaping_scale=0.0,
+            episode_len=50,
+        )
+        try:
+            env.reset(seed=0)
+            env._prev_ball_to_wall = 1.234
+            env.reset(seed=1)
+            assert env._prev_ball_to_wall is None
+
+            # Simulate a softened early touch while awaiting the first floor
+            # bounce: _rally_phase stays _AWAIT_BOUNCE, so return_shaping_scale
+            # must NOT pay outgoing wall-approach shaping.
+            def inject_early_touch(_ctrl, _n_frames):
+                env._substep_wall_touch = 0.0
+                env._substep_paddle_touch = env.min_force + 1.0
+                env._substep_contact_events = [(0, 1, "paddle")]
+
+            monkeypatch.setattr(env, "do_simulation", inject_early_touch)
+            _, _, term, trunc, info1 = env.step(np.zeros(3))
+            assert not term and not trunc
+            assert info1["event_early_touch"] is True
+            assert info1["rew_shaping"] == 0.0
+            assert env._prev_ball_to_wall is None
+
+            # Follow-up step with ball moving toward the wall still pays 0
+            # outgoing shaping because the return gate is shut.
+            def move_toward_wall(_ctrl, _n_frames):
+                env._substep_wall_touch = 0.0
+                env._substep_paddle_touch = 0.0
+                env._substep_contact_events = []
+                env.data.joint("ball_x").qpos[0] += 0.5
+
+            monkeypatch.setattr(env, "do_simulation", move_toward_wall)
+            _, _, term, trunc, info2 = env.step(np.zeros(3))
+            assert not term and not trunc
+            assert info2["rew_shaping"] == 0.0
+            assert env._prev_ball_to_wall is None
+        finally:
+            env.close()
+
+        # Previously unvalidated scalar kwargs now fail loudly.
+        for kwargs in (
+            {"serve_vy_max": float("inf")},
+            {"serve_speed": -1.0},
+            {"serve_lob": float("nan")},
+            {"stall_steps": 0},
+            {"stall_steps": True},
+            {"min_force": -0.1},
+        ):
+            with pytest.raises(ValueError):
+                WallBallEnv(**kwargs)
+
+    def test_asset_path_keeps_zip_extracted_file_alive(self, monkeypatch, tmp_path):
+        from contextlib import contextmanager
+        from pathlib import Path
+
+        from courtside_dynamics import assets
+
+        extracted_path = tmp_path / "extracted_dummy.xml"
+        exited = {"called": False}
+
+        class _FakeTraversable:
+            def joinpath(self, name: str):
+                return self
+
+            def __str__(self) -> str:
+                return str(tmp_path / "nonexistent_in_zip" / "dummy.xml")
+
+        @contextmanager
+        def fake_as_file(_resource):
+            extracted_path.write_text("<mujoco/>", encoding="utf-8")
+            try:
+                yield extracted_path
+            finally:
+                exited["called"] = True
+                extracted_path.unlink(missing_ok=True)
+
+        monkeypatch.setattr(assets, "files", lambda _pkg: _FakeTraversable())
+        monkeypatch.setattr(assets, "as_file", fake_as_file)
+        monkeypatch.setattr(assets, "_EXTRACTED_ASSETS", {})
+        resolved = assets.asset_path("dummy_track22.xml")
+        assert Path(resolved).is_file()
+        assert exited["called"] is False
+        # Subsequent lookup returns the cached extracted path without re-extracting.
+        assert assets.asset_path("dummy_track22.xml") == resolved

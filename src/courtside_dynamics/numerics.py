@@ -166,13 +166,29 @@ def cpu_numerics() -> dict[str, Any]:
 def cpu_numerics_problem() -> str | None:
     """Why a CPU score in this process would not match another host's.
 
-    ``None`` when MKL runs the pinned branch. A build without MKL (or
-    without torch) returns ``None`` too: its kernels cannot be pinned
-    from here, and :func:`cpu_numerics` records what ran.
+    ``None`` only when MKL is active and runs the pinned branch
+    (``cpu_numerics()["pinned"]`` is ``True``). Non-MKL PyTorch builds
+    (Apple Silicon, ARM64, conda OpenBLAS) and environments without torch
+    cannot honor ``MKL_CBWR=COMPATIBLE``, so they are refused rather than
+    silently stamping official MKL-pinned CPU protocol IDs.
     """
     info = cpu_numerics()
-    if info["pinned"] or info["blas"] != "mkl":
+    if info["pinned"]:
         return None
+    if info["blas"] == "other":
+        return (
+            f"torch is built without MKL (blas='other'), so the "
+            f"MKL_CBWR={PINNED_MKL_CBWR} CPU numerics pin cannot take effect "
+            f"and a CPU score here will not match the MKL-pinned protocol. "
+            f"Score with the PyPI torch wheel on Linux (Colab, CI) "
+            f"(see docs/DECISIONS.md, 'CPU scores pin MKL's numerics')"
+        )
+    if info["blas"] != "mkl":
+        return (
+            f"torch is not installed (blas={info['blas']!r}), so the "
+            f"MKL_CBWR={PINNED_MKL_CBWR} CPU numerics pin cannot be verified "
+            f"(see docs/DECISIONS.md, 'CPU scores pin MKL's numerics')"
+        )
     if info["mkl_cbwr"] is None:
         return (
             f"torch is built with MKL, but its CNR branch cannot be read "

@@ -583,7 +583,7 @@ class RallyStateMachine:
                 processed.append(fault_event)
                 self._terminate(self._fault_reason(fault_event.kind))
                 ignored.extend(event for event in unique if event is not fault_event)
-                break
+                continue
 
             court_fault = self._court_fault_candidate(unique)
             if court_fault is not None:
@@ -591,14 +591,14 @@ class RallyStateMachine:
                 processed.append(fault_event)
                 self._terminate(reason)
                 ignored.extend(event for event in unique if event is not fault_event)
-                break
+                continue
 
             crossing_fault = self._crossing_fault_candidate(unique)
             if crossing_fault is not None:
                 processed.append(crossing_fault)
                 self._terminate(TerminationReason.REVERSE_CROSSING)
                 ignored.extend(event for event in unique if event is not crossing_fault)
-                break
+                continue
 
             racket_sides = {
                 _event_side(event.kind)
@@ -608,7 +608,7 @@ class RallyStateMachine:
             if len(racket_sides) > 1:
                 self._terminate(TerminationReason.SIMULTANEOUS_RACKET_CONTACT)
                 ignored.extend(unique)
-                break
+                continue
 
             for event in self._order_normal_events(unique):
                 if self._termination_reason is not TerminationReason.NONE:

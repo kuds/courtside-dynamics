@@ -100,3 +100,37 @@ def test_in_colab_is_false_without_a_google_package(monkeypatch):
 
     monkeypatch.setattr(importlib.util, "find_spec", no_google)
     assert colab_setup._in_colab() is False
+
+
+def test_check_gpu_passes_timeout_and_handles_timeout_and_missing(monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+
+    seen: dict[str, object] = {}
+
+    def ok_run(cmd, *, capture_output, timeout):
+        seen["cmd"] = cmd
+        seen["capture_output"] = capture_output
+        seen["timeout"] = timeout
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", ok_run)
+    assert colab_setup._check_gpu(timeout=7.5) is True
+    assert seen == {"cmd": ["nvidia-smi"], "capture_output": True, "timeout": 7.5}
+
+    monkeypatch.setattr(
+        subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=1)
+    )
+    assert colab_setup._check_gpu() is False
+
+    def raise_missing(*_a, **_kw):
+        raise FileNotFoundError("nvidia-smi")
+
+    monkeypatch.setattr(subprocess, "run", raise_missing)
+    assert colab_setup._check_gpu() is False
+
+    def raise_timeout(*_a, **_kw):
+        raise subprocess.TimeoutExpired(cmd=["nvidia-smi"], timeout=15.0)
+
+    monkeypatch.setattr(subprocess, "run", raise_timeout)
+    assert colab_setup._check_gpu() is False

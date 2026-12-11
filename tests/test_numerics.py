@@ -172,10 +172,28 @@ def test_cpu_numerics_problem_names_the_fix(monkeypatch):
     problem = numerics.cpu_numerics_problem()
     assert "its CNR branch cannot be read" in problem
     assert "None" not in problem
-    for blas in ("other", "no-torch"):
-        monkeypatch.setattr(
-            numerics,
-            "cpu_numerics",
-            lambda blas=blas: {"blas": blas, "mkl_cbwr": None, "pinned": False},
-        )
-        assert numerics.cpu_numerics_problem() is None  # nothing to pin here
+    monkeypatch.setattr(
+        numerics,
+        "cpu_numerics",
+        lambda: {"blas": "other", "mkl_cbwr": None, "pinned": False},
+    )
+    problem = numerics.cpu_numerics_problem()
+    assert problem is not None
+    assert "without MKL" in problem
+    assert "MKL_CBWR=COMPATIBLE" in problem
+
+    monkeypatch.setattr(
+        numerics,
+        "cpu_numerics",
+        lambda: {"blas": "no-torch", "mkl_cbwr": None, "pinned": False},
+    )
+    problem = numerics.cpu_numerics_problem()
+    assert problem is not None
+    assert "torch is not installed" in problem
+
+    monkeypatch.setattr(
+        numerics,
+        "cpu_numerics",
+        lambda: {"blas": "mkl", "mkl_cbwr": "COMPATIBLE", "pinned": True},
+    )
+    assert numerics.cpu_numerics_problem() is None

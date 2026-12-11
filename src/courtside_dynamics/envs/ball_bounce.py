@@ -444,7 +444,7 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
             not state_nonfinite and ball_paddle_height < -self.drop_margin
         )
         terminated = bool(state_nonfinite or ball_below_paddle)
-        truncated = self.step_number >= self.episode_len
+        truncated = bool(not terminated and self.step_number >= self.episode_len)
         if terminated:
             # A failure step is never itself a successful juggling step.
             valid_bounces = 0

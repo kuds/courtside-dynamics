@@ -3122,3 +3122,30 @@ three constraints that shaped Track 2.1:
    batch at zero extra rollout cost (`reward_eval_episodes` remains accepted on
    `TrainConfig` for TOML/recipe compatibility).
 
+### Track 2.2 correctness bug closures preserve golden digests and close humanoid promotion before archival — *implemented (unreleased, 2026-12-11)*
+Three subtle design constraints governed Track 2.2's bug closures:
+
+1. **Out-of-band `gradient_steps` pause restoration.** Putting any extra state
+   attribute on an SB3 `BaseAlgorithm` risks serializing it into saved `.zip`
+   checkpoints (which breaks parameter-layout parity and trainer digests).
+   `PerformanceGatedEnvStagesCallback` instead tracks active paused models in a
+   weakref-finalized side table (`_PAUSED_GRADIENT_STEPS`) paired with
+   `restore_paused_gradient_steps(model)` around every checkpoint, best-model,
+   snapshot, and final-model `save()`, plus direct restoration in `finalize()`,
+   so no saved `.zip` ever freezes `gradient_steps = 0` while non-paused saves
+   remain byte-identical.
+2. **Protocol fingerprint stability under `eval-4`.** Rather than altering
+   `experiments.protocols.canonical()` (which would invalidate pinned
+   `humanoid-tennis-*` protocol fingerprints), `from_run_config()` inspects
+   `inspect.signature(env_cls).parameters` and restores `IntEnum`/`StrEnum`
+   defaults flattened to plain JSON scalars in `config.json`, making
+   `HumanoidTennisCoopSmoke` round-trip to its exact registered fingerprint.
+3. **Preserving `BallBalanceEnv` golden and trainer digests.** On
+   `BallBalanceEnv`, post-step full physics finiteness checks, `reward = 0.0` on
+   nonfinite blowups, and `not (terminated and truncated)` on exact step
+   `episode_len` are strictly non-breaking on all healthy trajectories (22/22
+   `golden_digest.py` cases and all `trainer_digest.py` BallBalance runs remain
+   bit-identical). Changing `BallBalanceEnv`'s historical `+1.0` drop-step
+   reward or `_noisy_init_state()` ranges is deliberately deferred so the
+   sanity-check benchmark does not incur an unnecessary era break.
+

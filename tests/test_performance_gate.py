@@ -1373,3 +1373,71 @@ def test_gate_salvage_reports_a_failed_pending_advance(tmp_path, capsys):
     finally:
         train_env.close()
         eval_env.close()
+
+
+def test_paused_gradient_steps_restored_in_finalize_and_around_saves(tmp_path):
+    """During a post-advance update pause, checkpoints/best/snapshots/final
+    models must never serialize gradient_steps=0, and finalize() must restore
+    the live model's gradient_steps even if training stops mid-pause."""
+    from stable_baselines3 import SAC
+
+    from courtside_dynamics.callbacks.performance_gate import (
+        _PAUSED_GRADIENT_STEPS,
+        restore_paused_gradient_steps,
+    )
+
+    train_env = make_vec_env(_StagedEnv, n_envs=1, seed=0)
+    eval_env = make_vec_env(_StagedEnv, n_envs=1, seed=1)
+    try:
+        model = SAC(
+            "MlpPolicy",
+            train_env,
+            gradient_steps=-1,
+            policy_kwargs={"net_arch": [8, 8]},
+            buffer_size=64,
+            batch_size=8,
+            learning_starts=100,
+            device="cpu",
+            seed=0,
+            verbose=0,
+        )
+        info_eval = _FakeInfoEval(eval_env)
+        gate = PerformanceGatedEnvStagesCallback(
+            stages=STAGES,
+            metric_key="bounce_count_ep_mean",
+            threshold=1.0,
+            sustain_evals=1,
+            info_eval=info_eval,  # type: ignore[arg-type]
+            advance_update_pause_steps=10_000,
+            stage_history_path=str(tmp_path / "curriculum_stages.json"),
+        )
+        gate.model = model
+        gate._on_training_start()
+        assert model.gradient_steps == -1
+
+        # Trigger advance -> enters pause with live gradient_steps == 0.
+        info_eval.finish_eval({"bounce_count_ep_mean": 2.0})
+        gate.num_timesteps = 100
+        gate._on_step()
+        assert gate.stage_index == 1
+        assert model.gradient_steps == 0
+        assert id(model) in _PAUSED_GRADIENT_STEPS
+
+        # Saving during the pause via restore_paused_gradient_steps must
+        # serialize gradient_steps=-1 without lifting the active pause.
+        ckpt_path = tmp_path / "paused_ckpt.zip"
+        with restore_paused_gradient_steps(model):
+            assert model.gradient_steps == -1
+            model.save(str(ckpt_path))
+        assert model.gradient_steps == 0
+        reloaded = SAC.load(str(ckpt_path), device="cpu")
+        assert reloaded.gradient_steps == -1
+
+        # finalize() mid-pause restores live gradient_steps and clears pause.
+        gate.finalize()
+        assert model.gradient_steps == -1
+        assert gate._update_pause_until is None
+        assert id(model) not in _PAUSED_GRADIENT_STEPS
+    finally:
+        train_env.close()
+        eval_env.close()

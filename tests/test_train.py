@@ -5760,3 +5760,261 @@ def test_paired_subproc_eval_matches_single_worker_end_to_end(tmp_path):
                 name,
             )
 
+
+def test_warm_start_refuses_unbound_best_model_meta_and_run_record(tmp_path):
+    """train-4: _prepare_warm_start verifies best_model_meta.json sha256
+    bindings (and run_record.json selection.unbound) before launching."""
+    src_dir = tmp_path / "source"
+    train(
+        TrainConfig(
+            env_fn=lambda: BallBalanceEnv(episode_len=30),
+            algo="PPO",
+            total_timesteps=64,
+            log_dir=str(src_dir),
+            n_envs=1,
+            seed=0,
+            eval_freq=32,
+            checkpoint_freq=0,
+            video_freq=0,
+            record_video=False,
+            normalize_obs=True,
+            normalize_reward=False,
+            n_eval_episodes=1,
+            info_dict_eval=False,
+            model_kwargs={
+                "n_steps": 32,
+                "batch_size": 16,
+                "n_epochs": 1,
+                "policy_kwargs": {"net_arch": [8, 8]},
+                "device": "cpu",
+            },
+        )
+    )
+    # Tamper best_model.zip bytes so best_model_meta.json no longer binds it.
+    best_model = src_dir / "model" / "best_model.zip"
+    original_bytes = best_model.read_bytes()
+    best_model.write_bytes(original_bytes + b"tampered")
+    target_dir = tmp_path / "target_unbound_meta"
+    with pytest.raises(ValueError, match="unbound"):
+        train(
+            TrainConfig(
+                env_fn=lambda: BallBalanceEnv(episode_len=30),
+                algo="PPO",
+                total_timesteps=32,
+                log_dir=str(target_dir),
+                n_envs=1,
+                seed=1,
+                eval_freq=32,
+                checkpoint_freq=0,
+                video_freq=0,
+                record_video=False,
+                normalize_obs=True,
+                normalize_reward=False,
+                n_eval_episodes=1,
+                info_dict_eval=False,
+                warm_start=WarmStartConfig(source_run_dir=str(src_dir)),
+                model_kwargs={
+                    "n_steps": 32,
+                    "batch_size": 16,
+                    "n_epochs": 1,
+                    "policy_kwargs": {"net_arch": [8, 8]},
+                    "device": "cpu",
+                },
+            )
+        )
+    assert not (target_dir / "config.json").exists()
+
+    # Restore best_model.zip, delete meta, and flag selection.unbound in run_record.json.
+    best_model.write_bytes(original_bytes)
+    (src_dir / "model" / "best_model_meta.json").unlink()
+    record_path = src_dir / "run_record.json"
+    record = json.loads(record_path.read_text())
+    record["selection"] = {"unbound": "interrupted between renames"}
+    record_path.write_text(json.dumps(record))
+    target_dir2 = tmp_path / "target_unbound_record"
+    with pytest.raises(ValueError, match="unbound"):
+        train(
+            TrainConfig(
+                env_fn=lambda: BallBalanceEnv(episode_len=30),
+                algo="PPO",
+                total_timesteps=32,
+                log_dir=str(target_dir2),
+                n_envs=1,
+                seed=1,
+                eval_freq=32,
+                checkpoint_freq=0,
+                video_freq=0,
+                record_video=False,
+                normalize_obs=True,
+                normalize_reward=False,
+                n_eval_episodes=1,
+                info_dict_eval=False,
+                warm_start=WarmStartConfig(source_run_dir=str(src_dir)),
+                model_kwargs={
+                    "n_steps": 32,
+                    "batch_size": 16,
+                    "n_epochs": 1,
+                    "policy_kwargs": {"net_arch": [8, 8]},
+                    "device": "cpu",
+                },
+            )
+        )
+    assert not (target_dir2 / "config.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("overrides", "exc_type", "match"),
+    [
+        ({"early_stop_patience": True}, TypeError, "early_stop_patience"),
+        ({"early_stop_patience": -1}, ValueError, "early_stop_patience"),
+        ({"early_stop_degenerate_evals": True}, TypeError, "early_stop_degenerate_evals"),
+        ({"early_stop_degenerate_evals": -1}, ValueError, "early_stop_degenerate_evals"),
+        ({"degenerate_guard_keys": "not_a_tuple"}, TypeError, "degenerate_guard_keys"),
+        (
+            {"checkpoint_freq": 32, "checkpoint_diagnosis": {"seed_start": -1}},
+            ValueError,
+            "seed_start must be nonnegative",
+        ),
+        (
+            {"checkpoint_freq": 32, "checkpoint_diagnosis": {"episodes": True}},
+            ValueError,
+            "must be integers",
+        ),
+        (
+            {"ladder_certification": {"unknown_key": 1}},
+            ValueError,
+            "unknown ladder_certification",
+        ),
+    ],
+)
+def test_preflight_rejects_malformed_callback_and_certification_fields(
+    tmp_path, overrides, exc_type, match
+):
+    """Malformed early-stop, diagnosis, and ladder_certification fields fail
+    pre-flight before writing config.json."""
+    log_dir = tmp_path / "bad_preflight"
+    kwargs = {
+        "env_fn": lambda: BallBalanceEnv(episode_len=20),
+        "algo": "SAC",
+        "total_timesteps": 32,
+        "log_dir": str(log_dir),
+        "n_envs": 1,
+        "seed": 0,
+        "eval_freq": 32,
+        "checkpoint_freq": 0,
+        "video_freq": 0,
+        "record_video": False,
+        "normalize_obs": False,
+        "n_eval_episodes": 1,
+        "info_dict_eval": False,
+        **overrides,
+    }
+    cfg = TrainConfig(**kwargs)
+    with pytest.raises(exc_type, match=match):
+        train(cfg)
+    assert not (log_dir / "config.json").exists()
+
+
+def test_subproc_teardown_survives_dead_worker_pipes_and_closes_logger(
+    tmp_path, monkeypatch
+):
+    """ppo-1: dead worker pipes during Ctrl-C teardown must not turn an
+    interrupted subproc run into a BrokenPipeError crash, and sb3_logger.close()
+    must still run even if an env close raises."""
+    from types import SimpleNamespace
+
+    from stable_baselines3 import PPO
+    from stable_baselines3.common.logger import Logger
+
+    from courtside_dynamics.callbacks.eval_vec_env import (
+        safe_close_subproc_vec_env,
+    )
+
+    # Unit check on safe_close_subproc_vec_env with dead pipes + live process.
+    events: list[str] = []
+
+    class _DeadRemote:
+        def recv(self):
+            raise EOFError("worker died on SIGINT")
+
+        def send(self, _msg):
+            raise BrokenPipeError("broken pipe")
+
+        def close(self):
+            events.append("remote_closed")
+
+    class _StubProc:
+        def __init__(self) -> None:
+            self._alive = True
+
+        def join(self, timeout=None):
+            events.append("join")
+
+        def is_alive(self) -> bool:
+            return self._alive
+
+        def terminate(self):
+            events.append("terminate")
+            self._alive = False
+
+    stub_vec = SimpleNamespace(
+        closed=False,
+        waiting=True,
+        remotes=[_DeadRemote()],
+        processes=[_StubProc()],
+    )
+    safe_close_subproc_vec_env(stub_vec)  # type: ignore[arg-type]
+    assert stub_vec.closed is True
+    assert "terminate" in events and "remote_closed" in events
+
+    # End-to-end subproc Ctrl-C simulation: interrupt learn() AND force dead
+    # pipes on worker remotes, verifying the run is sealed as "interrupted"
+    # and sb3_logger.close() runs.
+    logger_closed = {"count": 0}
+    orig_logger_close = Logger.close
+
+    def tracked_logger_close(self):
+        logger_closed["count"] += 1
+        orig_logger_close(self)
+
+    monkeypatch.setattr(Logger, "close", tracked_logger_close)
+
+    def interrupt_and_break_pipes(self, *args, **kwargs):
+        base = getattr(self.env, "venv", self.env)
+        for remote in getattr(base, "remotes", ()):
+            remote.close()
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(PPO, "learn", interrupt_and_break_pipes)
+
+    log_dir = tmp_path / "subproc_ctrl_c"
+    train(
+        TrainConfig(
+            env_fn=lambda: BallBalanceEnv(episode_len=20),
+            algo="PPO",
+            vec_env="subproc",
+            total_timesteps=64,
+            log_dir=str(log_dir),
+            n_envs=2,
+            seed=0,
+            eval_freq=32,
+            checkpoint_freq=0,
+            video_freq=0,
+            record_video=False,
+            normalize_obs=True,
+            normalize_reward=False,
+            n_eval_episodes=1,
+            info_dict_eval=False,
+            model_kwargs={
+                "n_steps": 16,
+                "batch_size": 16,
+                "n_epochs": 1,
+                "policy_kwargs": {"net_arch": [8, 8]},
+                "device": "cpu",
+            },
+        )
+    )
+    record = json.loads((log_dir / "run_record.json").read_text())
+    assert record["status"] == "interrupted"
+    assert logger_closed["count"] == 1
+

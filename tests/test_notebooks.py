@@ -66,7 +66,9 @@ def test_humanoid_notebook_bootstraps_mujoco_before_environment_imports() -> Non
         if cell["cell_type"] == "code"
     ]
     setup_index = next(
-        index for index, source in enumerate(code_cells) if "setup_colab()" in source
+        index
+        for index, source in enumerate(code_cells)
+        if "setup_colab(require_gpu=False)" in source
     )
     recipe_index = next(
         index
@@ -74,6 +76,9 @@ def test_humanoid_notebook_bootstraps_mujoco_before_environment_imports() -> Non
         if "from courtside_dynamics.recipes import" in source
     )
     assert setup_index < recipe_index
+    full_source = "\n".join(code_cells)
+    assert 'if COLAB_GPU is False and algo_family(RESOLVED_ALGO) != "PPO":' in full_source
+    assert "rendering_unavailable_reason()" in full_source
 
 
 def test_humanoid_notebook_preserves_curriculum_recipe_contracts() -> None:
@@ -108,6 +113,8 @@ def test_humanoid_notebook_preserves_curriculum_recipe_contracts() -> None:
 
 
 def test_humanoid_notebook_warm_starts_only_after_canonical_promotion() -> None:
+    from courtside_dynamics.experiments.records import is_post_training_path
+
     notebook_source = "\n".join(
         _source(cell) for cell in _load_humanoid_notebook()["cells"]
     )
@@ -133,7 +140,18 @@ def test_humanoid_notebook_warm_starts_only_after_canonical_promotion() -> None:
     assert "suite=" not in notebook_source
     assert "assess_curriculum_promotion(" in notebook_source
     assert "report.to_dict()" in notebook_source
-    assert 'stage_dir / "promotion_report.json"' in notebook_source
+    # colab-4: promotion evidence is written under reports/ (post-training
+    # location) so sealed stages pass verify_run_dir.
+    assert 'reports_dir = stage_dir / "reports"' in notebook_source
+    assert 'reports_dir / "promotion_report.json"' in notebook_source
+    assert 'reports_dir / "automatic_promotion_decision.json"' in notebook_source
+    assert 'stage_dir / "promotion_report.json"' not in notebook_source
+    for rel in (
+        "reports/promotion_report.json",
+        "reports/automatic_promotion_decision.json",
+        "reports/held_out_stage_0.json",
+    ):
+        assert is_post_training_path(rel)
     assert "report.eligible_for_manual_promotion and not extra_failures" in notebook_source
     assert "if not automatic_eligible:" in notebook_source
     # Each advance restarts exploration at the next stage's own

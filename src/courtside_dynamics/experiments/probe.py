@@ -85,6 +85,8 @@ def score_scripted(
 
     if policy not in SCRIPTED_POLICIES:
         raise ValueError(f"policy must be one of {SCRIPTED_POLICIES}, got {policy!r}")
+    if block == "confirm" and not protocol.confirm:
+        raise ValueError(f"protocol {protocol.id} defines no confirmation block")
     seeds = resolve_seed_block(protocol, seed_start=seed_start)
     start = seeds.for_block(protocol, block)
     venv = make_vec_env(protocol.make_env, n_envs=1, seed=start)
@@ -196,7 +198,9 @@ def main(argv: list[str] | None = None) -> int:
             metrics = score_scripted(
                 args.policy, protocol, seed_start=args.seed_start, block=args.block
             )
-            seed_start = resolve_seed_block(protocol, seed_start=args.seed_start).start
+            seed_start = resolve_seed_block(
+                protocol, seed_start=args.seed_start
+            ).for_block(protocol, args.block)
         else:
             from courtside_dynamics.experiments.harness import score_model
 
@@ -210,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
                 raw_observations=args.raw_observations,
             )
             metrics = dict(scored.metrics[args.block])
-            seed_start = scored.seed_block.start
+            seed_start = scored.seed_block.for_block(protocol, args.block)
     except (OSError, KeyError, TypeError, ValueError) as error:
         print(f"probe: {error}", file=sys.stderr)
         return 2

@@ -65,6 +65,7 @@ from courtside_dynamics.callbacks.env_attr_schedule import (
 from courtside_dynamics.callbacks.eval_vec_env import (
     DummyEvalVecEnv,
     SubprocEvalVecEnv,
+    safe_close_subproc_vec_env,
 )
 from courtside_dynamics.callbacks.info_dict_eval import (
     CONFIRMATION_SEED_OFFSET,
@@ -76,6 +77,7 @@ from courtside_dynamics.callbacks.info_dict_eval import (
 from courtside_dynamics.callbacks.performance_gate import (
     STAGE_CONTEXT_METRIC,
     PerformanceGatedEnvStagesCallback,
+    restore_paused_gradient_steps,
 )
 from courtside_dynamics.callbacks.video_record import (
     InfoRowFn,
@@ -198,7 +200,8 @@ class _SaveBestOnNewBest(BaseCallback):
             # SB3 appends ".zip" only to a path without a suffix; the
             # temporary's ".tmp-<pid>" keeps it as given.
             written = {os.path.basename(self.model_path): staged.stage(self.model_path)}
-            self.model.save(written[os.path.basename(self.model_path)])
+            with restore_paused_gradient_steps(self.model):
+                self.model.save(written[os.path.basename(self.model_path)])
             if vec_norm is not None and self.normalizer_path is not None:
                 os.makedirs(
                     os.path.dirname(self.normalizer_path) or ".", exist_ok=True
@@ -273,7 +276,8 @@ class _AtomicCheckpointCallback(CheckpointCallback):
                 normalizer_path = self._checkpoint_path("vecnormalize_", extension="pkl")
                 vec_normalize.save(staged.stage(normalizer_path))
                 saved.append(("model VecNormalize", normalizer_path))
-            self.model.save(staged.stage(model_path))
+            with restore_paused_gradient_steps(self.model):
+                self.model.save(staged.stage(model_path))
             saved.insert(0, ("model checkpoint", model_path))
             staged.commit()
         if self.verbose >= 2:
@@ -289,7 +293,8 @@ def _save_final_model(model: BaseAlgorithm, log_dir: str) -> None:
     (``records.write_atomically``): ``model.save`` in place left a torn
     zip when an interrupt landed inside it, which the run then sealed.
     """
-    run_records.write_atomically(artifact_path(log_dir, "final_model"), model.save)
+    with restore_paused_gradient_steps(model):
+        run_records.write_atomically(artifact_path(log_dir, "final_model"), model.save)
 
 
 def _save_final_normalizer(train_env: VecNormalize, log_dir: str) -> None:
@@ -329,16 +334,17 @@ class _SnapshotOnEvaluation(BaseCallback):
         vec_norm = get_vec_norm() if get_vec_norm is not None else None
         n_updates = getattr(self.model, "_n_updates", None)
         try:
-            self.writer.write(
-                self.num_timesteps,
-                save_model=self.model.save,
-                save_normalizer=None if vec_norm is None else vec_norm.save,
-                n_updates=(
-                    n_updates
-                    if isinstance(n_updates, int) and not isinstance(n_updates, bool)
-                    else None
-                ),
-            )
+            with restore_paused_gradient_steps(self.model):
+                self.writer.write(
+                    self.num_timesteps,
+                    save_model=self.model.save,
+                    save_normalizer=None if vec_norm is None else vec_norm.save,
+                    n_updates=(
+                        n_updates
+                        if isinstance(n_updates, int) and not isinstance(n_updates, bool)
+                        else None
+                    ),
+                )
         except OSError as error:
             print(
                 f"[train] could not save the evaluation snapshot at "
@@ -1068,6 +1074,9 @@ class DummyDtypeSubprocVecEnv(SubprocVecEnv):
             np.asarray(dones, dtype=bool),
             list(infos),
         )
+
+    def close(self) -> None:
+        safe_close_subproc_vec_env(self)
 
 
 #: ``TrainConfig.vec_env`` values: the training workers' VecEnv.
@@ -2397,6 +2406,32 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
     moved its logs before failing.
     """
     headline_selection = bool(cfg.info_dict_eval and cfg.headline_key)
+    if cfg.early_stop_patience is not None:
+        if isinstance(cfg.early_stop_patience, bool) or not isinstance(
+            cfg.early_stop_patience, int
+        ):
+            raise TypeError(
+                f"early_stop_patience must be None or an integer, got "
+                f"{cfg.early_stop_patience!r}"
+            )
+        if cfg.early_stop_patience < 0:
+            raise ValueError(
+                f"early_stop_patience must be nonnegative, got "
+                f"{cfg.early_stop_patience}"
+            )
+    if isinstance(cfg.early_stop_degenerate_evals, bool) or not isinstance(
+        cfg.early_stop_degenerate_evals, int
+    ):
+        raise TypeError(
+            f"early_stop_degenerate_evals must be an integer, got "
+            f"{cfg.early_stop_degenerate_evals!r}"
+        )
+    if cfg.early_stop_degenerate_evals < 0:
+        raise ValueError(
+            f"early_stop_degenerate_evals must be nonnegative, got "
+            f"{cfg.early_stop_degenerate_evals}"
+        )
+    _string_keys(cfg.degenerate_guard_keys, "degenerate_guard_keys")
     if cfg.degenerate_min_evals is not None:
         # InfoDictEvalCallback refuses these too, but only once train()
         # has written config.json -- and an on-policy run's update floor
@@ -2451,16 +2486,22 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
                 "checkpoint_diagnosis requires checkpoint_freq > 0 "
                 "(it runs at checkpoint cadence)"
             )
-        try:
-            episodes = int(cfg.checkpoint_diagnosis.get("episodes", 30))
-            int(cfg.checkpoint_diagnosis.get("seed_start", 5200))
-        except (TypeError, ValueError) as error:
+        raw_episodes = cfg.checkpoint_diagnosis.get("episodes", 30)
+        raw_seed_start = cfg.checkpoint_diagnosis.get("seed_start", 5200)
+        if (
+            isinstance(raw_episodes, bool)
+            or not isinstance(raw_episodes, int)
+            or isinstance(raw_seed_start, bool)
+            or not isinstance(raw_seed_start, int)
+        ):
             raise ValueError(
-                f"checkpoint_diagnosis episodes/seed_start must be integers: "
-                f"{error}"
-            ) from error
-        if episodes <= 0:
+                "checkpoint_diagnosis episodes/seed_start must be integers: "
+                f"episodes={raw_episodes!r}, seed_start={raw_seed_start!r}"
+            )
+        if raw_episodes <= 0:
             raise ValueError("checkpoint_diagnosis episodes must be positive")
+        if raw_seed_start < 0:
+            raise ValueError("checkpoint_diagnosis seed_start must be nonnegative")
     if not cfg.info_dict_eval and (
         cfg.performance_gate is not None or cfg.final_info_eval
     ):
@@ -2491,6 +2532,12 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
             raise ValueError(
                 f"performance_gate must set {missing_gate_keys}"
             )
+    if cfg.ladder_certification is not None:
+        from courtside_dynamics.training.ladder_certification import (
+            validate_ladder_certification_spec,
+        )
+
+        validate_ladder_certification_spec(cfg)
 
 
 def _validate_worker_and_stop_config(cfg: TrainConfig) -> None:
@@ -3354,6 +3401,46 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
         if not path.is_file():
             raise ValueError(f"warm-start {label} is missing: {path}")
 
+    # Refuse a torn or overwritten best-model pair before loading it
+    # (train-4): when best_model_meta.json exists, verify its sha256
+    # bindings against the files beside it; also refuse if run_record.json
+    # recorded an unbound selection (e.g. a first save interrupted before
+    # best_model_meta.json was renamed into place).
+    located_meta = locate_artifact(source_dir, "best_model_meta")
+    if located_meta is not None:
+        meta_path = Path(located_meta)
+        try:
+            meta_value = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError(
+                f"warm-start best_model_meta is not valid JSON: {meta_path}"
+            ) from error
+        if not isinstance(meta_value, dict):
+            raise ValueError(
+                f"warm-start best_model_meta must contain a JSON object: {meta_path}"
+            )
+        unbound_reason = run_records.best_model_meta_unbound(
+            meta_value, meta_path.parent
+        )
+        if unbound_reason is not None:
+            raise ValueError(
+                f"warm-start best checkpoint pair is unbound ({unbound_reason}): "
+                f"{source_dir}"
+            )
+    located_record = locate_artifact(source_dir, "run_record")
+    if located_record is not None:
+        try:
+            record_value = json.loads(Path(located_record).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            record_value = None
+        if isinstance(record_value, dict):
+            selection = record_value.get("selection")
+            if isinstance(selection, Mapping) and selection.get("unbound"):
+                raise ValueError(
+                    "warm-start source run_record marks best checkpoint "
+                    f"selection as unbound ({selection['unbound']}): {source_dir}"
+                )
+
     try:
         source_config_value = json.loads(config_path.read_text())
     except (OSError, json.JSONDecodeError) as error:
@@ -3837,6 +3924,7 @@ def _train_in_log_dir(
                     normalize_obs_excluded_indices=(cfg.normalize_obs_excluded_indices),
                     **gamma_kwargs,
                 )
+            opened_envs[-1] = train_env
 
         def _build_eval_vec_env(
             n_workers: int, seed_offset: int, *, use_eval_vec_env: bool = True
@@ -3874,7 +3962,7 @@ def _train_in_log_dir(
                 )
             opened_envs.append(base)
             if use_vec_normalize:
-                return SelectiveVecNormalize(
+                wrapped = SelectiveVecNormalize(
                     base,
                     norm_obs=cfg.normalize_obs,
                     norm_reward=False,
@@ -3885,6 +3973,8 @@ def _train_in_log_dir(
                     ),
                     **gamma_kwargs,
                 )
+                opened_envs[-1] = wrapped
+                return wrapped
             return base
 
         # SB3's EvalCallback warns if type(eval_env) != type(training_env),
@@ -4754,24 +4844,37 @@ def _train_in_log_dir(
             )
             run.note_outcome(status, stop_reason, model)
         finally:
-            train_env.close()
-            eval_env.close()
-            if info_eval_env is not None:
-                info_eval_env.close()
-            # Deliberately NOT opened_envs.clear(): the final_info_eval
-            # base env lives only in opened_envs, so clearing here made
-            # the outer finally a no-op and leaked that env on every
-            # completed run. The outer pass re-closing the three envs
-            # above is safe: DummyVecEnv.close just closes each
-            # Gymnasium env, and a MujocoEnv close is a no-op once its
-            # renderer is gone.
+            # Drain every opened VecEnv (including final_info_eval) exactly
+            # once so the outer finally never double-closes them, and isolate
+            # per-env errors so every remaining env closes before any error
+            # propagates to the outer finally where sb3_logger still closes.
+            close_error: Exception | None = None
+            while opened_envs:
+                opened_env = opened_envs.pop()
+                try:
+                    opened_env.close()
+                except Exception as error:
+                    if close_error is None:
+                        close_error = error
+            if close_error is not None:
+                raise close_error
 
         return model
     finally:
-        for opened_env in reversed(opened_envs):
-            opened_env.close()
-        if sb3_logger is not None:
-            # Releases progress.csv and the TensorBoard event writer; a
-            # campaign notebook runs several legs in one process and
-            # would otherwise hold every earlier leg's handles open.
-            sb3_logger.close()
+        outer_close_error: Exception | None = None
+        try:
+            while opened_envs:
+                opened_env = opened_envs.pop()
+                try:
+                    opened_env.close()
+                except Exception as error:
+                    if outer_close_error is None:
+                        outer_close_error = error
+        finally:
+            if sb3_logger is not None:
+                # Releases progress.csv and the TensorBoard event writer; a
+                # campaign notebook runs several legs in one process and
+                # would otherwise hold every earlier leg's handles open.
+                sb3_logger.close()
+        if outer_close_error is not None:
+            raise outer_close_error

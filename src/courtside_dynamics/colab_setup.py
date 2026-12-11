@@ -45,10 +45,15 @@ def _ensure_nvidia_icd() -> None:
         pass
 
 
-def _check_gpu() -> bool:
+def _check_gpu(timeout: float = 15.0) -> bool:
     try:
-        return subprocess.run(["nvidia-smi"], capture_output=True).returncode == 0
-    except FileNotFoundError:
+        return (
+            subprocess.run(
+                ["nvidia-smi"], capture_output=True, timeout=timeout
+            ).returncode
+            == 0
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
 
 

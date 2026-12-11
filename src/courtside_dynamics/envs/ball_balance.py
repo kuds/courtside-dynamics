@@ -56,12 +56,16 @@ class BallBalanceEnv(CourtsideMujocoEnv, utils.EzPickle):
         self.step_number += 1
 
         raw_observation = self._get_obs()
-        nonfinite = not bool(np.isfinite(raw_observation).all())
+        nonfinite = (not self._physics_state_is_finite()) or (
+            not bool(np.isfinite(raw_observation).all())
+        )
         # Echo the last finite observation on a solver blow-up so a NaN
         # can never reach VecNormalize's running statistics.
         obs = self._record_or_echo_observation(raw_observation, nonfinite)
+        if nonfinite:
+            reward = 0.0
         terminated = bool(nonfinite or (obs[2] < 0))
-        truncated = self.step_number >= self.episode_len
+        truncated = bool(not terminated and self.step_number >= self.episode_len)
         return obs, reward, terminated, truncated, {}
 
     def reset_model(self):

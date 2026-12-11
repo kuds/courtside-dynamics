@@ -427,9 +427,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         self.drill_context = drill_context
         self.drill_library = drill_library
         self.drill_library_sha256: str | None = None
-        self._drill_entries: list[dict[str, Any]] | None = (
-            None if drill_library is None else self._load_drill_library(drill_library)
-        )
+        self._drill_entries: list[dict[str, Any]] | None = None
         self._drill_fallback_count = 0
         self._drill_point_active = False
         self._drill_entry_index = -1
@@ -458,6 +456,8 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             obs_dim=len(PADDLE_TENNIS_OBSERVATION_NAMES),
             **kwargs,
         )
+        if drill_library is not None:
+            self._drill_entries = self._load_drill_library(drill_library)
 
         # The policy commands only its own paddle; the compiled model
         # carries both sides' actuators, so the public action space is
@@ -820,48 +820,73 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             else:
                 rew_fault = -self.fault_penalty
 
-        # Escrowed contact shaping (side A only): commit a confirmed
-        # advance before opening a new one (a confirm and the next hit
-        # can share a step), pay at hit time. Amounts are exact zeros
-        # when the kwarg is off, so the default reward stream is
-        # bit-identical to the pre-shaping definition.
-        if CourtSide.A in transition.confirmed_returns:
-            self._pending_shaping = 0.0
-        rew_shaping = 0.0
-        if CourtSide.A in transition.valid_racket_hits:
-            rew_shaping = self.contact_shaping
-            self._pending_shaping += self.contact_shaping
+        # Escrowed contact shaping (side A only): commit confirms and open
+        # new hits in exact hit-confirm order — if side A already had a
+        # pending shot entering this step, the first confirm commits that
+        # prior escrow (leaving any later same-step hit pending); otherwise
+        # a same-step confirm commits the hit from this very step rather than
+        # trapping it in escrow. Amounts are exact zeros when the kwarg is
+        # off, so the default reward stream is bit-identical.
+        n_hits_a = sum(1 for side in transition.valid_racket_hits if side is CourtSide.A)
+        n_confirms_a = sum(
+            1 for side in transition.confirmed_returns if side is CourtSide.A
+        )
+        rew_shaping = self.contact_shaping * n_hits_a
+        if n_confirms_a > 0:
+            if transition.before.pending_return_hitter is CourtSide.A:
+                self._pending_shaping = 0.0
+                unconfirmed_new = max(0, n_hits_a - (n_confirms_a - 1))
+            else:
+                unconfirmed_new = max(0, n_hits_a - n_confirms_a)
+            self._pending_shaping += self.contact_shaping * unconfirmed_new
+        elif n_hits_a > 0:
+            self._pending_shaping += rew_shaping
 
         # Escrowed reach shaping (side A only): the incoming ball's
         # live first bounce pays by proximity; the legal hit that
-        # takes the opportunity keeps the advance. A hit sharing this
-        # very step with the qualifying bounce takes THAT bounce (one
-        # ball: coexistence in a batch always orders bounce → hit
-        # under both rally profiles — an untaken earlier bounce would
-        # have ended the point as a second bounce), so its pay is
-        # kept immediately rather than escrowed: the tight
-        # interception the shaping exists to teach must not forfeit
-        # its advance to the update ordering
-        # (docs/design_paddle_tennis_reach_shaping.md §2). Exact
-        # zeros when the kwarg is off, so the default reward stream
-        # stays bit-identical.
+        # takes the opportunity keeps the advance. When a side-A bounce
+        # and a side-A legal hit share a step, compare their substeps:
+        # a hit at or after the bounce takes THAT bounce immediately,
+        # while under volley_rule="legal" a bounce strictly AFTER a
+        # volley opens fresh escrow after the earlier hit clears any
+        # prior pending advance. Exact zeros when the kwarg is off, so
+        # the default reward stream stays bit-identical.
         rew_reach = 0.0
+        bounce_substep: int | None = None
         if self.reach_shaping and CourtSide.A in transition.first_bounces:
             rew_reach = self._reach_payment(transition)
-        rew_reach = self._reach_escrow_step(
-            took=CourtSide.A in transition.valid_racket_hits,
-            payment=rew_reach,
+            for event in transition.processed_events:
+                if event.kind is RallyEventKind.BALL_COURT_A:
+                    bounce_substep = event.substep
+        hit_substeps = [
+            event.substep
+            for event in transition.valid_racket_hit_events
+            if event.kind is RallyEventKind.BALL_RACKET_A
+        ]
+        bounce_after_hit = (
+            bounce_substep is not None
+            and bool(hit_substeps)
+            and bounce_substep > max(hit_substeps)
         )
+        if bounce_after_hit:
+            rew_reach = self._reach_escrow_step(
+                took=bool(hit_substeps),
+                payment=rew_reach,
+                bounce_after_hit=True,
+            )
+        else:
+            rew_reach = self._reach_escrow_step(
+                took=bool(hit_substeps),
+                payment=rew_reach,
+            )
 
         # Escrowed post-swing hold (side A only): the policy's legal
         # hit arms a travel-metered window; the opponent's return
         # strike pays hold_shaping × max(0, 1 − travel/budget); the
         # next side-A legal hit — by construction the k=2 hit — keeps
-        # the advance (keep runs before the same hit arms the next
-        # window, and a payment sharing the keeping hit's step is
-        # kept immediately, mirroring the reach §2a pin). Exact zeros
-        # when the kwarg is off, so the default reward stream stays
-        # bit-identical (docs/design_paddle_tennis_postswing_hold.md §2).
+        # the advance. Exact zeros when the kwarg is off, so the
+        # default reward stream stays bit-identical
+        # (docs/design_paddle_tennis_postswing_hold.md §2).
         rew_hold = 0.0
         if self.hold_shaping:
             rew_hold = self._hold_escrow_step(transition)
@@ -1015,18 +1040,25 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             0.0, 1.0 - distance / self.reach_shaping_radius
         )
 
-    def _reach_escrow_step(self, *, took: bool, payment: float) -> float:
+    def _reach_escrow_step(
+        self,
+        *,
+        took: bool,
+        payment: float,
+        bounce_after_hit: bool = False,
+    ) -> float:
         """One step of the reach escrow's pending-state update.
 
         ``took`` = a side-A legal hit this step; ``payment`` = this
         step's qualifying-bounce pay (0.0 when none). A hit keeps any
-        prior pending advance; a payment coexisting with the hit is
-        the bounce that hit just took, so it is kept immediately —
-        only an untaken payment enters escrow. Returns ``payment``
+        prior pending advance; a payment coexisting at or before the hit
+        is the bounce that hit just took, so it is kept immediately —
+        while a bounce strictly AFTER the hit (possible under
+        ``volley_rule="legal"``) enters escrow. Returns ``payment``
         (the step's ``rew_reach``) unchanged.
         """
         if took:
-            self._pending_reach = 0.0
+            self._pending_reach = payment if bounce_after_hit else 0.0
         elif payment:
             self._pending_reach += payment
         return payment
@@ -1035,17 +1067,15 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         """One step of the post-swing-hold escrow. Returns ``rew_hold``.
 
         Travel accumulates from the armed window's last recorded
-        side-A paddle-head XY to this step's end position; the
-        opponent's legal racket hit converts the window into a pay
-        (one per window). A side-A legal hit keeps the pending
-        escrow first (a payment sharing its step is kept
-        immediately), then arms the next window from this step's end
-        position — swing follow-through counts against the budget by
-        design (docs/design_paddle_tennis_postswing_hold.md §2/§2a).
+        side-A paddle-head XY to this step's end position. Side-A and
+        side-B legal hits in ``transition.valid_racket_hit_events`` are
+        processed in chronological substep order: a side-B hit converts
+        an armed window into a pending hold payment and disarms it; a
+        side-A hit keeps any pending hold escrow and arms a fresh window
+        at ``paddle_xy`` (docs/design_paddle_tennis_postswing_hold.md §2/§2a).
         """
         paddle = self._paddle_position(CourtSide.A)
         paddle_xy = (float(paddle[0]), float(paddle[1]))
-        payment = 0.0
         if self._hold_anchor_xy is not None:
             self._hold_travel += float(
                 np.hypot(
@@ -1054,20 +1084,42 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                 )
             )
             self._hold_anchor_xy = paddle_xy
-            if CourtSide.B in transition.valid_racket_hits:
-                payment = self.hold_shaping * max(
-                    0.0, 1.0 - self._hold_travel / self.hold_shaping_travel
-                )
-                self._hold_anchor_xy = None
+        payment = 0.0
+        hit_events = getattr(transition, "valid_racket_hit_events", None)
+        if hit_events is not None:
+            hit_sides: tuple[CourtSide, ...] = tuple(
+                CourtSide.A
+                if event.kind is RallyEventKind.BALL_RACKET_A
+                else CourtSide.B
+                for event in hit_events
+            )
+        else:
+            # Minimal test doubles may pass only ``valid_racket_hits`` without
+            # substep-ordered events; when a window is already armed, a legal
+            # opponent strike (B) must physically precede A's next legal hit.
+            raw_hits = tuple(transition.valid_racket_hits)
+            if (
+                self._hold_anchor_xy is not None
+                and CourtSide.B in raw_hits
+                and CourtSide.A in raw_hits
+            ):
+                hit_sides = (CourtSide.B, CourtSide.A)
+            else:
+                hit_sides = raw_hits
+        for side in hit_sides:
+            if side is CourtSide.B:
+                if self._hold_anchor_xy is not None:
+                    step_payment = self.hold_shaping * max(
+                        0.0, 1.0 - self._hold_travel / self.hold_shaping_travel
+                    )
+                    payment += step_payment
+                    self._pending_hold += step_payment
+                    self._hold_anchor_xy = None
+                    self._hold_travel = 0.0
+            elif side is CourtSide.A:
+                self._pending_hold = 0.0
+                self._hold_anchor_xy = paddle_xy
                 self._hold_travel = 0.0
-        took = CourtSide.A in transition.valid_racket_hits
-        if took:
-            self._pending_hold = 0.0
-        elif payment:
-            self._pending_hold += payment
-        if took:
-            self._hold_anchor_xy = paddle_xy
-            self._hold_travel = 0.0
         return payment
 
     def _advance_policy_counters(self, transition: RallyTransition) -> float:
@@ -1524,6 +1576,24 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                     f"plays ({self.volley_rule!r}); refuse to mix rally "
                     "rules"
                 )
+            array_specs = (
+                ("qpos", (self.model.nq,)),
+                ("qvel", (self.model.nv,)),
+                ("obs", (len(PADDLE_TENNIS_OBSERVATION_NAMES),)),
+                *(
+                    (("qacc_warmstart", (self.model.nv,)),)
+                    if self.drill_context == "full"
+                    else ()
+                ),
+            )
+            for field_name, expected_shape in array_specs:
+                arr = np.asarray(entry[field_name], dtype=np.float64)
+                if arr.shape != expected_shape or not bool(np.isfinite(arr).all()):
+                    raise ValueError(
+                        f"drill_library {path!r} entry {position} field "
+                        f"{field_name!r} must be a finite array of shape "
+                        f"{expected_shape}, got shape {arr.shape}"
+                    )
         return entries
 
     def _launch_point(self, *, mid_episode: bool) -> None:
