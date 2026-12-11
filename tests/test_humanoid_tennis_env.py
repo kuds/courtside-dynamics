@@ -869,3 +869,72 @@ def test_mirrored_physical_oracle_completes_one_legal_return(
 def test_invalid_configuration_is_rejected(constructor):
     with pytest.raises(ValueError):
         constructor()
+
+
+@pytest.mark.parametrize("bad_value", [np.nan, np.inf, -np.inf])
+def test_nonfinite_action_terminates_safely_without_stepping_physics(bad_value):
+    """HumanoidTennisCoopEnv.step() must handle nonfinite actions safely
+    without stepping MuJoCo or raising ValueError, matching sibling envs."""
+    env = HumanoidTennisCoopEnv(episode_len=50)
+    try:
+        initial_obs, _ = env.reset(seed=0)
+        qpos_before = env.data.qpos.copy()
+        action = env.neutral_action.copy()
+        action[0] = bad_value
+        obs, reward, terminated, truncated, info = env.step(action)
+        assert terminated is True
+        assert truncated is False
+        assert reward == pytest.approx(-env.reward_config.unsafe_physics_penalty)
+        assert bool(np.isfinite(obs).all())
+        assert np.array_equal(obs, initial_obs)
+        assert np.array_equal(env.data.qpos, qpos_before)
+        assert info["observation_sanitized"] is True
+        assert info["term_nonfinite_state"] is True
+        assert info["term_unsafe"] is True
+    finally:
+        env.close()
+
+
+def test_same_step_hit_and_confirm_commits_humanoid_contact_shaping(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A hit and its own confirmation in the same control step must commit
+    contact shaping instead of trapping it in _pending_shaping."""
+    env = HumanoidTennisCoopEnv(
+        episode_len=50,
+        reward_config=TennisRewardConfig(
+            valid_return_reward=1.0,
+            valid_hit_shaping=0.25,
+        ),
+    )
+    try:
+        env.reset(seed=0, options={"serve_side": "a"})
+        # Deliver serve to side B first.
+        def deliver(_ctrl, _n_frames):
+            env._latest_event_batch = _event_batch(
+                1,
+                RallyEvent(kind=RallyEventKind.NET_CROSSING_TO_B, substep=1),
+            )
+
+        monkeypatch.setattr(env, "_step_mujoco_simulation", deliver)
+        env.step(env.neutral_action)
+
+        # Next step: B hits -> crosses to A -> A volleys (confirming B in the same step!).
+        def hit_and_confirm(_ctrl, _n_frames):
+            env._latest_event_batch = _event_batch(
+                2,
+                RallyEvent(kind=RallyEventKind.BALL_RACKET_B, substep=2),
+                RallyEvent(kind=RallyEventKind.NET_CROSSING_TO_A, substep=3),
+                RallyEvent(kind=RallyEventKind.BALL_RACKET_A, substep=4),
+            )
+
+        monkeypatch.setattr(env, "_step_mujoco_simulation", hit_and_confirm)
+        _, _, terminated, truncated, info = env.step(env.neutral_action)
+        assert not terminated and not truncated
+        assert info["rew_valid_return"] == pytest.approx(1.0)
+        assert info["rew_shaping"] == pytest.approx(0.50)
+        # B's hit was confirmed immediately (0 pending for B); A's new hit is pending (0.25).
+        assert env._pending_shaping[CourtSide.B] == pytest.approx(0.0)
+        assert env._pending_shaping[CourtSide.A] == pytest.approx(0.25)
+    finally:
+        env.close()

@@ -51,7 +51,9 @@ still loads on the shape checks alone, with a one-line notice.
 from __future__ import annotations
 
 import hashlib
+import math
 import pickle
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -71,6 +73,17 @@ from courtside_dynamics.training.artifacts import (
 DEMO_LIBRARY_SCHEMA = "k2-demo-library-v0"
 _BC_FILTERS = ("none", "q")
 _WINDOWS = ("point", "to_confirm")
+_RENDER_ONLY_ENV_KWARGS = frozenset(
+    {
+        "render_mode",
+        "court_style",
+        "width",
+        "height",
+        "camera_id",
+        "camera_name",
+        "default_camera_config",
+    }
+)
 
 
 def _file_sha256(path: str) -> str:
@@ -79,6 +92,37 @@ def _file_sha256(path: str) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _validate_sha256_pin(pin: Any) -> str:
+    """Validate a lowercase-hex SHA-256 pin (8 to 64 chars)."""
+    if (
+        not isinstance(pin, str)
+        or not 8 <= len(pin) <= 64
+        or any(c not in "0123456789abcdef" for c in pin)
+    ):
+        raise ValueError(
+            "demo_library_sha256 must be lowercase hex, 8 to 64 chars, "
+            f"got {pin!r}"
+        )
+    return pin
+
+
+def _env_kwarg_matches(expected: Any, actual: Any) -> bool:
+    if isinstance(expected, bool) or isinstance(actual, bool):
+        return isinstance(expected, bool) and isinstance(actual, bool) and expected is actual
+    if isinstance(expected, (int, float, np.number)) and isinstance(
+        actual, (int, float, np.number)
+    ):
+        a, b = float(expected), float(actual)
+        if not (math.isfinite(a) and math.isfinite(b)):
+            return a == b
+        return math.isclose(a, b, rel_tol=0.0, abs_tol=1e-12)
+    if isinstance(expected, (list, tuple)) and isinstance(actual, (list, tuple)):
+        return len(expected) == len(actual) and all(
+            _env_kwarg_matches(e, a) for e, a in zip(expected, actual, strict=True)
+        )
+    return bool(expected == actual)
 
 
 class DemoSAC(SAC):
@@ -107,15 +151,7 @@ class DemoSAC(SAC):
             # The repo's pin rule (WarmStartConfig, the plan validator):
             # an empty pin would match every digest, and uppercase or
             # short pins silently weaken the check.
-            if (
-                not isinstance(demo_library_sha256, str)
-                or not 8 <= len(demo_library_sha256) <= 64
-                or any(c not in "0123456789abcdef" for c in demo_library_sha256)
-            ):
-                raise ValueError(
-                    "demo_library_sha256 must be lowercase hex, 8 to 64 chars, "
-                    f"got {demo_library_sha256!r}"
-                )
+            _validate_sha256_pin(demo_library_sha256)
             if demo_library is None:
                 raise ValueError(
                     "demo_library_sha256 pins a demo_library, but none was given"
@@ -145,6 +181,56 @@ class DemoSAC(SAC):
         self.demo_holdout_launch: tuple[np.ndarray, np.ndarray] | None = None
         self.demo_transitions: int = 0
         super().__init__(policy, env, **sac_kwargs)
+
+    @classmethod
+    def load(
+        cls,
+        path: Any,
+        env: Any = None,
+        device: Any = "auto",
+        custom_objects: dict[str, Any] | None = None,
+        print_system_info: bool = False,
+        force_reset: bool = True,
+        **kwargs: Any,
+    ) -> DemoSAC:
+        """Reload a checkpoint while enforcing any caller ``demo_library_sha256`` pin.
+
+        SB3's base ``load()`` merges ``**kwargs`` onto the checkpoint's
+        ``__dict__`` before ``_setup_model()``. Without intercepting a
+        caller-provided ``demo_library_sha256`` here, ``_setup_model()``
+        could not distinguish a caller's pin override from the checkpoint's
+        old banked digest when ``demo_library`` changes, and would overwrite
+        the caller's pin unverified.
+        """
+        has_pin_override = "demo_library_sha256" in kwargs
+        pin_override = kwargs.pop("demo_library_sha256", None)
+        if has_pin_override and pin_override is not None:
+            _validate_sha256_pin(pin_override)
+        model = super().load(
+            path,
+            env=env,
+            device=device,
+            custom_objects=custom_objects,
+            print_system_info=print_system_info,
+            force_reset=force_reset,
+            **kwargs,
+        )
+        assert isinstance(model, cls)
+        if has_pin_override and pin_override is not None:
+            if model.demo_library is None:
+                raise ValueError(
+                    "demo_library_sha256 pins a demo_library, but none was given"
+                )
+            digest = _file_sha256(model.demo_library)
+            if not digest.startswith(pin_override):
+                raise ValueError(
+                    f"demo_library {model.demo_library!r} has sha256 {digest[:12]}, "
+                    f"which does not match the pinned demo_library_sha256 "
+                    f"{pin_override!r}"
+                )
+            model.demo_library_sha256 = digest
+            model._demo_digest_path = model.demo_library
+        return model
 
     def _validate_demo_config(self) -> None:
         """The pairing/bounds rules, applied to the CURRENT attributes —
@@ -208,6 +294,8 @@ class DemoSAC(SAC):
             # path with the checkpoint's digest.
             self.demo_library_sha256 = _file_sha256(self.demo_library)
             self._demo_digest_path = self.demo_library
+        elif self.demo_library_sha256 is not None:
+            _validate_sha256_pin(self.demo_library_sha256)
         if self.n_steps != 1:
             raise ValueError(
                 "DemoSAC does not support n_steps > 1 with a demo library "
@@ -254,17 +342,16 @@ class DemoSAC(SAC):
         if (
             self.demo_library_sha256 is not None
             and self._demo_digest_path == path
-            and digest != self.demo_library_sha256
         ):
-            # The file behind a banked digest changed (a resumed run
-            # would otherwise train on a library its provenance does
-            # not describe). A different path (a load-time override)
-            # legitimately re-derives the digest instead.
-            raise ValueError(
-                f"demo_library {path!r} changed under its recorded provenance: "
-                f"sha256 {digest[:12]} on disk vs {self.demo_library_sha256[:12]} "
-                "banked"
-            )
+            pin = _validate_sha256_pin(self.demo_library_sha256)
+            if not digest.startswith(pin):
+                # The file behind a banked digest (or prefix pin) changed:
+                # a resumed run would otherwise train on a library its
+                # provenance does not describe.
+                raise ValueError(
+                    f"demo_library {path!r} changed under its recorded provenance: "
+                    f"sha256 {digest[:12]} on disk vs {pin[:12]} banked"
+                )
         self.demo_library_sha256 = digest
         self._demo_digest_path = path
         library = pickle.loads(payload)
@@ -275,6 +362,7 @@ class DemoSAC(SAC):
                 f"{DEMO_LIBRARY_SCHEMA!r}"
             )
         self._check_observation_fingerprint(library, path)
+        self._check_env_kwargs(library, path)
         trajectories = list(library["trajectories"])
         obs_shape = self.observation_space.shape
         act_shape = self.action_space.shape
@@ -317,7 +405,22 @@ class DemoSAC(SAC):
                 self.policy.scale_action(env_actions), dtype=np.float64
             )
             if self.demo_window == "to_confirm":
-                end = int(traj["confirm_step"]) + 1
+                if "confirm_step" not in traj:
+                    raise ValueError(
+                        f"demo_library {path!r} trajectory {position} lacks "
+                        "'confirm_step' required by demo_window='to_confirm'"
+                    )
+                confirm_step = traj["confirm_step"]
+                if (
+                    isinstance(confirm_step, bool)
+                    or not isinstance(confirm_step, (int, np.integer))
+                    or not 0 <= int(confirm_step) < steps
+                ):
+                    raise ValueError(
+                        f"demo_library {path!r} trajectory {position} has "
+                        f"invalid confirm_step={confirm_step!r} for {steps} steps"
+                    )
+                end = int(confirm_step) + 1
                 obs, actions, next_obs = obs[:end], actions[:end], next_obs[:end]
                 rewards, terminated, truncated = (
                     rewards[:end], terminated[:end], truncated[:end]
@@ -412,6 +515,51 @@ class DemoSAC(SAC):
             raise ValueError(
                 f"demo_library {path!r} was harvested on a different "
                 f"observation layout than the training env: {mismatch}"
+            )
+
+    def _check_env_kwargs(self, library: dict[str, Any], path: str) -> None:
+        """Refuse a library harvested under different env kwargs (reward/rules).
+
+        The harvest tool stamps ``library["env_kwargs"]`` with the reward and
+        task kwargs it recorded demos under (``artifacts-demo-1``). Mixing a
+        library harvested under different shaping weights or rules into the
+        live replay buffer would silently corrupt critic targets.
+        """
+        if "env_kwargs" not in library or library["env_kwargs"] is None:
+            return
+        recorded = library["env_kwargs"]
+        if not isinstance(recorded, Mapping):
+            raise ValueError(
+                f"demo_library {path!r} has malformed env_kwargs {recorded!r}"
+            )
+        if self.env is None:
+            return
+        try:
+            actual_kwargs = self.env.get_attr("_ezpickle_kwargs", indices=[0])[0]
+        except (AttributeError, IndexError):
+            actual_kwargs = None
+        if not isinstance(actual_kwargs, Mapping):
+            print(
+                f"[DemoSAC] the training env exposes no _ezpickle_kwargs; "
+                f"demo_library {path!r}'s env_kwargs could not be verified"
+            )
+            return
+        mismatches: list[str] = []
+        for key, expected in sorted(recorded.items()):
+            if key in _RENDER_ONLY_ENV_KWARGS:
+                continue
+            if key not in actual_kwargs:
+                mismatches.append(f"{key} (harvested={expected!r}, absent on env)")
+                continue
+            actual = actual_kwargs[key]
+            if not _env_kwarg_matches(expected, actual):
+                mismatches.append(
+                    f"{key} (harvested={expected!r}, env={actual!r})"
+                )
+        if mismatches:
+            raise ValueError(
+                f"demo_library {path!r} was harvested under different "
+                f"env_kwargs than the training env: {'; '.join(mismatches)}"
             )
 
     # -- the D-C arming measurement ----------------------------------------

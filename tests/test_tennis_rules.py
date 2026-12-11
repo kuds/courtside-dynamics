@@ -837,3 +837,54 @@ def test_regulation_geometry_matches_module_predicate():
         (-COURT_HALF_LENGTH - 0.01, 0.0),
     ):
         assert REGULATION_COURT.is_in_bounds(x, y) == is_in_bounds(x, y)
+
+
+def test_early_fault_paths_record_later_substep_events_as_ignored():
+    """All 4 early-fault branches in RallyStateMachine.advance() must continue
+    rather than break so later-substep events are recorded in ignored_events
+    and observed == processed + suppressed + ignored always holds."""
+    trailing = _court(CourtSide.B, substep=9, position=(3.0, 0.0, 0.0), episode=1)
+
+    # 1. Unconditional fault (BALL_NET)
+    m1 = RallyStateMachine(serving_side=CourtSide.A)
+    t1 = m1.advance(
+        [RallyEvent(kind=RallyEventKind.BALL_NET, substep=1), trailing]
+    )
+    assert t1.after.termination_reason is TerminationReason.BALL_NET
+    assert trailing in t1.ignored_events
+    assert len(t1.observed_events) == (
+        len(t1.processed_events) + len(t1.suppressed_events) + len(t1.ignored_events)
+    )
+
+    # 2. Court fault (OUT_OF_BOUNDS)
+    m2 = RallyStateMachine(serving_side=CourtSide.A)
+    _deliver_feed(m2, CourtSide.A)
+    t2 = m2.advance(
+        [_court(CourtSide.B, substep=2, position=(20.0, 0.0, 0.0), episode=0), trailing]
+    )
+    assert t2.after.termination_reason is TerminationReason.OUT_OF_BOUNDS
+    assert trailing in t2.ignored_events
+    assert len(t2.observed_events) == (
+        len(t2.processed_events) + len(t2.suppressed_events) + len(t2.ignored_events)
+    )
+
+    # 3. Crossing fault (REVERSE_CROSSING)
+    m3 = RallyStateMachine(serving_side=CourtSide.A)
+    t3 = m3.advance([_crossing(CourtSide.A, substep=2), trailing])
+    assert t3.after.termination_reason is TerminationReason.REVERSE_CROSSING
+    assert trailing in t3.ignored_events
+    assert len(t3.observed_events) == (
+        len(t3.processed_events) + len(t3.suppressed_events) + len(t3.ignored_events)
+    )
+
+    # 4. Simultaneous racket contact (SIMULTANEOUS_RACKET_CONTACT)
+    m4 = RallyStateMachine(serving_side=CourtSide.A)
+    _deliver_feed(m4, CourtSide.A)
+    t4 = m4.advance(
+        [_racket(CourtSide.A, substep=2), _racket(CourtSide.B, substep=2), trailing]
+    )
+    assert t4.after.termination_reason is TerminationReason.SIMULTANEOUS_RACKET_CONTACT
+    assert trailing in t4.ignored_events
+    assert len(t4.observed_events) == (
+        len(t4.processed_events) + len(t4.suppressed_events) + len(t4.ignored_events)
+    )

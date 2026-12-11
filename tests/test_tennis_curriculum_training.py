@@ -1026,3 +1026,80 @@ def test_invalid_episode_and_duplicate_stage_names_are_rejected():
             current,
             prior_stages=(_summary(1, 75),),
         )
+
+
+def test_wilson_interval_and_side_summary_clamp_at_zero_and_hundred_percent():
+    """Both s=0 (e.g. n=50, 100) and s=n (e.g. n=10, 25, 30) previously
+    produced float-rounded bounds outside [0, p] / [p, 1] and crashed
+    SideSuccessSummary."""
+    from courtside_dynamics.training.tennis_curriculum import (
+        SideSuccessSummary,
+        _wilson_interval,
+    )
+
+    for n in range(1, 201):
+        low0, high0 = _wilson_interval(0, n)
+        assert low0 == 0.0
+        assert 0.0 <= low0 <= 0.0 <= high0 <= 1.0
+        low1, high1 = _wilson_interval(n, n)
+        assert high1 == 1.0
+        assert 0.0 <= low1 <= 1.0 <= high1 <= 1.0
+
+    for s, n in ((0, 50), (0, 100), (10, 10), (25, 25), (30, 30), (50, 50)):
+        summary = SideSuccessSummary(
+            serving_side=CourtSide.A,
+            episode_count=n,
+            success_count=s,
+            success_rate=s / n,
+            success_rate_ci95=_wilson_interval(s, n),
+        )
+        assert 0.0 <= summary.success_rate_ci95[0] <= summary.success_rate
+        assert summary.success_rate <= summary.success_rate_ci95[1] <= 1.0
+
+    with pytest.raises(TypeError, match="must be integers"):
+        HeldOutCondition(seed="not-an-int", serving_side=CourtSide.A)  # type: ignore[arg-type]
+
+
+def test_humanoid_1_canonical_spec_matches_stage_0_1_2_recipes():
+    """humanoid-1: Stage 1 and Stage 2 recipes use valid_hit_shaping=0.25 and
+    must resolve to their canonical promotion spec IDs."""
+    from courtside_dynamics.envs.humanoid_tennis import (
+        HumanoidTennisCoopEnv,
+        TennisRewardConfig,
+    )
+    from courtside_dynamics.recipes import make_env_fn
+    from courtside_dynamics.training.tennis_curriculum import (
+        _CANONICAL_ENVIRONMENT_CLASS,
+        _canonical_evaluation_spec_id,
+    )
+
+    suite = HeldOutSeedSuite()
+    for stage, recipe_name in (
+        (0, "HumanoidTennisStage0Intercept"),
+        (1, "HumanoidTennisStage1AnchoredReturn"),
+        (2, "HumanoidTennisStage2RandomizedReturn"),
+    ):
+        env = make_env_fn(recipe_name)()
+        try:
+            spec_id = _canonical_evaluation_spec_id(
+                env.curriculum_metadata, suite, _CANONICAL_ENVIRONMENT_CLASS
+            )
+            assert spec_id == f"humanoid-tennis-stage-{stage}-promotion-v1"
+        finally:
+            env.close()
+
+    # Stage 1 with unshaped valid_hit_shaping=0.0 is NOT canonical.
+    unshaped = HumanoidTennisCoopEnv(
+        curriculum_config=1,
+        episode_len=300,
+        reward_config=TennisRewardConfig(valid_hit_shaping=0.0),
+    )
+    try:
+        assert (
+            _canonical_evaluation_spec_id(
+                unshaped.curriculum_metadata, suite, _CANONICAL_ENVIRONMENT_CLASS
+            )
+            is None
+        )
+    finally:
+        unshaped.close()

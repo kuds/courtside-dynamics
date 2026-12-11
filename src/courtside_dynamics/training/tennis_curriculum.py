@@ -46,10 +46,12 @@ class HeldOutCondition:
     local_velocity_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
     def __post_init__(self) -> None:
-        if isinstance(self.seed, bool) or self.seed < 0:
+        if isinstance(self.seed, bool):
             raise ValueError("held-out seeds must be non-negative integers")
         if not isinstance(self.seed, int):
             raise TypeError("held-out seeds must be integers")
+        if self.seed < 0:
+            raise ValueError("held-out seeds must be non-negative integers")
         if not isinstance(self.serving_side, CourtSide):
             raise TypeError("serving_side must be a CourtSide")
         for name in ("local_position_offset", "local_velocity_offset"):
@@ -706,6 +708,8 @@ def _wilson_interval(successes: int, total: int) -> tuple[float, float]:
     """Return the 95% Wilson score interval without a scipy dependency."""
     if total < 1:
         raise ValueError("Wilson interval needs at least one trial")
+    if not 0 <= successes <= total:
+        raise ValueError("Wilson successes must lie in [0, total]")
     z = 1.959963984540054
     proportion = successes / total
     denominator = 1.0 + z * z / total
@@ -714,7 +718,9 @@ def _wilson_interval(successes: int, total: int) -> tuple[float, float]:
         proportion * (1.0 - proportion) / total
         + z * z / (4.0 * total * total)
     ) / denominator
-    return max(0.0, center - spread), min(1.0, center + spread)
+    low = max(0.0, min(proportion, center - spread))
+    high = min(1.0, max(proportion, center + spread))
+    return low, high
 
 
 def _file_sha256(path: str | Path | None, *, label: str) -> str | None:
@@ -902,6 +908,7 @@ def _suite_fingerprint(suite: HeldOutSeedSuite) -> str:
 
 
 _CANONICAL_EPISODE_LENGTHS = {0: 150, 1: 300, 2: 300}
+_CANONICAL_VALID_HIT_SHAPING = {0: 0.0, 1: 0.25, 2: 0.25}
 _CANONICAL_ENVIRONMENT_CLASS = (
     "courtside_dynamics.envs.humanoid_tennis.HumanoidTennisCoopEnv"
 )
@@ -939,7 +946,7 @@ def _canonical_evaluation_spec_id(
         "stage_success_reward": preset.config.stage_success_reward,
         "terminate_on_success": True,
         "valid_return_reward": 1.0,
-        "valid_hit_shaping": 0.0,
+        "valid_hit_shaping": _CANONICAL_VALID_HIT_SHAPING[stage],
         "fault_penalty": 1.0,
         "unsafe_physics_penalty": 2.0,
         "sampler_min_contact_force": 0.0,

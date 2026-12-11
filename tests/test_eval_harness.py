@@ -1644,3 +1644,59 @@ def test_harness_parallel_n_envs_matches_single_worker_bit_for_bit(
             n_envs=0,
         )
 
+
+def test_probe_enforces_protocol_confirm_and_reports_confirm_seed_start(capsys):
+    """probe.score_scripted and SeedBlock.for_block refuse confirm on
+    non-confirming protocols, and probe --block confirm reports the confirm
+    block's starting seed rather than the standard block's (eval-3)."""
+    from courtside_dynamics.experiments import probe
+
+    no_confirm = get_protocol("ball-balance-inloop@v1")
+    assert not no_confirm.confirm
+    with pytest.raises(ValueError, match="defines no confirmation block"):
+        probe.score_scripted("zero", no_confirm, seed_start=0, block="confirm")
+    with pytest.raises(ValueError, match="defines no confirmation block"):
+        resolve_seed_block(no_confirm, seed_start=0).for_block(no_confirm, "confirm")
+
+    rc = probe.main(
+        [
+            "--recipe",
+            "PaddleTennis",
+            "--policy",
+            "zero",
+            "--protocol",
+            "paddle-npoint@v3",
+            "--episodes",
+            "1",
+            "--seed-start",
+            "5500",
+            "--block",
+            "confirm",
+            "--json",
+        ]
+    )
+    assert rc == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["block"] == "confirm"
+    assert report["seed_start"] == 105_500
+
+
+def test_from_run_config_preserves_int_enum_kwargs_fingerprint(tmp_path):
+    """eval-4: HumanoidTennisCoopSmoke's initial_serve_side=CourtSide.A
+    round-trips through config.json as plain int 0; from_run_config restores
+    the IntEnum so the rebuilt protocol matches the registered fingerprint."""
+    from courtside_dynamics.envs.tennis_rules import CourtSide
+    from courtside_dynamics.training.artifacts import write_run_config
+
+    cfg = build_train_config(
+        "HumanoidTennisCoopSmoke", log_dir=str(tmp_path), seed=0
+    )
+    write_run_config(cfg, str(tmp_path))
+    config = json.loads((tmp_path / "config.json").read_text())
+    assert type(config["evaluation_env"]["constructor_kwargs"]["initial_serve_side"]) is int
+
+    rebuilt = from_run_config(config, id="inloop:smoke")
+    registered = get_protocol("humanoid-tennis-coop-smoke-inloop@v1")
+    assert rebuilt.env_kwargs["initial_serve_side"] is CourtSide.A
+    assert rebuilt.fingerprint == registered.fingerprint
+

@@ -3251,3 +3251,161 @@ class TestK2Drill:
             assert eval_env._drill_entries is None
         finally:
             eval_env.close()
+
+
+class TestPaddleTennisTrack22Hardening:
+    def test_same_step_hit_and_confirm_does_not_trap_contact_shaping(
+        self, monkeypatch
+    ):
+        """A side-A hit and its own confirmation sharing one control step
+        (e.g. close-net volley) must commit the shaping immediately rather than
+        trapping it in _pending_shaping and clawing it back at point end."""
+        from courtside_dynamics.envs.tennis_rules import (
+            RallyEvent,
+            RallyEventKind,
+            RallyStateMachine,
+        )
+
+        env = PaddleTennisEnv(
+            volley_rule="legal",
+            contact_shaping=0.25,
+            reach_shaping=0.0,
+            hold_shaping=0.0,
+            episode_len=100,
+        )
+        try:
+            env.reset(seed=_SMOKE_SEEDS[0], options={"serve_side": "b"})
+            machine = RallyStateMachine(
+                serving_side=CourtSide.B,
+                rules=env._rally_rules,
+            )
+            # Deliver serve to Side A so A can legally hit; no prior pending
+            # shot from A exists before this step.
+            machine.advance(
+                [RallyEvent(kind=RallyEventKind.NET_CROSSING_TO_A, substep=0)]
+            )
+            env._rules = machine
+
+            # One control step: A hits -> crosses to B -> B volleys (confirming A!).
+            same_step_events = (
+                RallyEvent(
+                    kind=RallyEventKind.BALL_RACKET_A,
+                    substep=1,
+                    position=(-0.2, 0.0, 1.0),
+                ),
+                RallyEvent(kind=RallyEventKind.NET_CROSSING_TO_B, substep=2),
+                RallyEvent(
+                    kind=RallyEventKind.BALL_RACKET_B,
+                    substep=3,
+                    position=(0.2, 0.0, 1.0),
+                ),
+            )
+
+            def inject_events(_action, _frames):
+                from courtside_dynamics.envs._tennis_events import (
+                    TennisStepEventBatch,
+                )
+
+                env._latest_event_batch = TennisStepEventBatch(
+                    control_step=1,
+                    substeps_sampled=5,
+                    events=same_step_events,
+                    contact_peaks={},
+                    active_contact_latches=frozenset(),
+                )
+
+            monkeypatch.setattr(env, "_step_mujoco_simulation", inject_events)
+            _, _, terminated, truncated, info = env.step(_zero_action())
+            assert not terminated and not truncated
+            assert info["rew_shaping"] == pytest.approx(0.25)
+            assert info["rew_return"] == pytest.approx(1.0)
+            assert env._pending_shaping == pytest.approx(0.0)
+            assert info["rew_shaping_clawback"] == pytest.approx(0.0)
+        finally:
+            env.close()
+
+    def test_reach_and_hold_escrow_same_step_ordering(self):
+        """Under volley_rule='legal', a bounce strictly after a volley enters
+        reach escrow, and same-step [A-hit, B-hit] arms then pays hold escrow."""
+        from courtside_dynamics.envs.tennis_rules import (
+            RallyEvent,
+            RallyEventKind,
+            RallyStateMachine,
+        )
+
+        env = PaddleTennisEnv(
+            volley_rule="legal",
+            reach_shaping=0.25,
+            hold_shaping=0.50,
+            hold_shaping_travel=10.0,
+            episode_len=100,
+        )
+        try:
+            env.reset(seed=_SMOKE_SEEDS[0], options={"serve_side": "b"})
+            env._pending_reach = 0.2
+            env._reach_escrow_step(took=True, payment=0.15, bounce_after_hit=True)
+            assert env._pending_reach == pytest.approx(0.15)
+            env._reach_escrow_step(took=True, payment=0.1, bounce_after_hit=False)
+            assert env._pending_reach == pytest.approx(0.0)
+
+            machine = RallyStateMachine(serving_side=CourtSide.B)
+            machine.advance(
+                [RallyEvent(kind=RallyEventKind.NET_CROSSING_TO_A, substep=0)]
+            )
+            transition = machine.advance(
+                [
+                    RallyEvent(
+                        kind=RallyEventKind.BALL_RACKET_A,
+                        substep=1,
+                        position=(-0.2, 0.0, 1.0),
+                    ),
+                    RallyEvent(kind=RallyEventKind.NET_CROSSING_TO_B, substep=2),
+                    RallyEvent(
+                        kind=RallyEventKind.BALL_RACKET_B,
+                        substep=3,
+                        position=(0.2, 0.0, 1.0),
+                    ),
+                ]
+            )
+            env._hold_anchor_xy = None
+            env._hold_travel = 0.0
+            env._pending_hold = 0.0
+            paid = env._hold_escrow_step(transition)
+            assert paid == pytest.approx(0.50)
+            assert env._pending_hold == pytest.approx(0.50)
+            assert env._hold_anchor_xy is None
+        finally:
+            env.close()
+
+    @pytest.mark.parametrize("bad_field", ["qpos", "qvel", "obs", "qacc_warmstart"])
+    def test_drill_library_rejects_bad_array_shapes_and_nonfinite_values(
+        self, drill_library_path, tmp_path, bad_field
+    ):
+        with open(drill_library_path, "rb") as f:
+            library = pickle.load(f)
+        # Wrong shape
+        bad_shape = [dict(entry) for entry in library["entries"]]
+        bad_shape[0][bad_field] = np.zeros(1, dtype=np.float64)
+        p_shape = tmp_path / f"bad_shape_{bad_field}.pkl"
+        with open(p_shape, "wb") as f:
+            pickle.dump({**library, "entries": bad_shape}, f)
+        with pytest.raises(ValueError, match=f"field {bad_field!r}"):
+            PaddleTennisEnv(
+                drill_library=str(p_shape),
+                drill_fraction=0.5,
+                drill_context="full",
+            )
+        # Nonfinite value
+        bad_nan = [dict(entry) for entry in library["entries"]]
+        arr = np.array(bad_nan[0][bad_field], dtype=np.float64, copy=True)
+        arr[0] = np.nan
+        bad_nan[0][bad_field] = arr
+        p_nan = tmp_path / f"bad_nan_{bad_field}.pkl"
+        with open(p_nan, "wb") as f:
+            pickle.dump({**library, "entries": bad_nan}, f)
+        with pytest.raises(ValueError, match=f"field {bad_field!r}"):
+            PaddleTennisEnv(
+                drill_library=str(p_nan),
+                drill_fraction=0.5,
+                drill_context="full",
+            )

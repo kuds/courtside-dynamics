@@ -380,6 +380,8 @@ def _wilson_interval(
     """Two-sided Wilson score interval for a binomial proportion."""
     if total < 1:
         raise ValueError("total must be positive")
+    if not 0 <= successes <= total:
+        raise ValueError("successes must lie in [0, total]")
     proportion = successes / total
     z_squared = z**2
     denominator = 1.0 + z_squared / total
@@ -392,7 +394,9 @@ def _wilson_interval(
         )
         / denominator
     )
-    return float(center - radius), float(center + radius)
+    low = float(max(0.0, min(proportion, center - radius)))
+    high = float(min(1.0, max(proportion, center + radius)))
+    return low, high
 
 
 def _episode_telemetry(info: Mapping[str, Any]):
@@ -873,16 +877,21 @@ def _skipped_report(
     }
 
 
-def run_startup_certification(cfg: Any, output_path: str) -> dict[str, Any]:
-    """Certify ``cfg``'s gated ladder and persist the report.
+def validate_ladder_certification_spec(cfg: Any) -> dict[str, Any]:
+    """Validate ``cfg.ladder_certification`` without building any envs.
 
-    Reads the stage table from ``cfg.performance_gate`` — the exact
-    mapping the gate will apply — and builds envs with ``cfg.env_fn``,
-    so there is no second copy of the ladder to drift. Raises only on a
-    malformed spec, or on blocking failures when the spec sets
-    ``enforce`` (default: advisory).
+    Runs in ``train()``'s pre-flight validation before any log rotation or
+    ``config.json`` write, and again inside :func:`run_startup_certification`
+    for direct callers. A length mismatch between ``oracle_probes`` and
+    ``performance_gate["stages"]`` stays allowed here so continuation runs
+    still produce their advisory skipped report.
     """
-    spec = dict(cfg.ladder_certification)
+    raw_spec = cfg.ladder_certification
+    if not isinstance(raw_spec, Mapping):
+        raise TypeError(
+            f"ladder_certification must be a mapping or None, got {raw_spec!r}"
+        )
+    spec = dict(raw_spec)
     unknown = sorted(set(spec) - SPEC_KEYS)
     if unknown:
         raise ValueError(
@@ -890,7 +899,7 @@ def run_startup_certification(cfg: Any, output_path: str) -> dict[str, Any]:
             f"subset of {sorted(SPEC_KEYS)}"
         )
     gate = cfg.performance_gate
-    if not gate or not gate.get("stages"):
+    if not isinstance(gate, Mapping) or not gate.get("stages"):
         raise ValueError(
             "ladder_certification requires a performance_gate with stages"
         )
@@ -901,7 +910,79 @@ def run_startup_certification(cfg: Any, output_path: str) -> dict[str, Any]:
             "table per gate stage), or "
             'be set to "none" in the TOML to disable certification'
         )
+    raw_probes = spec["oracle_probes"]
+    if isinstance(raw_probes, (str, bytes)) or not isinstance(raw_probes, Sequence):
+        raise TypeError(
+            f"ladder_certification oracle_probes must be a sequence, got {raw_probes!r}"
+        )
+    for index, probe in enumerate(raw_probes):
+        if not isinstance(probe, Mapping):
+            raise TypeError(
+                f"ladder_certification oracle_probes[{index}] must be a mapping, "
+                f"got {probe!r}"
+            )
+        if len(probe) != 1 or next(iter(probe)) not in PROBE_KINDS:
+            raise ValueError(
+                f"oracle_probes[{index}] must set exactly one of 'run_up', "
+                f"'charge_gap', or 'lead_charge', got {dict(probe)!r}"
+            )
+    if "episodes" in spec:
+        episodes = spec["episodes"]
+        if isinstance(episodes, bool) or not isinstance(episodes, int) or episodes < 1:
+            raise ValueError(
+                f"certification episodes must be a positive integer, got {episodes!r}"
+            )
+    if "seed_start" in spec:
+        seed_start = spec["seed_start"]
+        if (
+            isinstance(seed_start, bool)
+            or not isinstance(seed_start, int)
+            or seed_start < 0
+        ):
+            raise ValueError(
+                f"certification seed_start must be non-negative, got {seed_start!r}"
+            )
+    if "enforce" in spec and not isinstance(spec["enforce"], bool):
+        raise TypeError(
+            f"ladder_certification enforce must be a bool, got {spec['enforce']!r}"
+        )
+    if "max_episode_steps" in spec and spec["max_episode_steps"] is not None:
+        max_steps = spec["max_episode_steps"]
+        if (
+            isinstance(max_steps, bool)
+            or not isinstance(max_steps, int)
+            or max_steps < 1
+        ):
+            raise ValueError(
+                "ladder_certification max_episode_steps must be a positive "
+                f"integer or None, got {max_steps!r}"
+            )
+    if "feasibility_ge2_floor" in spec:
+        floor_raw = spec["feasibility_ge2_floor"]
+        if isinstance(floor_raw, bool) or not isinstance(floor_raw, (int, float)):
+            raise TypeError(
+                "feasibility_ge2_floor must be a number in (0, 1], "
+                f"got {floor_raw!r}"
+            )
+        floor = float(floor_raw)
+        if not np.isfinite(floor) or not (0.0 < floor <= 1.0):
+            raise ValueError(
+                f"feasibility_ge2_floor must be in (0, 1], got {floor_raw}"
+            )
+    return spec
 
+
+def run_startup_certification(cfg: Any, output_path: str) -> dict[str, Any]:
+    """Certify ``cfg``'s gated ladder and persist the report.
+
+    Reads the stage table from ``cfg.performance_gate`` — the exact
+    mapping the gate will apply — and builds envs with ``cfg.env_fn``,
+    so there is no second copy of the ladder to drift. Raises only on a
+    malformed spec, or on blocking failures when the spec sets
+    ``enforce`` (default: advisory).
+    """
+    spec = validate_ladder_certification_spec(cfg)
+    gate = cfg.performance_gate
     episodes = int(spec.get("episodes", DEFAULT_EPISODES))
     seed_start = int(spec.get("seed_start", DEFAULT_SEED_START))
     stages = [dict(stage) for stage in gate["stages"]]

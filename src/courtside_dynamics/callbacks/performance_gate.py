@@ -18,8 +18,10 @@ import json
 import numbers
 import os
 import shutil
+import weakref
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -35,6 +37,51 @@ if TYPE_CHECKING:
     )
 
 _PROMOTION_RULES = ("consecutive", "window_mean")
+
+#: Active post-advance pause map: ``id(model) -> resume_gradient_steps``.
+#: Kept out-of-band (never on ``model.__dict__``) so SB3's ``model.save``
+#: neither serializes extra attributes nor freezes ``gradient_steps = 0``
+#: into checkpoints saved during a pause.
+_PAUSED_GRADIENT_STEPS: dict[int, int] = {}
+
+
+def _mark_gradient_steps_paused(model: Any, resume_gradient_steps: int) -> None:
+    """Record ``model``'s pre-pause ``gradient_steps`` until resumed."""
+    if resume_gradient_steps == 0:
+        return
+    model_id = id(model)
+    _PAUSED_GRADIENT_STEPS[model_id] = resume_gradient_steps
+    try:
+        weakref.finalize(model, _PAUSED_GRADIENT_STEPS.pop, model_id, None)
+    except TypeError:
+        pass  # slotted test stub without __weakref__
+
+
+def _clear_gradient_steps_paused(model: Any) -> None:
+    """Remove any active pause entry for ``model``."""
+    _PAUSED_GRADIENT_STEPS.pop(id(model), None)
+
+
+@contextmanager
+def restore_paused_gradient_steps(model: Any) -> Iterator[None]:
+    """Temporarily restore a paused model's ``gradient_steps`` while saving.
+
+    During a post-advance update pause, ``PerformanceGatedEnvStagesCallback``
+    sets ``model.gradient_steps = 0`` so SB3 collects fresh transitions without
+    running gradient updates. Any checkpoint, best-model, snapshot, or final
+    model saved during that pause must still serialize the real configured
+    ``gradient_steps`` so a resumed run does not silently perform zero updates.
+    """
+    saved = _PAUSED_GRADIENT_STEPS.get(id(model))
+    if saved is None or getattr(model, "gradient_steps", None) != 0:
+        yield
+        return
+    model.gradient_steps = saved
+    try:
+        yield
+    finally:
+        model.gradient_steps = 0
+
 
 #: Name under which the current stage index is attached to the driving
 #: evaluator's metrics, so every eval_info.csv row batch, TensorBoard
@@ -665,6 +712,15 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
                 f"advance pending at training end: {error!r}; closing the "
                 f"stage history without it"
             )
+        if (
+            self._update_pause_until is not None
+            and self._resume_gradient_steps is not None
+        ):
+            cast("OffPolicyAlgorithm", self.model).gradient_steps = (
+                self._resume_gradient_steps
+            )
+            self._update_pause_until = None
+        _clear_gradient_steps_paused(self.model)
         self._close_stage_record(promoted=False)
         self._write_stage_history()
         if failure is not None and not salvage:
@@ -685,6 +741,7 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
                 self._resume_gradient_steps
             )
             self._update_pause_until = None
+            _clear_gradient_steps_paused(self.model)
             if self.verbose:
                 print(
                     f"[PerformanceGatedEnvStagesCallback] resuming gradient "
@@ -778,7 +835,11 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
             assert off_policy_model.replay_buffer is not None
             off_policy_model.replay_buffer.reset()
         if self.advance_update_pause_steps > 0:
+            assert self._resume_gradient_steps is not None
             off_policy_model.gradient_steps = 0
+            _mark_gradient_steps_paused(
+                off_policy_model, self._resume_gradient_steps
+            )
             self._update_pause_until = (
                 self.num_timesteps + self.advance_update_pause_steps
             )

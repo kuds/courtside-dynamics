@@ -97,6 +97,7 @@ from __future__ import annotations
 import dataclasses
 import enum
 import hashlib
+import inspect
 import json
 import math
 import os
@@ -474,6 +475,10 @@ class SeedBlock:
         if block == "standard":
             return self.start
         if block == "confirm":
+            if not protocol.confirm:
+                raise ValueError(
+                    f"protocol {protocol.id} defines no confirmation block"
+                )
             return self.start + protocol.confirm_seed_offset
         raise ValueError(f"block must be 'standard' or 'confirm', got {block!r}")
 
@@ -746,6 +751,47 @@ def _rebuildable(value: Any, path: str) -> Any:
     return value
 
 
+def _restore_enum_kwargs(
+    env_cls: type, env_kwargs: dict[str, Any]
+) -> dict[str, Any]:
+    """Restore ``IntEnum``/``StrEnum`` defaults flattened to plain JSON scalars.
+
+    ``config.json`` serializes ``IntEnum``/``StrEnum`` kwargs (such as
+    ``HumanoidTennisCoopEnv.initial_serve_side = CourtSide.A``) as plain
+    JSON ints or strings, whereas :func:`from_train_config` hashes the live
+    enum from ``_ezpickle_kwargs`` (``eval-4``). Inspecting ``env_cls.__init__``
+    defaults restores the enum instance so both paths produce identical
+    protocol fingerprints without moving pinned registered fingerprints.
+    """
+    try:
+        params = inspect.signature(env_cls).parameters
+    except (TypeError, ValueError):
+        return env_kwargs
+    restored = dict(env_kwargs)
+    for key, value in env_kwargs.items():
+        param = params.get(key)
+        if param is None or param.default is inspect.Parameter.empty:
+            continue
+        default = param.default
+        if isinstance(default, enum.IntEnum):
+            if (
+                not isinstance(value, bool)
+                and isinstance(value, int)
+                and not isinstance(value, enum.Enum)
+            ):
+                try:
+                    restored[key] = type(default)(value)
+                except ValueError:
+                    pass
+        elif isinstance(default, enum.StrEnum):
+            if isinstance(value, str) and not isinstance(value, enum.Enum):
+                try:
+                    restored[key] = type(default)(value)
+                except ValueError:
+                    pass
+    return restored
+
+
 def from_run_config(
     config: Mapping[str, Any], *, id: str, description: str = ""
 ) -> EvalProtocol:
@@ -787,14 +833,19 @@ def from_run_config(
             and train_config.get("eval_reset_options") is not None
         )
     settings = {name_: train_config[name_] for name_ in _INLOOP_FIELDS if name_ in train_config}
-    return _inloop_protocol(
-        id=id,
-        recipe=recipe,
-        env_cls=_env_class_named(name, recipe),
-        env_kwargs={
+    env_cls = _env_class_named(name, recipe)
+    rebuilt_kwargs = _restore_enum_kwargs(
+        env_cls,
+        {
             key: _rebuildable(value, f"evaluation_env.constructor_kwargs.{key}")
             for key, value in kwargs.items()
         },
+    )
+    return _inloop_protocol(
+        id=id,
+        recipe=recipe,
+        env_cls=env_cls,
+        env_kwargs=rebuilt_kwargs,
         settings=settings,
         paired=paired,
         description=description,

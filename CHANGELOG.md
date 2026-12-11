@@ -18,6 +18,64 @@ Within the unreleased PaddleTennis itself there are two eras: the
 initial volley-rules freeze and the ground-rules amendment that
 supersedes it (see the ground-rules bullet).
 
+- **Track 2.2 correctness bug closures (2026-12-11).** All 22 `golden_digest.py`
+  env streams and all 96 `recipe_snapshot.json` resolutions remain bit-for-bit
+  unchanged on healthy trajectories.
+  - **Callbacks, `DemoSAC`, warm-start, pre-flight, and teardown.**
+    `PerformanceGatedEnvStagesCallback` now restores paused `gradient_steps`
+    in `finalize()` and around every checkpoint, best-model, snapshot, and
+    final-model save (`restore_paused_gradient_steps`) so checkpoints saved
+    during post-advance pauses never serialize `gradient_steps = 0`.
+    `DemoSAC.load(..., demo_library_sha256=...)` enforces caller pins on both
+    same-library reloads (accepting 8–64 char lowercase-hex prefixes) and
+    library-path overrides, validates `library["env_kwargs"]` against the
+    training env (`artifacts-demo-1`), and checks `0 <= confirm_step < steps`
+    for `demo_window="to_confirm"`. `_prepare_warm_start` validates
+    `best_model_meta.json` bindings (`best_model_meta_unbound`) and
+    `run_record.json`'s `selection.unbound` (`train-4`). Pre-flight validation
+    now catches invalid `early_stop_patience`, `early_stop_degenerate_evals`,
+    `degenerate_guard_keys`, `checkpoint_diagnosis` (`seed_start < 0` / bools),
+    and `ladder_certification` specs before writing `config.json`.
+    `DummyDtypeSubprocVecEnv` and `SubprocEvalVecEnv` now close safely across
+    dead Ctrl-C worker pipes, `_train_in_log_dir` closes each opened `VecEnv`
+    once without double-closing, and `sb3_logger.close()` always executes
+    (`ppo-1`).
+  - **Numerics, assets, probe/protocols, Wilson CI, and humanoid curriculum.**
+    `numerics.cpu_numerics_problem()` now refuses non-MKL (`blas="other"`) and
+    missing-torch hosts so unpinned builds cannot stamp MKL-`COMPATIBLE` CPU
+    protocol IDs. `assets.asset_path()` retains `importlib.resources.as_file`
+    extractions via a process-scoped `ExitStack` + `atexit` handler.
+    `SeedBlock.for_block()` and `probe.score_scripted()` refuse `block="confirm"`
+    on non-confirming protocols; `probe --block confirm` prints the confirm
+    block's `seed_start` (`eval-3`); and `protocols.from_run_config()` restores
+    `IntEnum`/`StrEnum` constructor kwargs flattened by JSON (`eval-4`, fixing
+    `HumanoidTennisCoopSmoke` fingerprint round-trips). `_wilson_interval()` in
+    `training/tennis_curriculum.py` and `training/ladder_certification.py`
+    clamps bounds to `[0, p]` / `[p, 1]` at both 0% and 100%;
+    `_canonical_evaluation_spec_id` aligns `valid_hit_shaping` (`0.0`/`0.25`/`0.25`)
+    with Stage 1/2 recipes (`humanoid-1`); `colab_setup._check_gpu()` adds a
+    subprocess timeout; and `notebooks/humanoid_tennis_training.ipynb` supports
+    Colab CPU PPO runtimes (N4) and writes promotion JSONs under `reports/` so
+    sealed stages pass `verify_run_dir` (`colab-4`).
+  - **Environments and rules.** `RallyStateMachine.advance()` uses `continue`
+    instead of `break` on its four early-fault paths so
+    `observed == processed + suppressed + ignored` holds for multi-substep
+    faults. `PaddleTennisEnv` and `HumanoidTennisCoopEnv` commit same-step
+    hit+confirm contact shaping without trapping escrow, and `PaddleTennisEnv`
+    orders same-step reach/hold escrows chronologically and validates drill
+    library `qpos`/`qvel`/`obs`/`qacc_warmstart` shapes and finiteness after
+    model compilation. `HumanoidTennisCoopEnv.step()` handles nonfinite actions
+    safely (`terminated=True`, echoed finite obs, no physics step) instead of
+    raising `ValueError`. `CourtsideMujocoEnv` validates `episode_len >= 1`
+    (rejecting bools/non-ints); all five environments enforce mutually
+    exclusive `terminated` and `truncated` on step `episode_len`; `WallBallEnv`
+    clears `_prev_ball_to_wall` on reset, blocks outgoing return-shaping after
+    a softened early touch while `_rally_phase != _AWAIT_WALL`, and validates
+    its remaining scalar constructor kwargs; and `BallBalanceEnv` checks full
+    physics finiteness post-step and pays `reward = 0.0` on post-step nonfinite
+    blowups.
+  - See `docs/DECISIONS.md`, "Track 2.2 correctness bug closures preserve golden
+    digests and close humanoid promotion before archival".
 - **Track 2.1 vectorized evaluation and redundant `EvalCallback` retirement
   (2026-12-11).** No env, physics, or policy-weight change. **Declared change
   to `evaluations.npz` under headline selection without `final_info_eval` and

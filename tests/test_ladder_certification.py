@@ -629,3 +629,19 @@ def test_lead_charge_leads_the_intercept_while_charging():
     # Same commit decision (x identical), different lateral aim.
     assert lead[0] == track[0]
     assert lead[1] > track[1]  # leads the +y drift instead of tracking
+
+
+def test_wilson_interval_clamps_bounds_at_zero_and_one():
+    """ladder_certification._wilson_interval must clamp bounds to [0, p] and
+    [p, 1] at both 0% and 100% across all sample sizes."""
+    for n in range(1, 201):
+        low0, high0 = lc._wilson_interval(0, n)
+        assert low0 == 0.0
+        assert 0.0 <= low0 <= 0.0 <= high0 <= 1.0
+        low1, high1 = lc._wilson_interval(n, n)
+        assert high1 == 1.0
+        assert 0.0 <= low1 <= 1.0 <= high1 <= 1.0
+    with pytest.raises(ValueError, match="must lie in"):
+        lc._wilson_interval(-1, 10)
+    with pytest.raises(ValueError, match="must lie in"):
+        lc._wilson_interval(11, 10)
