@@ -67,6 +67,7 @@ from courtside_dynamics.experiments.protocols import (
 )
 from courtside_dynamics.experiments.records import (
     BINDINGS_UNBOUND,
+    RUN_RECORD_NAME,
     best_model_meta_unbound,
     read_json_object,
     sha256_file,
@@ -707,6 +708,62 @@ def scores_file_name(protocol: EvalProtocol) -> str:
     return f"{stem}.jsonl"
 
 
+def run_id_of(run_dir: str | os.PathLike[str]) -> str:
+    """The run's recorded ``run_id`` from ``run_record.json``, else its basename."""
+    root = Path(run_dir)
+    record_path = root / RUN_RECORD_NAME
+    if record_path.is_file():
+        try:
+            payload = read_json_object(record_path, label=RUN_RECORD_NAME)
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict):
+            recorded = payload.get("run_id")
+            if isinstance(recorded, str) and recorded:
+                return recorded
+    return root.resolve().name
+
+
+def _partial_overwrite_problem(
+    root: Path,
+    resolved: EvalProtocol,
+    artifacts: Sequence[RunArtifact],
+    run_blocks: Sequence[str],
+) -> str | None:
+    """Refuse clobbering a fuller in-place score file with a partial rescore."""
+    target = root / SCORES_DIR_NAME / scores_file_name(resolved)
+    if not target.is_file():
+        return None
+    try:
+        existing = read_scores(target)
+    except (OSError, ValueError):
+        return None
+    if not existing:
+        return None
+    rel = target.relative_to(root).as_posix()
+    new_keys = {(artifact.kind, artifact.step) for artifact in artifacts}
+    missing = [
+        (row.get("artifact"), row.get("step"))
+        for row in existing
+        if (row.get("artifact"), row.get("step")) not in new_keys
+    ]
+    if missing:
+        return (
+            f"{root.name}: {rel} already holds {len(missing)} scored row(s) "
+            f"not covered by this partial rescore; pass out_dir (CLI --out) "
+            f"so the existing full score file is not overwritten"
+        )
+    if "confirm" not in run_blocks and any(
+        row.get("confirm_metrics") is not None for row in existing
+    ):
+        return (
+            f"{root.name}: {rel} already holds confirmation-block scores that "
+            f"blocks={list(run_blocks)} would drop; pass out_dir (CLI --out) "
+            f"to keep them intact"
+        )
+    return None
+
+
 def rescore(
     run_dirs: Iterable[str | os.PathLike[str]],
     protocol: EvalProtocol | str,
@@ -732,8 +789,9 @@ def rescore(
     saved at those env steps, besides the best model (a quick look; see
     :func:`run_artifacts`). Every run's artifacts are enumerated and
     checked against their digests before anything is scored, and any
-    problem raises ``ValueError`` naming all of them, so a rescore never
-    writes a partial set silently.
+    problem (including an in-place partial rescore that would overwrite
+    a fuller ``scores/<protocol>.jsonl``) raises ``ValueError`` naming
+    all of them, so a rescore never writes a partial set silently.
 
     Rows go to ``<run_dir>/scores/<protocol>.jsonl`` (one file per run,
     rewritten whole), or, with ``out_dir``, to one
@@ -776,6 +834,17 @@ def rescore(
             )
         artifacts, found = run_artifacts(root, kinds, steps=steps)
         problems.extend(found)
+        if out_dir is None and not found:
+            run_blocks = tuple(
+                blocks
+                if blocks is not None
+                else (BLOCKS if resolved.confirm else ("standard",))
+            )
+            overwrite_problem = _partial_overwrite_problem(
+                root, resolved, artifacts, run_blocks
+            )
+            if overwrite_problem is not None:
+                problems.append(overwrite_problem)
         planned.append((root, resolved, artifacts))
     if problems:
         raise ValueError(
@@ -791,6 +860,7 @@ def rescore(
             if blocks is not None
             else (BLOCKS if resolved.confirm else ("standard",))
         )
+        run_id = run_id_of(root)
         rows: list[dict[str, Any]] = []
         for artifact in artifacts:
             scored = score_model(
@@ -804,7 +874,7 @@ def rescore(
             rows.append(
                 {
                     "schema": SCORE_SCHEMA,
-                    "run_id": root.resolve().name,
+                    "run_id": run_id,
                     "artifact": artifact.kind,
                     "step": artifact.step,
                     "n_updates": artifact.n_updates,

@@ -5515,3 +5515,161 @@ def test_ppo_learns_a_one_dimensional_reach_through_train(tmp_path):
             done = terminated or truncated
         returns.append(total)
     assert sum(returns) / len(returns) == best
+
+
+def test_validate_policy_kwargs_checks_sac_net_arch_and_policy_type(tmp_path):
+    """validate_policy_kwargs catches non-type policies, SAC net_arch
+    typos/missing keys, and runs pre-flight for SAC/DemoSAC too (not
+    just on-policy runs)."""
+    from courtside_dynamics.recipes import build_train_config
+    from courtside_dynamics.training.algos import validate_policy_kwargs
+
+    with pytest.raises(TypeError, match="policy alias string or class"):
+        validate_policy_kwargs("SAC", 123, {})
+    with pytest.raises(ValueError, match="'vf' is PPO's value-network key"):
+        validate_policy_kwargs(
+            "SAC", "MlpPolicy", {"net_arch": {"pi": [64], "vf": [64]}}
+        )
+    with pytest.raises(ValueError, match=r"missing \['qf'\]"):
+        validate_policy_kwargs("SAC", "MlpPolicy", {"net_arch": {"pi": [64]}})
+
+    # Pre-flight in build_train_config and train() for SAC leaves log_dir untouched.
+    with pytest.raises(ValueError, match="not accepted by SACPolicy"):
+        build_train_config(
+            "BallBalance",
+            algo="SAC",
+            log_dir=str(tmp_path / "sac_recipe"),
+            model_kwargs={"policy_kwargs": {"ortho_init": False}},
+        )
+    log_dir = tmp_path / "sac_direct"
+    for bad_cfg in (
+        TrainConfig(
+            env_fn=_Reach1D,
+            algo="SAC",
+            log_dir=str(log_dir),
+            policy="BadPolicy",
+        ),
+        TrainConfig(
+            env_fn=_Reach1D,
+            algo="SAC",
+            log_dir=str(log_dir),
+            model_kwargs={"policy_kwargs": {"ortho_init": False}},
+        ),
+        TrainConfig(
+            env_fn=_Reach1D,
+            algo="SAC",
+            log_dir=str(log_dir),
+            model_kwargs={"policy_kwargs": []},
+        ),
+    ):
+        with pytest.raises((TypeError, ValueError)):
+            train(bad_cfg)
+        assert not log_dir.exists()
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    [
+        ("eval_freq", 0),
+        ("eval_freq", -50),
+        ("n_envs", 0),
+        ("total_timesteps", 0),
+        ("n_eval_episodes", 0),
+    ],
+)
+def test_preflight_refuses_nonpositive_counts_before_any_output(
+    tmp_path, field_name, bad_value
+):
+    log_dir = tmp_path / "run"
+    cfg = TrainConfig(
+        env_fn=_Reach1D,
+        algo="SAC",
+        log_dir=str(log_dir),
+        **{field_name: bad_value},
+    )
+    with pytest.raises(ValueError, match=f"{field_name} must be a positive integer"):
+        train(cfg)
+    assert not log_dir.exists()
+
+
+def test_stage_summary_honesty_git_sha_headline_selection_and_ep_sum_mean(
+    tmp_path, monkeypatch
+):
+    """training-data-2 / training-data-4: stage_summary reads git_sha
+    from config.json, never advises deploying best_model.zip from
+    periodic reward regression under headline_selection, does not fall
+    back to reward-series best_step when best_model_meta is absent, and
+    prints ep-sum-mean counters."""
+    from pathlib import Path
+
+    from courtside_dynamics.training import artifacts as art
+
+    cfg = TrainConfig(
+        env_fn=_Reach1D,
+        algo="SAC",
+        log_dir=str(tmp_path),
+        total_timesteps=1000,
+        info_dict_eval=True,
+        headline_key="paddle_hit",
+    )
+    (tmp_path / "config.json").write_text(
+        json.dumps({"git_sha": "deadbeef1234567890", "train_config": {}})
+    )
+    monkeypatch.setattr(art, "_git_sha", lambda: "ffffffff9999999999")
+    metrics_dir = tmp_path / "metrics"
+    metrics_dir.mkdir()
+    np.savez(
+        metrics_dir / "evaluations.npz",
+        timesteps=np.array([500, 1000]),
+        results=np.array([[100.0, 100.0], [10.0, 10.0]]),
+        ep_lengths=np.array([[10, 10], [10, 10]]),
+    )
+    # 1. Headline selection with no best_model_meta: no "deploy best_model.zip",
+    # and no Best Checkpoint Evaluation falling back to reward-series step 500.
+    out = art.write_run_summary(
+        cfg,
+        str(tmp_path),
+        duration_seconds=5.0,
+        final_mean_reward=5.0,
+        final_std_reward=0.1,
+    )
+    text = Path(out).read_text(encoding="utf-8")
+    assert "deadbee" in text and "fffffff" not in text
+    assert "deploy best_model.zip" not in text
+    assert "periodic reward regressed after peak" in text
+    assert "Best Checkpoint Evaluation" not in text
+
+    # 2. With a bound best_model_meta containing _ep_sum_mean, stage_summary
+    # prints ep-sum-mean in Best Checkpoint Evaluation.
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    (model_dir / "best_model.zip").write_bytes(b"zip")
+    from courtside_dynamics.experiments.records import sha256_file
+
+    meta = {
+        "timestep": 750,
+        "selection_keys": ["paddle_hit_ep_sum_mean"],
+        "selection_values": {"paddle_hit_ep_sum_mean": 4.25},
+        "metrics": {
+            "episode_reward_mean": 12.0,
+            "episode_length": 50.0,
+            "paddle_hit_ep_sum_mean": 4.25,
+            "paddle_hit_final": 1.0,
+            "paddle_hit_max": 5.0,
+        },
+        "bindings": {
+            "best_model.zip": sha256_file(model_dir / "best_model.zip"),
+        },
+    }
+    (model_dir / "best_model_meta.json").write_text(json.dumps(meta))
+    out2 = art.write_run_summary(
+        cfg,
+        str(tmp_path),
+        duration_seconds=5.0,
+        final_mean_reward=5.0,
+        final_std_reward=0.1,
+    )
+    text2 = Path(out2).read_text(encoding="utf-8")
+    assert "Best Checkpoint Evaluation (step 750)" in text2
+    assert "ep-sum-mean 4.25" in text2
+    assert not list(tmp_path.rglob("*.tmp-*"))

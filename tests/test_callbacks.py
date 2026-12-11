@@ -1786,25 +1786,28 @@ def test_paired_confirm_best_compares_each_seed_block_with_itself():
         assert cb._update_best_and_maybe_stop(cb._collect_metrics())
 
     evaluate(1, reading(0.0, 0.0, 0.0), reading(0.0, 0.0, -0.5))
+    assert confirmations == [1]
+    assert cb._best_score == (0.0, 0.0, 0.0)
+    assert cb._best_confirm_score == (0.0, 0.0, -0.5)
     # An improved policy: +1.6 reward on the standard block, +1.3 on the
     # confirmation block. Accepted on its confirmation.
     unchanged = (reading(0.0, 0.0, 1.6), reading(0.0, 0.0, 1.3))
     for step in range(2, 21):
         evaluate(step, *unchanged)
-    assert confirmations == [2]
+    assert confirmations == [1, 2]
     assert cb._best_score == (0.0, 0.0, 1.6)
     assert cb._best_confirm_score == (0.0, 0.0, 1.3)
 
     # One more conversion on both blocks: accepted, both blocks banked.
     one = 1.0 / 30
     evaluate(21, reading(one, one, 1.6), reading(one, one, 1.3))
-    assert confirmations == [2, 21]
+    assert confirmations == [1, 2, 21]
     assert cb._best_score == (one, one, 1.6)
     assert cb._best_confirm_score == (one, one, 1.3)
     # Better on the standard block only: its confirmation block ties its
     # own best, so it is rejected and the best is unchanged.
     evaluate(22, reading(2 * one, 2 * one, 1.6), reading(one, one, 1.3))
-    assert confirmations == [2, 21, 22]
+    assert confirmations == [1, 2, 21, 22]
     assert cb._best_score == (one, one, 1.6)
     # A stage reset forgets both blocks' bests.
     cb.reset_selection_state()
@@ -2747,3 +2750,170 @@ def test_best_model_meta_records_the_selecting_batch(tmp_path):
     assert meta["metrics"] == pytest.approx(cb.last_metrics)
     assert "episode_reward_mean" in meta["metrics"]
     assert meta["eval_seed"] == 7
+
+
+def test_degenerate_signal_does_not_treat_nan_as_flat():
+    from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
+
+    cb = InfoDictEvalCallback(
+        eval_env=object(),
+        best_metric_keys=("crossings_ep_mean",),
+        best_metric_min_delta=0.05,
+        degenerate_stop_evals=2,
+        degenerate_guard_keys=("success_rate",),
+    )
+    nan = float("nan")
+    assert cb._update_best_and_maybe_stop(
+        {"crossings_ep_mean": nan, "success_rate": 0.0}
+    )
+    assert cb._best_score is None
+    assert cb._update_best_and_maybe_stop(
+        {"crossings_ep_mean": nan, "success_rate": 0.0}
+    )
+    assert cb.stop_reason is None
+
+
+def test_paired_confirm_best_first_best_eliminates_cross_block_bias():
+    """callbacks-1: eval 1 rolls confirmation so eval 2's confirmation
+    block is compared against eval 1's confirmation block (0.2 -> 0.5),
+    never cross-block against eval 1's standard block (0.8)."""
+    from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
+
+    cb = InfoDictEvalCallback(
+        eval_env=object(),
+        best_metric_keys=("score",),
+        best_metric_min_delta=0.0,
+        confirm_best=True,
+        eval_seed=11,
+    )
+    cb.model = _FakeSavableModel(action_dim=1)
+    samples = [
+        {"score": 0.8},  # eval 1 standard
+        {"score": 0.2},  # eval 1 confirm (banked as _best_confirm_score)
+        {"score": 0.9},  # eval 2 standard (> 0.8)
+        {"score": 0.5},  # eval 2 confirm (> 0.2, though < 0.8!)
+    ]
+    cb._collect_metrics = lambda: samples.pop(0)  # type: ignore[method-assign]
+    cb.num_timesteps = 100
+    assert cb._update_best_and_maybe_stop(cb._collect_metrics())
+    assert cb._best_score == (0.8,)
+    assert cb._best_confirm_score == (0.2,)
+
+    cb.num_timesteps = 200
+    assert cb._update_best_and_maybe_stop(cb._collect_metrics())
+    assert cb._best_score == (0.9,)
+    assert cb._best_confirm_score == (0.5,)
+    assert samples == []
+
+
+def test_unpaired_confirm_best_within_delta_tie_is_symmetric_and_keeps_score_intact():
+    """Unpaired within-delta ties bank min(score, confirm_score)
+    regardless of order and do not mutate ``score`` before
+    ``_degenerate_signal`` sees it."""
+    from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
+
+    banked: list[tuple[float, ...] | None] = []
+    seen_by_degenerate: list[tuple[float, ...]] = []
+    for pair in ((1.0, 1.01), (1.01, 1.0)):
+        cb = InfoDictEvalCallback(
+            eval_env=object(),
+            best_metric_keys=("score",),
+            best_metric_min_delta=0.05,
+            confirm_best=True,
+            eval_seed=None,
+        )
+        cb.model = _FakeSavableModel(action_dim=1)
+        seen_this: list[tuple[float, ...]] = []
+        orig_deg = cb._degenerate_signal
+
+        def spy_deg(score, metrics, _orig=orig_deg, _seen=seen_this):
+            _seen.append(score)
+            return _orig(score, metrics)
+
+        cb._degenerate_signal = spy_deg  # type: ignore[method-assign]
+        cb._collect_metrics = lambda _val=pair[1]: {"score": _val}  # type: ignore[method-assign]
+        assert cb._update_best_and_maybe_stop({"score": 0.0})
+        assert cb._update_best_and_maybe_stop({"score": pair[0]})
+        banked.append(cb._best_score)
+        seen_by_degenerate.append(seen_this[-1])
+    assert banked == [(1.0,), (1.0,)]
+    assert seen_by_degenerate == [(1.0,), (1.01,)]
+
+
+def test_video_record_rejects_info_row_fn_without_csv_header(tmp_path):
+    from courtside_dynamics.callbacks.video_record import VideoRecordCallback
+
+    with pytest.raises(ValueError, match="info_row_fn without csv_header"):
+        VideoRecordCallback(
+            env_fn=lambda: None,
+            save_path=str(tmp_path),
+            video_length=5,
+            info_row_fn=lambda info, r, tr, d: [r],
+        )
+
+
+def test_video_record_note_rendered_requires_captured_frames_and_honest_sync_warning(
+    tmp_path, monkeypatch, capsys
+):
+    from stable_baselines3.common.env_util import make_vec_env
+    from stable_baselines3.common.vec_env import VecNormalize
+
+    from courtside_dynamics.callbacks import video_record
+    from courtside_dynamics.callbacks.video_record import VideoRecordCallback
+    from courtside_dynamics.envs import BallBalanceEnv
+
+    def env_fn():
+        return BallBalanceEnv(episode_len=8)
+
+    class _FramesStub(_PassthroughVideoRecorder):
+        frames: list[object] = []
+
+        def reset(self):
+            self.recorded_frames = list(self.frames)
+            return super().reset()
+
+    monkeypatch.setattr(video_record, "VecVideoRecorder", _FramesStub)
+    # 1. No captured frame -> _rendered_in_process remains False.
+    _FramesStub.frames = []
+    cb = VideoRecordCallback(
+        env_fn=env_fn, save_path=str(tmp_path / "a"), video_length=2, save_freq=1
+    )
+    cb.model = _FakeModel(action_dim=6)
+    cb.model.get_vec_normalize_env = lambda: None  # type: ignore[attr-defined]
+    cb.n_calls = 1
+    cb.num_timesteps = 1
+    cb._on_step()
+    assert video_record._rendered_in_process is False
+
+    # 2. Captured frame -> note_rendered() flips _rendered_in_process True.
+    _FramesStub.frames = [np.zeros((2, 2, 3), dtype=np.uint8)]
+    cb2 = VideoRecordCallback(
+        env_fn=env_fn, save_path=str(tmp_path / "b"), video_length=2, save_freq=1
+    )
+    cb2.model = _FakeModel(action_dim=6)
+    cb2.model.get_vec_normalize_env = lambda: None  # type: ignore[attr-defined]
+    cb2.n_calls = 1
+    cb2.num_timesteps = 1
+    cb2._on_step()
+    assert video_record._rendered_in_process is True
+
+    # 3. Sync failure warning reports fresh (identity) stats, not "last-synced".
+    train_vn = VecNormalize(make_vec_env(env_fn, n_envs=1))
+    try:
+        cb3 = VideoRecordCallback(
+            env_fn=env_fn,
+            save_path=str(tmp_path / "c"),
+            video_length=2,
+            save_freq=1,
+        )
+        cb3.model = _FakeModel(action_dim=6)
+        cb3.model.get_vec_normalize_env = lambda: train_vn  # type: ignore[attr-defined]
+        cb3.model.get_env = lambda: (_ for _ in ()).throw(AttributeError("no env"))  # type: ignore[attr-defined]
+        cb3.n_calls = 1
+        cb3.num_timesteps = 1
+        cb3._on_step()
+    finally:
+        train_vn.close()
+    out = capsys.readouterr().out
+    assert "fresh (identity)" in out
+    assert "last-synced" not in out

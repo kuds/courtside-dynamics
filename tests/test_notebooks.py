@@ -1944,10 +1944,13 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     from courtside_dynamics.training.train import train
     from tests._helpers import tiny_paddle_config
 
-    # Trained under a run id, so its record names the directory it is
-    # copied to.
+    # Trained under a run directory: its record holds a launch-unique run_id
+    # prefixed by the directory name (records-1), and rs-pick resolves both
+    # the unique run_id and the directory name.
     tiny = tmp_path / "trained" / "20261017_101500"
     train(tiny_paddle_config("SAC", tiny))
+    tiny_id = json.loads((tiny / "run_record.json").read_text())["run_id"]
+    assert tiny_id.startswith("20261017_101500-")
     runs = tmp_path / "logs" / "PaddleTennis" / "sac"
     for name in ("20260810_211754", "20260815_180815", "20260828_114038"):
         shutil.copytree(_FIXTURE_RUNS / name, runs / name)
@@ -2000,7 +2003,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
         "20260815_180815",
         "20260828_114038",
         registered,
-        "20261017_101500",
+        tiny_id,
     }
     assert (out_root / "curves_checkpoints.png").stat().st_size > 0
     verdicts = json.loads((out_root / "verdicts.json").read_text())
@@ -2044,6 +2047,24 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     _exec_rescore_notebook(ns, cells=("rs-rescore",))
     assert f"{registered}: already scored" in capsys.readouterr().out
 
+    # Track 0 N2: corrupt, empty, or confirm-less cache files are never
+    # treated as already_scored or valid verdicts.
+    assert ns["same_numerics"]([]) is False
+    scores.write_text("{corrupt json\n")
+    _exec_rescore_notebook(ns, cells=("rs-rescore",))
+    assert f"{registered}: already scored" not in capsys.readouterr().out
+    assert registered in ns["SCORED"] and registered not in ns["REFUSED"]
+    assert scores.read_bytes() == written
+    # A confirm-less cache under a confirming rule must also be re-scored.
+    no_confirm = "".join(
+        json.dumps({**row, "confirm_metrics": None}) + "\n"
+        for row in read_scores(scores)
+    )
+    scores.write_text(no_confirm)
+    _exec_rescore_notebook(ns, cells=("rs-rescore",))
+    assert f"{registered}: already scored" not in capsys.readouterr().out
+    assert all(row["confirm_metrics"] is not None for row in read_scores(scores))
+
     # Review 2026-11-27, N2: rows an earlier session scored before MKL was
     # pinned hold one host's kernels. They are re-scored, not reused,
     # though they cover exactly the run's files ...
@@ -2077,6 +2098,13 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     elsewhere = out_root / "20260701_000000" / "checkpoints" / "scores"
     elsewhere.mkdir(parents=True)
     (elsewhere / scores.name).write_text(unpinned(read_scores(scores)))
+    # Corrupt and 0-byte sibling caches do not crash rs-read or enter ALL_SCORES.
+    corrupt_dir = out_root / "20260702_000000" / "checkpoints" / "scores"
+    corrupt_dir.mkdir(parents=True)
+    (corrupt_dir / scores.name).write_text("{broken")
+    empty_dir = out_root / "20260703_000000" / "checkpoints" / "scores"
+    empty_dir.mkdir(parents=True)
+    (empty_dir / scores.name).write_text("")
     seeded = json.loads((out_root / "verdicts.json").read_text())
     assert verdict["cpu_numerics"] == ns["NUMERICS"]
     seeded["runs"]["20260701_000000"] = {"checkpoints": verdict}
@@ -2084,25 +2112,44 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     seeded["runs"][registered]["snapshots"] = {**pre_pin, "series": "snapshots"}
     (out_root / "verdicts.json").write_text(json.dumps(seeded))
     _exec_rescore_notebook(ns, cells=("rs-read", "rs-verdict"))
-    assert ns["OTHER_NUMERICS"] == {"20260701_000000"}
+    assert ns["OTHER_NUMERICS"] == {
+        "20260701_000000",
+        "20260702_000000",
+        "20260703_000000",
+    }
     assert "20260701_000000" not in ns["ALL_SCORES"]
+    assert "20260702_000000" not in ns["ALL_SCORES"]
+    assert "20260703_000000" not in ns["ALL_SCORES"]
     out = capsys.readouterr().out
+    assert "Skipping unreadable score file" in out
     assert "Left out, scored under other CPU numerics" in out
     assert f"Dropped verdicts picked under other CPU numerics: {registered} (snapshots)" in out
     after = json.loads((out_root / "verdicts.json").read_text())
     assert "20260701_000000" not in after["runs"]
     assert list(after["runs"][registered]) == ["checkpoints"]
-    shutil.rmtree(out_root / "20260701_000000")
+    for stale_dir in ("20260701_000000", "20260702_000000", "20260703_000000"):
+        shutil.rmtree(out_root / stale_dir)
 
-    # Review wf r1 (N2): a session whose MKL is not pinned stops before it
-    # scores, refuses or drops anything, instead of booking its own
-    # numerics as every run's refusal and every verdict's staleness.
+    # Review wf r1 (N2): a session whose MKL is not pinned -- or a non-MKL
+    # host where pinned is False -- stops before it scores, refuses or
+    # drops anything, instead of wiping verdicts.json.
     from courtside_dynamics import numerics
 
     kept = (scores.read_bytes(), (out_root / "verdicts.json").read_bytes())
     with monkeypatch.context() as patch:
         patch.setattr(
             numerics, "cpu_numerics_problem", lambda: "torch's MKL runs its AVX2 CNR branch"
+        )
+        with pytest.raises(
+            RuntimeError, match="nothing was scored and verdicts.json is untouched"
+        ):
+            _exec_rescore_notebook(ns, cells=("rs-rescore",))
+    with monkeypatch.context() as patch:
+        patch.setattr(numerics, "cpu_numerics_problem", lambda: None)
+        patch.setattr(
+            numerics,
+            "cpu_numerics",
+            lambda: {"blas": "other", "mkl_cbwr": None, "pinned": False},
         )
         with pytest.raises(
             RuntimeError, match="nothing was scored and verdicts.json is untouched"
@@ -2142,6 +2189,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     capsys.readouterr()
 
     # An explicit run list: the tiny run's own snapshots (a run record).
+    # Passing its directory name resolves to its launch-unique run_id.
     explicit = _exec_rescore_notebook(
         {},
         settings=(
@@ -2149,8 +2197,8 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
             ('SERIES = "checkpoints"', 'SERIES = "snapshots"'),
         ),
     )
-    assert list(explicit["SCORED"]) == ["20261017_101500"]
-    snapshot_rows = read_scores(explicit["SCORED"]["20261017_101500"])
+    assert list(explicit["SCORED"]) == [tiny_id]
+    snapshot_rows = read_scores(explicit["SCORED"][tiny_id])
     assert [row["artifact"] for row in snapshot_rows] == ["best", *["snapshot"] * 4]
     assert _tree_digest(runs) == before
     # The snapshot session kept the checkpoint session's scores, curves,
@@ -2161,7 +2209,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     merged = json.loads((out_root / "verdicts.json").read_text())
     assert merged["runs"][registered] == verdicts["runs"][registered]
     assert merged["refused"] == verdicts["refused"]
-    assert merged["runs"]["20261017_101500"]["snapshots"]["scored"] == 4
+    assert merged["runs"][tiny_id]["snapshots"]["scored"] == 4
     # A run refused later (a snapshot replaced) loses its verdict for the
     # series, and a later session that does not pick it never revives it
     # from its now stale score file.
@@ -2173,15 +2221,15 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
         {},
         settings=(("RUN_IDS = None", 'RUN_IDS = ["20261017_101500"]'), *snapshots_only),
     )
-    assert list(refused["REFUSED"]) == ["20261017_101500"]
+    assert list(refused["REFUSED"]) == [tiny_id]
     later = _exec_rescore_notebook(
         {},
         settings=(("RUN_IDS = None", f'RUN_IDS = ["{registered}"]'), *snapshots_only),
     )
-    assert "20261017_101500" not in later["ALL_SCORES"]
+    assert tiny_id not in later["ALL_SCORES"]
     merged = json.loads((out_root / "verdicts.json").read_text())
-    assert "snapshots" in merged["refused"]["20261017_101500"]
-    assert "snapshots" not in merged["runs"].get("20261017_101500", {})
+    assert "snapshots" in merged["refused"][tiny_id]
+    assert "snapshots" not in merged["runs"].get(tiny_id, {})
     assert merged["runs"][registered]["checkpoints"] == verdict
     snapshot.write_bytes(original)
     assert _tree_digest(runs) == before
@@ -2202,9 +2250,9 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
             ("QUICK = False", "QUICK = True"),
         ),
     )
-    assert list(quick_snapshots["REFUSED"]) == ["20261017_101500"]
+    assert list(quick_snapshots["REFUSED"]) == [tiny_id]
     assert "snapshots/index.json is unreadable" in (
-        quick_snapshots["REFUSED"]["20261017_101500"]
+        quick_snapshots["REFUSED"][tiny_id]
     )
     # The August-layout run has no snapshots: its best model alone.
     assert list(quick_snapshots["SCORED"]) == [registered]
@@ -2225,3 +2273,162 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     shutil.rmtree(runs / registered)
     with pytest.raises(ValueError, match="registered run 20260816_235141"):
         _exec_rescore_notebook({}, cells=_RESCORE_CELLS[:5])
+
+
+def test_sb3_training_catches_final_mirror_error_so_run_all_finishes(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """N3: catching FinalMirrorError in sb3_training's train cell lets
+    plots, the closing sync_run_dir pass, and disconnect_runtime still
+    run instead of aborting and burning GPU quota."""
+    from courtside_dynamics import training
+    from courtside_dynamics.experiments.sync import FinalMirrorError
+
+    train_cell = next(
+        _source(cell)
+        for cell in _load_sb3_notebook()["cells"]
+        if cell.get("id") == "9X3hZUkYKjTO"
+    )
+
+    def failing_train(cfg):
+        raise FinalMirrorError(
+            "Drive full", local_dir=tmp_path / "local", sync_dir=tmp_path / "drive"
+        )
+
+    monkeypatch.setattr(training, "train", failing_train)
+    ns = {"cfg": object()}
+    exec(compile(train_cell, "sb3_training:9X3hZUkYKjTO", "exec"), ns)
+    assert ns["model"] is None
+    out = capsys.readouterr().out
+    assert "sealed locally" in out
+    assert "closing sync_run_dir" in out
+
+
+def test_campaign_notebook_booking_retry_and_plots_edge_cases(
+    tmp_path, capsys
+) -> None:
+    """N3 campaign edge cases: book_leg does not book crashed/missing
+    Drive runs as 'trained'; run_leg skips finish_leg_mirror retry loops
+    when book_leg did not book 'unsynced'; pc-plots skips unsynced or
+    report-less stages without KeyError; record_stage clears local_dir."""
+    import os
+
+    import pytest
+
+    from courtside_dynamics.experiments.records import (
+        build_run_record,
+        write_run_record,
+        write_sync_manifest,
+    )
+    from courtside_dynamics.experiments.sync import FinalMirrorError
+    from courtside_dynamics.notebook_utils import (
+        LOCAL_LEG_BOOKINGS_NAME,
+        load_campaign_manifest,
+        write_campaign_manifest,
+    )
+
+    drive_mount, local_root = tmp_path / "MyDrive", tmp_path / "runs"
+    ns = _exec_campaign_plan(
+        (("LOCAL_THEN_SYNC = False", "LOCAL_THEN_SYNC = True"),)
+    )
+    cells = {
+        cell.get("id"): _source(cell) for cell in _load_campaign_notebook()["cells"]
+    }
+    helpers = cells["pc-helpers"]
+    for old, new in (
+        ('"/content/drive/MyDrive"', repr(str(drive_mount))),
+        ('"/content/runs"', repr(str(local_root))),
+    ):
+        helpers = helpers.replace(old, new)
+    exec(compile(helpers, f"{CAMPAIGN_NOTEBOOK}:pc-helpers", "exec"), ns)
+    campaign_root = drive_mount / "campaigns" / "c2"
+    campaign_root.mkdir(parents=True)
+    ns.update(
+        CAMPAIGN_ROOT=str(campaign_root),
+        manifest={
+            "campaign_id": "c2",
+            "status": "running",
+            "fingerprint": {"campaign_id": "c2", "seed": 0},
+            "stages": {},
+        },
+        write_campaign_manifest=write_campaign_manifest,
+        validate_run_config_against_plan=lambda path, expected: None,
+        print_stage_summary=lambda run_dir: None,
+    )
+
+    # 1. book_leg(..., local_dir=None) on a crashed Drive leg books "crashed",
+    # not "trained".
+    crashed_dir = campaign_root / "leg_crash" / "attempt_01"
+    crashed_dir.mkdir(parents=True)
+    (crashed_dir / "config.json").write_text("{}\n")
+    (crashed_dir / "stage_summary.txt").write_text("Status:         crashed\n")
+    _, _, leg_status = ns["book_leg"](
+        "leg_crash", stage_dir=str(crashed_dir), expected={}
+    )
+    assert leg_status == "crashed"
+
+    # 2. run_leg skips finish_leg_mirror when FinalMirrorError follows an
+    # interrupted run (no 7.5-min retry loop for an interrupted leg).
+    retries = {"n": 0}
+
+    def interrupted_mirror_fail(cfg):
+        d = Path(cfg.log_dir)
+        d.mkdir(parents=True)
+        (d / "config.json").write_text("{}\n")
+        (d / "stage_summary.txt").write_text("Status:         interrupted\n")
+        write_run_record(
+            d, build_run_record({}, run_id="r", created_at="t", status="interrupted")
+        )
+        write_sync_manifest(d)
+        raise FinalMirrorError("mirror failed", local_dir=d, sync_dir=cfg.sync_dir)
+
+    def should_not_retry(local_dir, drive_dir):
+        retries["n"] += 1
+        return False
+
+    ns["train"] = interrupted_mirror_fail
+    ns["finish_leg_mirror"] = should_not_retry
+    with pytest.raises(RuntimeError, match="booked 'interrupted'"):
+        ns["run_leg"]("leg_int", seed=0, total_timesteps=1_000_000)
+    assert retries["n"] == 0
+
+    # 3. record_stage drops local_dir and clears any stale local booking.
+    local_bookings = local_root / "campaigns" / "c2" / LOCAL_LEG_BOOKINGS_NAME
+    ns["manifest"]["stages"]["leg_done"] = {
+        "status": "unsynced",
+        "run_dir": str(crashed_dir),
+        "local_dir": str(local_root / "x"),
+    }
+    ns["save_local_leg_booking"](
+        local_root / "campaigns" / "c2",
+        "leg_done",
+        ns["manifest"]["stages"]["leg_done"],
+    )
+    recorded = ns["record_stage"](
+        "leg_done",
+        run_dir=str(crashed_dir),
+        report={"verdict": "pass", "bars": {}},
+    )
+    assert "local_dir" not in recorded
+    assert "leg_done" not in json.loads(local_bookings.read_text())
+
+    # 4. pc-plots handles unsynced and report-less stages without KeyError.
+    plots_ns = {
+        "os": os,
+        "manifest": {
+            "stages": {
+                "leg_unsynced": {
+                    "status": "unsynced",
+                    "run_dir": str(campaign_root / "absent"),
+                },
+                "leg_no_report": {
+                    "status": "trained",
+                    "run_dir": str(campaign_root / "also_absent"),
+                },
+            }
+        },
+    }
+    exec(compile(cells["pc-plots"], f"{CAMPAIGN_NOTEBOOK}:pc-plots", "exec"), plots_ns)
+    out = capsys.readouterr().out
+    assert "skipping plots" in out
+    assert load_campaign_manifest(campaign_root)["stages"]["leg_done"]["status"] == "complete"

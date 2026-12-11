@@ -1195,7 +1195,8 @@ def _assert_sealed(
     record = _record(log_dir)
     assert record["status"] == status
     assert record["finished_at"] is not None
-    assert record["run_id"] == log_dir.name
+    assert record["run_id"].startswith(f"{log_dir.name}-")
+    assert len(record["run_id"]) == len(log_dir.name) + 9
     # The record and the config it summarizes agree.
     config = json.loads((log_dir / "config.json").read_text())
     assert record["comparability_key"] == config["comparability_key"]
@@ -2047,11 +2048,11 @@ def test_a_checkpoint_mirror_failure_never_stops_training(
     calls = {"n": 0}
     real_sync = RunDirMirror.sync
 
-    def flaky(self):
+    def flaky(self, **kwargs):
         calls["n"] += 1
         if calls["n"] == 2:
             raise OSError("Drive hiccup")
-        return real_sync(self)
+        return real_sync(self, **kwargs)
 
     monkeypatch.setattr(RunDirMirror, "sync", flaky)
     log_dir = tmp_path / "local" / "run"
@@ -2074,11 +2075,11 @@ def test_a_final_mirror_that_keeps_failing_raises_after_sealing_locally(
     calls = {"n": 0}
     real_sync = RunDirMirror.sync
 
-    def dies_at_the_end(self):
+    def dies_at_the_end(self, **kwargs):
         calls["n"] += 1
         if calls["n"] > 2:  # both checkpoint passes succeed
             raise OSError("Transport endpoint is not connected")
-        return real_sync(self)
+        return real_sync(self, **kwargs)
 
     monkeypatch.setattr(RunDirMirror, "sync", dies_at_the_end)
     log_dir = tmp_path / "local" / "run"
@@ -2182,3 +2183,119 @@ def test_a_used_sync_dir_is_refused_before_any_output(tmp_path):
     with pytest.raises(ValueError, match="not an empty directory"):
         train(_cfg(log_dir, env_fn=unbuildable, sync_dir=str(tmp_path / "drive")))
     assert not log_dir.exists()
+
+
+def test_same_basename_legs_get_unique_run_ids_and_block_cross_mirror(tmp_path):
+    """records-1: two campaign legs both named ``attempt_01`` receive
+    distinct per-launch ``run_id``s, so a misdirected ``sync_run_dir``
+    into the other leg's mirror is refused."""
+    leg1_local = tmp_path / "local" / "leg1" / "attempt_01"
+    leg1_drive = tmp_path / "drive" / "leg1" / "attempt_01"
+    leg2_local = tmp_path / "local" / "leg2" / "attempt_01"
+    leg2_drive = tmp_path / "drive" / "leg2" / "attempt_01"
+    leg1_drive.parent.mkdir(parents=True)
+    leg2_drive.parent.mkdir(parents=True)
+
+    train(_cfg(leg1_local, total_timesteps=100, sync_dir=str(leg1_drive)))
+    train(_cfg(leg2_local, total_timesteps=100, sync_dir=str(leg2_drive)))
+
+    id1 = _record(leg1_local)["run_id"]
+    id2 = _record(leg2_local)["run_id"]
+    assert id1 != id2
+    assert id1.startswith("attempt_01-")
+    assert id2.startswith("attempt_01-")
+    assert json.loads((leg1_drive / SYNC_MANIFEST_NAME).read_text())["run_id"] == id1
+    assert json.loads((leg2_drive / SYNC_MANIFEST_NAME).read_text())["run_id"] == id2
+
+    with pytest.raises(SyncError, match="is the mirror of run"):
+        sync_run_dir(leg1_local, leg2_drive)
+    assert verify_run_dir(leg2_drive, strict=True).complete
+
+
+def test_mirror_copies_run_record_last(tmp_path, monkeypatch):
+    """records-2: ``run_record.json`` is copied after every other run
+    file so an interrupted mirror pass cannot land a terminal record
+    ahead of snapshots or summaries."""
+    from courtside_dynamics.experiments import sync as sync_mod
+
+    source = tmp_path / "src" / "run"
+    dest = tmp_path / "dst" / "run"
+    source.mkdir(parents=True)
+    (source / "config.json").write_text("{}\n")
+    (source / "stage_summary.txt").write_text("Status: completed\n")
+    (source / "z_extra.txt").write_text("late alphabetically\n")
+    write_run_record(
+        source,
+        build_run_record({}, run_id="run-12345678", created_at="t", status="completed"),
+    )
+    copied: list[str] = []
+    real_copy = sync_mod._copy_and_hash
+
+    def record_copy(src: Path, dst: Path):
+        copied.append(src.relative_to(source).as_posix())
+        return real_copy(src, dst)
+
+    monkeypatch.setattr(sync_mod, "_copy_and_hash", record_copy)
+    sync_run_dir(source, dest)
+    assert copied[-1] == RUN_RECORD_NAME
+    assert set(copied[:-1]) == {"config.json", "stage_summary.txt", "z_extra.txt"}
+
+
+def test_own_target_mirror_recovers_from_corrupt_destination_manifest(tmp_path):
+    """N3: a corrupt ``sync_manifest.json`` on the run's own mirror target
+    does not block re-sync, while a readable manifest naming another run
+    is still refused."""
+    source = tmp_path / "local" / "attempt_01"
+    dest = tmp_path / "drive" / "attempt_01"
+    source.mkdir(parents=True)
+    (source / "config.json").write_text('{"a": 1}\n')
+    record = build_run_record(
+        {}, run_id="attempt_01-aaaaaaaa", created_at="t", status="completed"
+    )
+    record["sync"] = {"dir": str(dest), "checkpoint_mirrors": 1, "failed_mirrors": 0}
+    write_run_record(source, record)
+    write_sync_manifest(source, run_id="attempt_01-aaaaaaaa")
+
+    # Simulate a previous partial mirror whose manifest write was corrupted.
+    dest.mkdir(parents=True)
+    (dest / "config.json").write_text('{"a": 0}\n')
+    (dest / SYNC_MANIFEST_NAME).write_text("{truncated")
+    manifest = sync_run_dir(source, dest)
+    assert manifest["run_id"] == "attempt_01-aaaaaaaa"
+    assert verify_run_dir(dest, strict=True).complete
+
+    # A readable manifest naming another run id must still be refused.
+    other = tmp_path / "drive" / "other"
+    other.mkdir(parents=True)
+    (other / "config.json").write_text('{"a": 0}\n')
+    write_sync_manifest(other, run_id="attempt_01-bbbbbbbb")
+    record["sync"]["dir"] = str(other)
+    write_run_record(source, record)
+    write_sync_manifest(source, run_id="attempt_01-aaaaaaaa")
+    with pytest.raises(SyncError, match="is the mirror of run"):
+        sync_run_dir(source, other)
+
+
+def test_final_pass_mismatch_does_not_seal_drifted_mirror(tmp_path, monkeypatch):
+    """If the local run directory changes after sealing, ``_final_pass``
+    raises without writing a self-consistent ``sync_manifest.json`` on
+    the destination."""
+    import importlib
+
+    train_module = importlib.import_module("courtside_dynamics.training.train")
+    monkeypatch.setattr(train_module, "_FINAL_SYNC_RETRY_SECONDS", ())
+    log_dir = tmp_path / "local" / "run"
+    sync_dir = tmp_path / "drive" / "run"
+    sync_dir.parent.mkdir(parents=True)
+
+    real_write_manifest = records.write_sync_manifest
+
+    def mutate_after_seal(run_dir, *, run_id=None):
+        result = real_write_manifest(run_dir, run_id=run_id)
+        (Path(run_dir) / "drifted.txt").write_text("added after seal\n")
+        return result
+
+    monkeypatch.setattr(records, "write_sync_manifest", mutate_after_seal)
+    with pytest.raises(FinalMirrorError, match="changed after it was sealed"):
+        train(_cfg(log_dir, total_timesteps=100, sync_dir=str(sync_dir)))
+    assert not verify_run_dir(sync_dir).complete

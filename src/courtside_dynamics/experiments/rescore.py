@@ -36,6 +36,7 @@ from courtside_dynamics.experiments.harness import (
     BLOCKS,
     read_scores,
     rescore,
+    run_id_of,
     snapshot_gaps,
 )
 from courtside_dynamics.experiments.protocols import (
@@ -180,8 +181,8 @@ def main(argv: list[str] | None = None) -> int:
             _summarize(rows, path.parent.parent)
         else:
             for run_dir in args.run_dirs:
-                name = run_dir.resolve().name
-                _summarize([row for row in rows if row["run_id"] == name], run_dir)
+                run_id = run_id_of(run_dir)
+                _summarize([row for row in rows if row["run_id"] == run_id], run_dir)
         print(f"wrote {path}")
     return 0
 

@@ -24,6 +24,8 @@ import numpy as np
 from courtside_dynamics.experiments.records import (
     BEST_MODEL_ARTIFACTS,
     best_model_meta_unbound,
+    write_json_atomic,
+    write_text_atomic,
 )
 
 if TYPE_CHECKING:
@@ -680,11 +682,10 @@ def write_run_config(cfg: TrainConfig, log_dir: str) -> str:
         "resolved_training": _resolved_training(cfg),
     }
     out = artifact_path(log_dir, "config")
-    with open(out, "w") as f:
-        # default=repr so any callable / non-JSON value in model_kwargs
-        # round-trips as a readable string instead of crashing the dump.
-        json.dump(payload, f, indent=2, default=repr)
-        f.write("\n")
+    # Atomic write (fsync + os.replace) with default=repr so any callable
+    # or non-JSON value in model_kwargs round-trips as a readable string
+    # and a Colab interrupt never leaves a truncated config.json.
+    write_json_atomic(out, payload)
     return out
 
 
@@ -853,9 +854,7 @@ def update_run_config_with_model(
     if payload is None:
         return None
     payload["resolved_model"] = info
-    with open(path, "w") as f:
-        json.dump(payload, f, indent=2, default=repr)
-        f.write("\n")
+    write_json_atomic(path, payload)
     return path
 
 
@@ -884,9 +883,7 @@ def update_run_config_with_initialization(
     if payload is None:  # unreachable: a pinned block's failed read raises
         return None
     payload["initialization"] = initialization
-    with open(path, "w") as f:
-        json.dump(payload, f, indent=2, default=repr)
-        f.write("\n")
+    write_json_atomic(path, payload)
     return path
 
 
@@ -1529,7 +1526,17 @@ def write_run_summary(
     a better evaluation that no file holds, and the line says so.
     """
     env_name = _env_display_name(cfg)
-    git_sha = _git_sha()
+    run_config_payload = _read_run_config_payload(log_dir)
+    recorded_sha = (
+        run_config_payload.get("git_sha")
+        if isinstance(run_config_payload, dict)
+        else None
+    )
+    git_sha = (
+        recorded_sha
+        if isinstance(recorded_sha, str) and recorded_sha
+        else _git_sha()
+    )
     short_sha = git_sha[:7] if git_sha else "unknown"
     duration_str = _format_duration(duration_seconds)
     steps_trained = (
@@ -1651,10 +1658,11 @@ def write_run_summary(
     # neither (reward selection with info_dict_eval=False) still knows
     # the zero: an evaluation inside the first rollout
     # (resolved_training.rollout_env_steps) precedes every update.
-    run_config_payload = (
-        _read_run_config_payload(log_dir) if n_updates is not None else None
+    resolved_training = (
+        (run_config_payload or {}).get("resolved_training")
+        if n_updates is not None
+        else None
     )
-    resolved_training = (run_config_payload or {}).get("resolved_training")
     first_rollout = (
         resolved_training.get("rollout_env_steps")
         if isinstance(resolved_training, dict)
@@ -1785,7 +1793,12 @@ def write_run_summary(
                         "  <-- policy regressed after best; best_model.zip "
                         "is unbound (below)"
                     )
-                elif regressed and not headline_selection and not reward_best_known:
+                elif regressed and headline_selection:
+                    note = (
+                        "  <-- periodic reward regressed after peak "
+                        "(best_model.zip was selected by headline metric, below)"
+                    )
+                elif regressed and not reward_best_known:
                     note = (
                         "  <-- policy regressed after best; no best_model.zip "
                         "holds that evaluation"
@@ -1945,7 +1958,7 @@ def write_run_summary(
     # nothing when the best is unbound or no save completed (no step is
     # known to be the one on disk).
     if headline_selection:
-        section_step = selected_step if selected_step is not None else best_step
+        section_step = selected_step
     elif held_step is not None:
         section_step = held_step
     else:
@@ -1994,23 +2007,38 @@ def write_run_summary(
                 lines.append(
                     f"  {_kv('Success rate', f'{success_rate * 100:.1f}%')}"
                 )
-            # Counter-style keys: `<key>: ep-mean A  last-episode B  max C`.
-            # ``_ep_mean`` is the batch's mean terminal value; ``_final``
-            # is ONE episode's (the batch's last), which an earlier
-            # layout printed as an unlabeled "final" -- easy to misread
-            # as the checkpoint's result.
-            counter_finals = sorted(
-                k[: -len("_final")] for k in eval_info if k.endswith("_final")
+            # Counter-style keys: `<key>: ep-mean A  ep-sum-mean S  last-episode B  max C`.
+            # ``_ep_mean`` is the batch's mean terminal value; ``_ep_sum_mean``
+            # is the batch's mean per-episode sum (for per-step counters such
+            # as ``paddle_hit``); ``_final`` is ONE episode's (the batch's
+            # last), which an earlier layout printed as an unlabeled "final" --
+            # easy to misread as the checkpoint's result.
+            counter_bases = sorted(
+                {
+                    *(
+                        k[: -len("_final")]
+                        for k in eval_info
+                        if k.endswith("_final")
+                    ),
+                    *(
+                        k[: -len("_ep_sum_mean")]
+                        for k in eval_info
+                        if k.endswith("_ep_sum_mean")
+                    ),
+                }
             )
-            if counter_finals:
-                key_width = max(len(k) for k in counter_finals) + 2
-                for base in counter_finals:
+            if counter_bases:
+                key_width = max(len(k) for k in counter_bases) + 2
+                for base in counter_bases:
                     batch_mean = eval_info.get(f"{base}_ep_mean")
+                    sum_mean = eval_info.get(f"{base}_ep_sum_mean")
                     final = eval_info.get(f"{base}_final")
                     peak = eval_info.get(f"{base}_max")
                     parts = []
                     if batch_mean is not None:
                         parts.append(f"ep-mean {batch_mean:.2f}")
+                    if sum_mean is not None:
+                        parts.append(f"ep-sum-mean {sum_mean:.2f}")
                     if final is not None:
                         parts.append(f"last-episode {final:.2f}")
                     if peak is not None:
@@ -2111,10 +2139,10 @@ def write_run_summary(
         lines.extend(artifact_lines)
 
     out = artifact_path(log_dir, "stage_summary")
-    # UTF-8 whatever the locale: the run index reads it as UTF-8, and a
-    # non-ASCII character written in another encoding made it unreadable.
-    with open(out, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+    # Atomic UTF-8 write whatever the locale: the run index reads it as
+    # UTF-8, and a non-ASCII character written in another encoding made
+    # it unreadable while an interrupt mid-write could truncate it.
+    write_text_atomic(out, "\n".join(lines) + "\n")
     if n_updates == 0:
         # Also on the console: the cell output is where a quick test's
         # "completed" is read.

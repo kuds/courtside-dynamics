@@ -2301,6 +2301,7 @@ def build_train_config(
         algo_family,
         resolve_algo,
         validate_model_kwargs,
+        validate_policy_kwargs,
     )
     from courtside_dynamics.training.train import (
         _validate_on_policy_config,
@@ -2434,6 +2435,15 @@ def build_train_config(
         validate_model_kwargs(resolved_algo, merged_model_kwargs)
 
     cfg = TrainConfig(**cfg_kwargs)
+    # Validate policy and policy_kwargs for every algorithm (SAC/DemoSAC
+    # included, not just on-policy runs), catching typos, cross-family
+    # net_arch dicts, and non-mapping policy_kwargs before any env probe.
+    policy_kwargs = cfg.model_kwargs.get("policy_kwargs")
+    validate_policy_kwargs(
+        resolved_algo,
+        cfg.policy,
+        {} if policy_kwargs is None else policy_kwargs,
+    )
     # On-policy rollout geometry (cadences in whole rollouts, the budget,
     # minibatching, SAC-only gate levers) fails here, before the env
     # probe; train() repeats the check for a hand-built config. So do

@@ -18,6 +18,60 @@ Within the unreleased PaddleTennis itself there are two eras: the
 initial volley-rules freeze and the ground-rules amendment that
 supersedes it (see the ground-rules bullet).
 
+- **Track 0 pre-launch pipeline hardening (2026-12-10).** No env, physics,
+  or recipe change. **Declared selection-rule era boundary for paired
+  `confirm_best` runs.**
+  - **Paired `confirm_best` confirms the first best (`callbacks-1`).**
+    `InfoDictEvalCallback` now rolls the confirmation block on evaluation 1
+    under paired evaluation (`eval_seed` set), banking `_best_confirm_score`
+    immediately so every subsequent candidate is compared strictly within
+    its own block (matching `experiments.select.select()` directly).
+    `experiments.select.in_loop_select()` remains available for auditing
+    pre-fix historical runs. Unpaired `confirm_best` within-delta ties now
+    bank `min(score, confirm_score)` symmetrically without mutating the
+    standard score passed to `_degenerate_signal()`.
+  - **Config merge, pre-flight, NaN, and atomic-write guards.**
+    `run_config.merge_train_overrides` now merges `model_kwargs.policy_kwargs`
+    one level deeper so TOML tweaks preserve sibling keys; `validate_policy_kwargs`
+    rejects non-str/non-type policies, validates `SACPolicy` `net_arch` dict
+    keys (`"pi"`/`"qf"`), and runs pre-flight for SAC/DemoSAC as well as PPO;
+    `train()` refuses non-positive `total_timesteps`, `n_envs`, `eval_freq`,
+    and `n_eval_episodes` pre-flight; `select.improves()` and
+    `_degenerate_signal()` reject `NaN` scores; `config.json` and
+    `stage_summary.txt` writes are atomic (`write_json_atomic` /
+    `write_text_atomic`); `tools/trainer_digest.py` imports
+    `courtside_dynamics` before `numpy`/`torch` so `MKL_CBWR` pins first.
+  - **Reporting, video, and plot honesty.** `write_run_summary` reads
+    `git_sha` from `config.json` first, never advises deploying
+    `best_model.zip` from periodic reward regression or falls back to the
+    reward-series `best_step` under headline selection (`training-data-2`),
+    and prints `ep-sum-mean` counters (`training-data-4`). `plot_eval_info`
+    routes any recipe's `headline_key` first on `eval_headline`
+    (`consolidation-1`); `paddle_campaign_metrics` counts both
+    `nonfinite_state` and `unsafe_physics` (`notebook-utils-1`);
+    `VideoRecordCallback` rejects `info_row_fn` without `csv_header`,
+    gates `note_rendered()` on captured frames, and reports fresh (identity)
+    normalization fallback honestly.
+  - **Run trust, mirroring, rescoring, and notebooks (`records-1/2`,
+    `eval-2`, N2/N3 residuals).** `_RunLifecycle` generates a launch-unique
+    `run_id` (`<dir>-<hex8>`) consumed by `RunDirMirror`, `harness.rescore`,
+    and `experiments.rescore` so campaign legs sharing `attempt_01` cannot
+    bypass cross-run mirror guards or collide in combined `--out` rescores.
+    `RunDirMirror` copies `run_record.json` last, recovers from a corrupt
+    destination `sync_manifest.json` on its own target (still refusing
+    another run's manifest), and verifies `expected_files` before writing
+    the destination manifest (`ManifestMismatchError`). `harness.rescore`
+    refuses partial in-place overwrites of fuller `<run>/scores/<protocol>.jsonl`
+    files unless `out_dir` is set. `sb3_training.ipynb` catches
+    `FinalMirrorError` so plots, closing `sync_run_dir`, and
+    `disconnect_runtime` still run; `rescore_runs.ipynb` halts on non-MKL
+    (`pinned=False`) hosts, rejects 0-byte/corrupt/confirm-less caches, and
+    resolves directory names in `RUN_IDS`; `paddle_tennis_campaign.ipynb`
+    fixes non-complete `book_leg` statuses, skips mirror retry loops for
+    non-`unsynced` legs, cleans local bookings in `record_stage`, recovers
+    from corrupt `local_leg_bookings.json`, and guards `pc-plots` against
+    missing reports or unsynced legs.
+  - See `docs/DECISIONS.md`, "Paired `confirm_best` confirms the first best".
 - **CPU scores and CPU training pin MKL's numerics (2026-11-27).** No
   env or recipe change. **An era boundary for CPU-trained runs.**
   - **`import courtside_dynamics` sets `MKL_CBWR=COMPATIBLE`** unless

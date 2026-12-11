@@ -234,6 +234,12 @@ class VideoRecordCallback(BaseCallback):
                 "with the matching row shape, or drop csv_header to "
                 "auto-derive both"
             )
+        if info_row_fn is not None and not csv_header:
+            raise ValueError(
+                "info_row_fn without csv_header: supply csv_header with "
+                "the matching column names, or drop info_row_fn to "
+                "auto-derive both"
+            )
         self.env_fn = env_fn
         self.save_path = save_path
         self.video_length = video_length
@@ -384,8 +390,8 @@ class VideoRecordCallback(BaseCallback):
                     print(
                         f"[VideoRecordCallback] could not sync normalization "
                         f"stats from the training env to the recording env: "
-                        f"{error!r}; the video will use the training env's "
-                        f"last-synced statistics"
+                        f"{error!r}; the video will use fresh (identity) "
+                        f"normalization statistics instead of the training env's"
                     )
 
             rec_env = VecVideoRecorder(
@@ -397,9 +403,12 @@ class VideoRecordCallback(BaseCallback):
             )
 
             obs = rec_env.reset()
-            # VecVideoRecorder.reset captured the first frame: a render
-            # context works in this process.
-            note_rendered()
+            # Only mark the process as having rendered if VecVideoRecorder
+            # actually captured a frame: an env with render_mode=None
+            # returns None on render(), leaving recorded_frames empty and
+            # producing no MP4.
+            if getattr(rec_env, "recorded_frames", None):
+                note_rendered()
             # SB3 VecEnv.reset() is typed as ndarray | dict | tuple, but
             # ``VecVideoRecorder`` over a Box obs space always yields ndarray.
             assert not isinstance(obs, tuple)

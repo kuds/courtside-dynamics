@@ -53,6 +53,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -785,10 +786,12 @@ def merge_train_overrides(
     """Apply a file's ``[train]`` table onto accumulated config kwargs.
 
     Scalars and sequences replace; the mapping fields in
-    :data:`DEEP_MERGE_TRAIN_KEYS` merge one level so a file can tweak a
-    single ``model_kwargs`` key without silently discarding the rest of
-    a recipe's calibrated bundle -- the exact footgun explicit keyword
-    arguments have (and keep, for backward compatibility).
+    :data:`DEEP_MERGE_TRAIN_KEYS` merge one level (and
+    ``model_kwargs.policy_kwargs`` merges one level deeper) so a file
+    can tweak a single ``model_kwargs`` or ``policy_kwargs`` key
+    without silently discarding the rest of a recipe's calibrated
+    bundle -- the exact footgun explicit keyword arguments have (and
+    keep, for backward compatibility).
     """
     merged = dict(base)
     for key, value in file_train.items():
@@ -797,7 +800,17 @@ def merge_train_overrides(
             and isinstance(value, dict)
             and isinstance(merged.get(key), dict)
         ):
-            merged[key] = {**merged[key], **value}
+            combined = {**merged[key], **value}
+            if (
+                key == "model_kwargs"
+                and isinstance(merged[key].get("policy_kwargs"), Mapping)
+                and isinstance(value.get("policy_kwargs"), Mapping)
+            ):
+                combined["policy_kwargs"] = {
+                    **merged[key]["policy_kwargs"],
+                    **value["policy_kwargs"],
+                }
+            merged[key] = combined
         else:
             merged[key] = value
     return merged
