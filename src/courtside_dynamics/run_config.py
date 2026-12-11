@@ -744,6 +744,47 @@ def available_run_configs() -> dict[str, Path]:
     return catalog
 
 
+def available_experiment_configs() -> dict[str, Path]:
+    """Packaged, committed experiment TOMLs keyed by stem name.
+
+    Unlike recipe starters (which mirror recipe defaults one-to-one),
+    experiment specs under ``courtside_dynamics/run_configs/experiments/``
+    hold versioned, pre-registered run configurations committed in git so
+    Colab sessions install and run them directly without hand-editing
+    Drive files.
+    """
+    from importlib.resources import files
+
+    root = files("courtside_dynamics") / "run_configs" / "experiments"
+    if not root.is_dir():
+        return {}
+    catalog: dict[str, Path] = {}
+    for entry in sorted(root.iterdir(), key=lambda item: item.name):
+        if entry.is_file() and entry.name.endswith(".toml"):
+            path = Path(str(entry))
+            catalog[path.stem] = path
+    return catalog
+
+
+def resolve_experiment_config(name: str) -> Path:
+    """Resolve a named packaged experiment TOML (with or without ``.toml``).
+
+    Raises ``KeyError`` listing available specs if ``name`` is unknown.
+    """
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(
+            f"experiment config name must be a non-empty string, got {name!r}"
+        )
+    key = name.strip().removesuffix(".toml")
+    catalog = available_experiment_configs()
+    if key not in catalog:
+        raise KeyError(
+            f"Unknown packaged experiment config {name!r}; available: "
+            f"{sorted(catalog)}"
+        )
+    return catalog[key]
+
+
 def copy_starter_config(
     env_name: str, dest_dir: str | Path, *, overwrite: bool = False
 ) -> Path:
