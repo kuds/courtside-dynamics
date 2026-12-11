@@ -62,6 +62,10 @@ from stable_baselines3.common.vec_env.util import dict_to_obs, obs_space_info
 from courtside_dynamics.callbacks.env_attr_schedule import (
     LinearEnvAttrScheduleCallback,
 )
+from courtside_dynamics.callbacks.eval_vec_env import (
+    DummyEvalVecEnv,
+    SubprocEvalVecEnv,
+)
 from courtside_dynamics.callbacks.info_dict_eval import (
     CONFIRMATION_SEED_OFFSET,
     InfoDictEvalCallback,
@@ -1576,6 +1580,19 @@ class TrainConfig:
         fails on a disk error is printed and listed in the index's
         ``failures``, and training continues. Default off; the
         PaddleTennis recipe turns it on.
+    eval_n_envs:
+        Number of parallel evaluation workers for the info-dict
+        evaluators. ``None`` (default) follows ``vec_env``: when
+        ``vec_env == "subproc"`` and ``n_envs > 1``, paired evaluations
+        automatically run across ``min(n_envs, n_eval_episodes)``
+        subprocess workers (:class:`SubprocEvalVecEnv`), reproducing
+        single-worker paired metrics bit for bit while scaling MuJoCo
+        stepping with CPU cores; unpaired evaluations and
+        ``vec_env == "dummy"`` stay single-worker (:class:`DummyEvalVecEnv`).
+        Set ``1`` to force single-worker in-process evaluation even under
+        ``vec_env == "subproc"``, or an integer ``> 1`` to force
+        subprocess evaluation workers explicitly (capped at the stream's
+        episode count).
 
     Every run directory also carries ``run_record.json`` (written right
     after ``config.json`` with status ``"running"`` and rewritten on every
@@ -1662,6 +1679,7 @@ class TrainConfig:
     vec_env: str = "dummy"
     sync_dir: str | os.PathLike[str] | None = None
     snapshot_evals: bool = False
+    eval_n_envs: int | None = None
 
 
 #: Offset of the derived paired-evaluation seed block from ``cfg.seed``
@@ -1709,6 +1727,38 @@ def _merges_reward_eval_into_final(cfg: TrainConfig) -> bool:
     return bool(cfg.info_dict_eval and cfg.headline_key and cfg.final_info_eval)
 
 
+def _retires_reward_eval(cfg: TrainConfig) -> bool:
+    """Whether SB3's reward ``EvalCallback`` is retired under headline selection.
+
+    Under headline selection (``info_dict_eval`` + ``headline_key``),
+    ``EvalCallback`` owns neither best-model selection nor early stopping:
+    it ran solely to write ``evaluations.npz`` and mirror
+    ``eval/mean_reward`` / ``eval/mean_ep_length``. Since
+    ``InfoDictEvalCallback`` already collects per-episode returns and
+    lengths on the evaluation batch, ``EvalCallback`` is retired and
+    ``evaluations.npz`` is owned by ``final_info_eval`` when enabled,
+    otherwise by ``info_eval`` itself.
+    """
+    return bool(cfg.info_dict_eval and cfg.headline_key)
+
+
+def _resolved_eval_n_envs(
+    cfg: TrainConfig, *, paired: bool, n_episodes: int
+) -> int:
+    """Effective worker count for an info-dict evaluation stream.
+
+    ``cfg.eval_n_envs=None`` stays single-worker unless ``cfg.vec_env`` is
+    ``"subproc"`` and the stream is paired (where multi-worker evaluation is
+    bit-for-bit identical to single-worker evaluation). An explicit positive
+    ``cfg.eval_n_envs`` is honored directly (capped at ``n_episodes``).
+    """
+    if cfg.eval_n_envs is not None:
+        return max(1, min(cfg.eval_n_envs, n_episodes))
+    if paired and cfg.vec_env == "subproc" and cfg.n_envs > 1:
+        return max(1, min(cfg.n_envs, n_episodes))
+    return 1
+
+
 def evaluation_stream_seeding(cfg: TrainConfig) -> dict[str, int | None]:
     """Every evaluation stream ``train()`` wires for ``cfg``, and its seeding.
 
@@ -1726,8 +1776,9 @@ def evaluation_stream_seeding(cfg: TrainConfig) -> dict[str, int | None]:
     ``eval_info_final``
         The ``final_info_eval`` stream, never paired.
     ``reward_eval``
-        SB3's reward ``EvalCallback``, unpaired; retired into
-        ``eval_info_final`` under headline selection.
+        SB3's reward ``EvalCallback``, unpaired; retired under headline
+        selection (owned by ``eval_info_final`` when enabled, otherwise
+        by ``eval_info``).
     ``closing_eval``
         The end-of-training ``evaluate_policy`` pass, unpaired.
 
@@ -1746,7 +1797,7 @@ def evaluation_stream_seeding(cfg: TrainConfig) -> dict[str, int | None]:
             )
         if cfg.final_info_eval:
             streams["eval_info_final"] = None
-    if not _merges_reward_eval_into_final(cfg):
+    if not _retires_reward_eval(cfg):
         streams["reward_eval"] = None
     streams["closing_eval"] = None
     return streams
@@ -2453,6 +2504,11 @@ def _validate_worker_and_stop_config(cfg: TrainConfig) -> None:
     if cfg.vec_env not in VEC_ENV_KINDS:
         raise ValueError(
             f"vec_env must be one of {list(VEC_ENV_KINDS)}, got {cfg.vec_env!r}"
+        )
+    if cfg.eval_n_envs is not None and not _positive_int(cfg.eval_n_envs):
+        raise ValueError(
+            f"eval_n_envs must be a positive integer or None, got "
+            f"{cfg.eval_n_envs!r}"
         )
     updates = cfg.min_policy_updates_before_stop
     if isinstance(updates, bool) or not isinstance(updates, int) or updates < 0:
@@ -3746,12 +3802,6 @@ def _train_in_log_dir(
                 monitor_kwargs=train_monitor_kwargs,
             )
         opened_envs.append(train_env)
-        eval_env = make_vec_env(
-            checked_eval_env_fn,
-            n_envs=1,
-            seed=_offset_seed(cfg.seed, eval_seed_offset),
-        )
-        opened_envs.append(eval_env)
 
         # PPO benefits from return normalization; SAC's auto-tuned alpha
         # interacts poorly with it. ``normalize_reward=None`` picks the
@@ -3787,31 +3837,74 @@ def _train_in_log_dir(
                     normalize_obs_excluded_indices=(cfg.normalize_obs_excluded_indices),
                     **gamma_kwargs,
                 )
+
+        def _build_eval_vec_env(
+            n_workers: int, seed_offset: int, *, use_eval_vec_env: bool = True
+        ) -> VecEnv:
             # Eval envs always read the env's true reward (norm_reward=False)
-            # and freeze the running stats (training=False); SB3's EvalCallback
-            # syncs obs_rms/ret_rms from train_env before each eval.
-            eval_env = SelectiveVecNormalize(
-                eval_env,
-                norm_obs=cfg.normalize_obs,
-                norm_reward=False,
-                clip_obs=cfg.clip_obs,
-                training=False,
-                normalize_obs_excluded_indices=(cfg.normalize_obs_excluded_indices),
-                **gamma_kwargs,
-            )
+            # and freeze the running stats (training=False); each evaluator
+            # syncs obs_rms/ret_rms from train_env before running.
+            nonlocal eval_env_checked
+            if n_workers > 1:
+                if not eval_env_checked:
+                    probe = resolved_eval_env_fn()
+                    try:
+                        check_env(probe)
+                    finally:
+                        probe.close()
+                    eval_env_checked = True
+                base: VecEnv = make_vec_env(
+                    resolved_eval_env_fn,
+                    n_envs=n_workers,
+                    seed=_offset_seed(cfg.seed, seed_offset),
+                    vec_env_cls=SubprocEvalVecEnv,
+                )
+            elif use_eval_vec_env:
+                base = make_vec_env(
+                    checked_eval_env_fn,
+                    n_envs=1,
+                    seed=_offset_seed(cfg.seed, seed_offset),
+                    vec_env_cls=DummyEvalVecEnv,
+                )
+            else:
+                base = make_vec_env(
+                    checked_eval_env_fn,
+                    n_envs=1,
+                    seed=_offset_seed(cfg.seed, seed_offset),
+                )
+            opened_envs.append(base)
+            if use_vec_normalize:
+                return SelectiveVecNormalize(
+                    base,
+                    norm_obs=cfg.normalize_obs,
+                    norm_reward=False,
+                    clip_obs=cfg.clip_obs,
+                    training=False,
+                    normalize_obs_excluded_indices=(
+                        cfg.normalize_obs_excluded_indices
+                    ),
+                    **gamma_kwargs,
+                )
+            return base
+
+        # SB3's EvalCallback warns if type(eval_env) != type(training_env),
+        # and neither EvalCallback nor closing evaluate_policy uses EvalVecEnv
+        # primitives, so keep eval_env a stock DummyVecEnv.
+        eval_env = _build_eval_vec_env(
+            1, eval_seed_offset, use_eval_vec_env=False
+        )
 
         def _calls(env_steps: int) -> int:
             return _env_steps_to_calls(env_steps, cfg.n_envs)
 
         # When a headline task metric is declared (and the info-dict
         # evaluator is on), InfoDictEvalCallback owns best-model
-        # selection and early stopping; EvalCallback is demoted to
-        # reward reporting (evaluations.npz + TensorBoard). Otherwise
-        # the historical reward-based selection stands. Rationale: run
-        # 20260712_190054's reward-selected "best" model completed zero
-        # rallies -- reward and the task metric can diverge, and the
-        # artifacts must follow the task metric when the recipe names
-        # one.
+        # selection, early stopping, and evaluations.npz; SB3's reward
+        # EvalCallback is retired (otherwise historical reward-based
+        # selection stands). Rationale: run 20260712_190054's
+        # reward-selected "best" model completed zero rallies -- reward
+        # and the task metric can diverge, and the artifacts must follow
+        # the task metric when the recipe names one.
         headline_selection = bool(cfg.info_dict_eval and cfg.headline_key)
 
         # Evaluation-stream verbosity is decoupled from the algorithm's
@@ -3829,15 +3922,15 @@ def _train_in_log_dir(
             else cfg.reward_eval_episodes
         )
 
-        # The reward EvalCallback and the final-config info-eval stream
-        # roll the SAME distribution (the recipe's eval_env_overrides --
-        # for a curriculum, the ladder's final stage): the gate re-syncs
-        # only the matched evaluator. Under headline selection the reward
-        # stream is reporting-only, and InfoDictEvalCallback already
-        # collects per-episode returns for its reward tie-break, so it is
-        # a strict superset. Retire the duplicate pass and hand it
-        # evaluations.npz -- one env and one rollout fewer per eval, and
-        # the goal-task curve stops being a 5-episode estimate.
+        # Under headline selection, SB3's reward EvalCallback is
+        # reporting-only while InfoDictEvalCallback already collects
+        # per-episode returns and lengths for its reward tie-break.
+        # Retire EvalCallback unconditionally under headline selection:
+        # ``final_info_eval`` owns evaluations.npz when enabled (the
+        # goal-task stream on a gated curriculum), and ``info_eval``
+        # owns it otherwise -- eliminating the redundant rollout pass
+        # and upgrading evaluations.npz to the full episode budget.
+        retire_reward_eval = _retires_reward_eval(cfg)
         merge_reward_eval_into_final = _merges_reward_eval_into_final(cfg)
         final_eval_episodes = cfg.final_eval_episodes
         if final_eval_episodes is None:
@@ -3918,7 +4011,7 @@ def _train_in_log_dir(
         # SB3's in-place write.
         best_model_dir = os.path.dirname(artifact_path(cfg.log_dir, "best_model"))
         eval_callback: EvalCallback | None = None
-        if not merge_reward_eval_into_final:
+        if not retire_reward_eval:
             eval_callback = EvalCallback(
                 eval_env,
                 best_model_save_path=None,
@@ -3931,11 +4024,7 @@ def _train_in_log_dir(
                 eval_freq=_calls(cfg.eval_freq),
                 callback_on_new_best=on_new_best,
                 callback_after_eval=after_eval,
-                # SB3 defaults to verbose=1, which printed "New best mean
-                # reward!" every eval even under headline selection, where
-                # this callback saves nothing -- silent there, and it
-                # follows eval_verbose when it is the selector.
-                verbose=0 if headline_selection else eval_verbose,
+                verbose=eval_verbose,
             )
 
         callbacks: list[BaseCallback] = []
@@ -3992,6 +4081,25 @@ def _train_in_log_dir(
             callbacks.append(
                 _MirrorRunDirCallback(run, save_freq=_calls(cfg.checkpoint_freq))
             )
+        # Resolve info-eval worker count up front so video and final-info
+        # helper envs take disjoint seed offsets past info_eval's worker block
+        # (preserving exact +2 / +3 offsets whenever info_eval uses 1 worker).
+        info_eval_episodes = (
+            cfg.n_eval_episodes
+            if headline_selection
+            else max(1, cfg.n_eval_episodes // 4)
+        )
+        info_eval_n_envs = (
+            _resolved_eval_n_envs(
+                cfg,
+                paired=resolved_eval_seed is not None,
+                n_episodes=info_eval_episodes,
+            )
+            if cfg.info_dict_eval
+            else 1
+        )
+        video_seed_offset = eval_seed_offset + info_eval_n_envs + 1
+        final_info_seed_offset = video_seed_offset + 1
         if cfg.record_video and cfg.video_freq > 0:
             callbacks.append(
                 VideoRecordCallback(
@@ -4002,27 +4110,14 @@ def _train_in_log_dir(
                     name_prefix=cfg.name_prefix,
                     csv_header=cfg.csv_header,
                     info_row_fn=cfg.info_row_fn,
-                    seed=_offset_seed(cfg.seed, eval_seed_offset + 2),
+                    seed=_offset_seed(cfg.seed, video_seed_offset),
                 )
             )
         info_eval_env = None
         if cfg.info_dict_eval:
-            info_eval_env = make_vec_env(
-                checked_eval_env_fn,
-                n_envs=1,
-                seed=_offset_seed(cfg.seed, eval_seed_offset + 1),
+            info_eval_env = _build_eval_vec_env(
+                info_eval_n_envs, eval_seed_offset + 1
             )
-            opened_envs.append(info_eval_env)
-            if use_vec_normalize:
-                info_eval_env = SelectiveVecNormalize(
-                    info_eval_env,
-                    norm_obs=cfg.normalize_obs,
-                    norm_reward=False,
-                    clip_obs=cfg.clip_obs,
-                    training=False,
-                    normalize_obs_excluded_indices=(cfg.normalize_obs_excluded_indices),
-                    **gamma_kwargs,
-                )
             if headline_selection:
                 # Selection duty: full episode count (a //4 sample
                 # quantizes bounce_count_ep_mean into sevenths at the
@@ -4030,7 +4125,6 @@ def _train_in_log_dir(
                 # by), plus the lexicographic best score with reward
                 # as the last tie-break unless the recipe overrides
                 # the keys.
-                info_eval_episodes = cfg.n_eval_episodes
                 selection_kwargs: dict[str, Any] = {
                     "best_metric_keys": _selection_metric_keys(cfg),
                     "best_model_save_path": best_model_dir,
@@ -4078,7 +4172,6 @@ def _train_in_log_dir(
             else:
                 # Reporting only: a quarter of the eval budget keeps
                 # the extra rollout pass cheap.
-                info_eval_episodes = max(1, cfg.n_eval_episodes // 4)
                 selection_kwargs = {}
             info_eval_callback = InfoDictEvalCallback(
                 eval_env=info_eval_env,
@@ -4095,6 +4188,14 @@ def _train_in_log_dir(
                     cfg.info_eval_survival_thresholds
                 ),
                 csv_path=artifact_path(cfg.log_dir, "eval_info_csv"),
+                # Owns evaluations.npz under headline selection whenever
+                # final_info_eval is off (replacing the retired reward
+                # EvalCallback without extra rollouts).
+                evaluations_npz_path=(
+                    artifact_path(cfg.log_dir, "evaluations")
+                    if (retire_reward_eval and not merge_reward_eval_into_final)
+                    else None
+                ),
                 # Headline selection retired the reward EvalCallback,
                 # and with it the only periodic progress line a run
                 # printed. Forward the evaluation verbosity so
@@ -4177,24 +4278,12 @@ def _train_in_log_dir(
                 # Honest final-task metrics on the recipe's unmodified
                 # eval configuration; deliberately NOT registered with
                 # the performance gate.
-                final_info_env = make_vec_env(
-                    checked_eval_env_fn,
-                    n_envs=1,
-                    seed=_offset_seed(cfg.seed, eval_seed_offset + 3),
+                final_info_n_envs = _resolved_eval_n_envs(
+                    cfg, paired=False, n_episodes=final_eval_episodes
                 )
-                opened_envs.append(final_info_env)
-                if use_vec_normalize:
-                    final_info_env = SelectiveVecNormalize(
-                        final_info_env,
-                        norm_obs=cfg.normalize_obs,
-                        norm_reward=False,
-                        clip_obs=cfg.clip_obs,
-                        training=False,
-                        normalize_obs_excluded_indices=(
-                            cfg.normalize_obs_excluded_indices
-                        ),
-                        **gamma_kwargs,
-                    )
+                final_info_env = _build_eval_vec_env(
+                    final_info_n_envs, final_info_seed_offset
+                )
                 callbacks.append(
                     InfoDictEvalCallback(
                         eval_env=final_info_env,

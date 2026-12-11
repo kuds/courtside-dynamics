@@ -1571,3 +1571,76 @@ def test_rescore_combined_out_separates_same_basename_legs(
         "attempt_01-aaaaaaaa",
         "attempt_01-bbbbbbbb",
     ]
+
+
+def test_harness_parallel_n_envs_matches_single_worker_bit_for_bit(
+    tmp_path, tiny_runs, inloop_rows
+):
+    """Track 2.1: paired evaluate/rescore with n_envs=2 matches n_envs=1 bit for bit,
+    and unpaired protocols refuse n_envs > 1 loudly."""
+    from courtside_dynamics.experiments.rescore import main
+
+    run_dir = tiny_runs["PPO"]
+    protocol = protocol_for_run(run_dir)
+    index = snapshots.read_snapshot_index(run_dir / "snapshots")
+    first = index.entries[0]
+
+    single = harness.evaluate(
+        run_dir / "snapshots" / first.model,
+        run_dir / "snapshots" / first.normalizer,
+        protocol,
+        n_envs=1,
+    )
+    parallel = harness.evaluate(
+        run_dir / "snapshots" / first.model,
+        run_dir / "snapshots" / first.normalizer,
+        protocol,
+        n_envs=2,
+    )
+    assert parallel == single
+
+    # Shared SubprocEvalVecEnv across all snapshots via CLI --n-envs 2 matches
+    # the n_envs=1 inloop_rows metric for metric (standard + confirm blocks).
+    out_dir = tmp_path / "parallel_rescore"
+    assert (
+        main(
+            [
+                "--protocol",
+                INLOOP,
+                "--which",
+                "snapshots",
+                "--n-envs",
+                "2",
+                "--out",
+                str(out_dir),
+                str(run_dir),
+            ]
+        )
+        == 0
+    )
+    parallel_rows = harness.read_scores(out_dir / "scores" / "inloop.jsonl")
+    assert len(parallel_rows) == len(inloop_rows["PPO"])
+    for got, expected in zip(parallel_rows, inloop_rows["PPO"], strict=True):
+        assert got["step"] == expected["step"]
+        assert got["metrics"] == expected["metrics"]
+        assert got["confirm_metrics"] == expected["confirm_metrics"]
+
+    # Unpaired protocol refuses n_envs > 1 before scoring anything.
+    unpaired = protocol.derive(
+        "unpaired-test@v1", paired=False, confirm=False, reset_options=None
+    )
+    with pytest.raises(ValueError, match="unpaired"):
+        harness.evaluate(
+            run_dir / "snapshots" / first.model,
+            run_dir / "snapshots" / first.normalizer,
+            unpaired,
+            n_envs=2,
+        )
+    with pytest.raises(ValueError, match="positive integer"):
+        harness.evaluate(
+            run_dir / "snapshots" / first.model,
+            run_dir / "snapshots" / first.normalizer,
+            protocol,
+            n_envs=0,
+        )
+

@@ -39,15 +39,33 @@ import numbers
 import os
 import shutil
 from collections import defaultdict, deque
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from typing import Any
 
+import gymnasium as gym
 import numpy as np
+import torch
+from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import BaseCallback
-from stable_baselines3.common.vec_env import VecEnv
+from stable_baselines3.common.policies import BasePolicy
+from stable_baselines3.common.preprocessing import is_image_space
+from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv, VecEnv
 
-from courtside_dynamics.callbacks._info import _scalar_info_keys
+from courtside_dynamics.callbacks._info import (
+    _WRAPPER_INFO_KEYS,
+    _is_scalar_value,
+    _scalar_info_keys,
+)
+from courtside_dynamics.callbacks.eval_vec_env import (
+    DummyEvalVecEnv,
+    SubprocEvalVecEnv,
+    normalize_eval_obs,
+    normalize_eval_rewards,
+    slice_vec_obs,
+    unwrap_frozen_normalizers,
+)
 from courtside_dynamics.experiments.records import BestSaveLedger, ReplaceTogether
 from courtside_dynamics.experiments.select import improves
 
@@ -205,6 +223,425 @@ def reset_eval_episode(
     return eval_env.reset()
 
 
+@dataclass
+class _EpisodeBuffer:
+    """In-flight per-episode accumulators for deterministic in-order flushing."""
+
+    ep_idx: int
+    reward: float = 0.0
+    length: int = 0
+    ep_sums: dict[str, float] = field(default_factory=lambda: defaultdict(float))
+    buffered_steps: dict[str, list[float]] = field(
+        default_factory=lambda: defaultdict(list)
+    )
+    buffered_phases: dict[int, int] = field(
+        default_factory=lambda: defaultdict(int)
+    )
+    done: bool = False
+    step_finals: dict[str, float] | None = None
+    terminal: dict[str, float] | None = None
+
+
+class _OrderedMetricsAggregator:
+    """Aggregate parallel worker steps in exact ``0 .. n_eval_episodes - 1`` order.
+
+    Floating-point addition is non-associative, and ``<key>_final`` /
+    ``episode_rewards`` / ``episode_lengths`` depend on episode order.
+    Holding ``next_to_flush`` lets the oldest unfinished episode accumulate
+    directly into ``sums``/``counts``/``maxes`` (zero buffering when
+    ``num_envs == 1``) while concurrent episodes buffer only their own step
+    values until earlier episodes finish. The resulting ``EvaluationBatch`` is
+    bit-for-bit identical for any ``num_envs >= 1``.
+    """
+
+    def __init__(
+        self,
+        *,
+        info_keys: Sequence[str] | None,
+        terminal_info_keys: Sequence[str],
+        episode_distribution_keys: Sequence[str],
+        survival_thresholds: Mapping[str, Sequence[int]],
+        episode_sum_keys: Sequence[str] | None,
+        success_key: str | None,
+        phase_key: str | None,
+    ) -> None:
+        self.sums: dict[str, float] = defaultdict(float)
+        self.counts: dict[str, int] = defaultdict(int)
+        self.finals: dict[str, float] = {}
+        self.maxes: dict[str, float] = {}
+        self.phase_counts: dict[int, int] = defaultdict(int)
+        self.episode_finals: list[dict[str, float]] = []
+        self.episode_sums: list[dict[str, float]] = []
+        self.episode_rewards: list[float] = []
+        self.episode_lengths: list[int] = []
+        self.total_steps = 0
+        self.total_episodes = 0
+        self.last_info: dict[str, Any] | None = None
+
+        self._phase_key = phase_key
+        self._episodes: dict[int, _EpisodeBuffer] = {}
+        self._next_to_flush = 0
+
+        # Precompute key filters and episode-sum flags once per batch rather
+        # than scanning/sorting every key of info on every single env step.
+        self._explicit_info_keys = info_keys is not None
+        self._episode_sum_keys = episode_sum_keys
+        self._sum_flag_cache: dict[str, bool] = {}
+
+        terminal_requested: list[str] = [
+            *terminal_info_keys,
+            *episode_distribution_keys,
+            *survival_thresholds,
+        ]
+        if success_key is not None:
+            terminal_requested.append(success_key)
+        filtered_terminal = tuple(
+            dict.fromkeys(
+                key
+                for key in terminal_requested
+                if key not in _WRAPPER_INFO_KEYS and "." not in key
+            )
+        )
+
+        if info_keys is not None:
+            filtered_step = tuple(
+                key
+                for key in info_keys
+                if key not in _WRAPPER_INFO_KEYS and "." not in key
+            )
+            self._step_keys_and_sum: tuple[tuple[str, bool], ...] = tuple(
+                (key, is_episode_sum_key(key, episode_sum_keys))
+                for key in filtered_step
+            )
+            step_set = set(filtered_step)
+            self._extra_terminal_keys: tuple[str, ...] = tuple(
+                key for key in filtered_terminal if key not in step_set
+            )
+        else:
+            self._step_keys_and_sum = ()
+            self._extra_terminal_keys = ()
+
+    def _is_sum_key(self, key: str) -> bool:
+        cached = self._sum_flag_cache.get(key)
+        if cached is None:
+            cached = is_episode_sum_key(key, self._episode_sum_keys)
+            self._sum_flag_cache[key] = cached
+        return cached
+
+    def _flush_buffered(self, ep: _EpisodeBuffer) -> None:
+        if ep.buffered_steps:
+            sums = self.sums
+            counts = self.counts
+            maxes = self.maxes
+            for key, values in ep.buffered_steps.items():
+                total = sums[key]
+                prev_max = maxes.get(key)
+                for value in values:
+                    total += value
+                    if prev_max is None or value > prev_max:
+                        prev_max = value
+                sums[key] = total
+                counts[key] += len(values)
+                if prev_max is not None:
+                    maxes[key] = prev_max
+            ep.buffered_steps.clear()
+        if ep.buffered_phases:
+            phase_counts = self.phase_counts
+            for phase_int, count in ep.buffered_phases.items():
+                phase_counts[phase_int] += count
+            ep.buffered_phases.clear()
+
+    def _advance_flush(self) -> None:
+        while self._next_to_flush in self._episodes:
+            ep = self._episodes[self._next_to_flush]
+            self._flush_buffered(ep)
+            if not ep.done:
+                break
+            assert ep.step_finals is not None and ep.terminal is not None
+            self.finals.update(ep.step_finals)
+            self.episode_finals.append(ep.terminal)
+            self.episode_sums.append(dict(ep.ep_sums))
+            self.episode_rewards.append(ep.reward)
+            self.episode_lengths.append(ep.length)
+            self.total_steps += ep.length
+            self.total_episodes += 1
+            del self._episodes[self._next_to_flush]
+            self._next_to_flush += 1
+
+    def record_step(
+        self,
+        ep_idx: int,
+        reward: float,
+        done: bool,
+        info: dict[str, Any],
+    ) -> None:
+        ep = self._episodes.get(ep_idx)
+        if ep is None:
+            ep = _EpisodeBuffer(ep_idx)
+            self._episodes[ep_idx] = ep
+
+        ep.length += 1
+        ep.reward += float(reward)
+        self.last_info = info
+
+        direct = ep_idx == self._next_to_flush
+        if direct and (ep.buffered_steps or ep.buffered_phases):
+            self._flush_buffered(ep)
+
+        step_values: list[tuple[str, float]] = []
+        if self._explicit_info_keys:
+            if direct:
+                sums = self.sums
+                counts = self.counts
+                maxes = self.maxes
+                ep_sums = ep.ep_sums
+                for key, is_sum in self._step_keys_and_sum:
+                    if key in info:
+                        raw = info[key]
+                        if _is_scalar_value(raw):
+                            value = float(raw)
+                            sums[key] += value
+                            counts[key] += 1
+                            if is_sum:
+                                ep_sums[key] += value
+                            prev_max = maxes.get(key)
+                            if prev_max is None or value > prev_max:
+                                maxes[key] = value
+                            if done:
+                                step_values.append((key, value))
+            else:
+                buffered = ep.buffered_steps
+                ep_sums = ep.ep_sums
+                for key, is_sum in self._step_keys_and_sum:
+                    if key in info:
+                        raw = info[key]
+                        if _is_scalar_value(raw):
+                            value = float(raw)
+                            buffered[key].append(value)
+                            if is_sum:
+                                ep_sums[key] += value
+                            if done:
+                                step_values.append((key, value))
+        else:
+            step_keys = _scalar_info_keys(info)
+            if direct:
+                sums = self.sums
+                counts = self.counts
+                maxes = self.maxes
+                ep_sums = ep.ep_sums
+                for key in step_keys:
+                    value = float(info[key])
+                    sums[key] += value
+                    counts[key] += 1
+                    if self._is_sum_key(key):
+                        ep_sums[key] += value
+                    prev_max = maxes.get(key)
+                    if prev_max is None or value > prev_max:
+                        maxes[key] = value
+                    if done:
+                        step_values.append((key, value))
+            else:
+                buffered = ep.buffered_steps
+                ep_sums = ep.ep_sums
+                for key in step_keys:
+                    value = float(info[key])
+                    buffered[key].append(value)
+                    if self._is_sum_key(key):
+                        ep_sums[key] += value
+                    if done:
+                        step_values.append((key, value))
+
+        if self._phase_key is not None and self._phase_key in info:
+            try:
+                phase_int = int(info[self._phase_key])
+            except (TypeError, ValueError):
+                pass
+            else:
+                if direct:
+                    self.phase_counts[phase_int] += 1
+                else:
+                    ep.buffered_phases[phase_int] += 1
+
+        if done:
+            step_finals = dict(step_values)
+            ep_terminal = dict(step_finals)
+            if self._explicit_info_keys:
+                for key in self._extra_terminal_keys:
+                    if key in info:
+                        raw = info[key]
+                        if _is_scalar_value(raw):
+                            ep_terminal[key] = float(raw)
+            ep.step_finals = step_finals
+            ep.terminal = ep_terminal
+            ep.done = True
+            self._advance_flush()
+
+
+def _make_batch1_predictor(
+    model: Any, deterministic: bool
+) -> tuple[Callable[[Any], np.ndarray], Any]:
+    """Build a batch-1 action predictor and its inference context manager.
+
+    For stock SB3 ``BaseAlgorithm`` + ``BasePolicy`` instances operating on
+    non-image ``Box`` observations and ``Box`` actions (neither overriding nor
+    monkeypatching ``predict``), hoists ``set_training_mode(False)`` and
+    ``torch.no_grad()`` outside the step loop while matching
+    ``BasePolicy.predict`` bit for bit. Every other model (custom policies,
+    Dict/Discrete/Image spaces, monkeypatched or stub test models) uses
+    ``model.predict(obs, deterministic=deterministic)`` directly.
+    """
+    if (
+        isinstance(model, BaseAlgorithm)
+        and type(model).predict is BaseAlgorithm.predict
+        and "predict" not in model.__dict__
+    ):
+        policy = getattr(model, "policy", None)
+        if (
+            isinstance(policy, BasePolicy)
+            and type(policy).predict is BasePolicy.predict
+            and "predict" not in policy.__dict__
+            and isinstance(policy.observation_space, gym.spaces.Box)
+            and not is_image_space(policy.observation_space)
+            and isinstance(policy.action_space, gym.spaces.Box)
+        ):
+            expected_obs_shape = (1, *policy.observation_space.shape)
+            action_reshape = (-1, *policy.action_space.shape)
+            device = policy.device
+            squash_output = policy.squash_output
+            action_low = policy.action_space.low
+            action_high = policy.action_space.high
+            policy.set_training_mode(False)
+
+            def _fast_predict(obs_1: Any) -> np.ndarray:
+                if (
+                    not isinstance(obs_1, np.ndarray)
+                    or obs_1.shape != expected_obs_shape
+                ):
+                    action, _ = model.predict(
+                        obs_1, deterministic=deterministic
+                    )
+                    return np.asarray(action)
+                obs_tensor = torch.as_tensor(obs_1, device=device)
+                actions = policy._predict(
+                    obs_tensor, deterministic=deterministic
+                )
+                actions_np = actions.cpu().numpy().reshape(action_reshape)
+                if squash_output:
+                    return np.asarray(policy.unscale_action(actions_np))
+                return np.asarray(np.clip(actions_np, action_low, action_high))
+
+            return _fast_predict, torch.no_grad()
+
+    def _fallback_predict(obs_1: Any) -> np.ndarray:
+        action, _ = model.predict(obs_1, deterministic=deterministic)
+        return np.asarray(action)
+
+    return _fallback_predict, nullcontext()
+
+
+def _predict_active_batch(
+    predict_one: Callable[[Any], np.ndarray],
+    active_workers: Sequence[int],
+    worker_obs: Mapping[int, Any],
+) -> np.ndarray:
+    """Evaluate active workers at batch size 1 to preserve MKL/CUDA parity."""
+    if len(active_workers) == 1:
+        return predict_one(worker_obs[active_workers[0]])
+    first = predict_one(worker_obs[active_workers[0]])
+    actions = np.empty(
+        (len(active_workers), *first.shape[1:]), dtype=first.dtype
+    )
+    actions[0] = first[0]
+    for pos in range(1, len(active_workers)):
+        actions[pos] = predict_one(worker_obs[active_workers[pos]])[0]
+    return actions
+
+
+def _reset_stock_workers(
+    base_env: DummyVecEnv | SubprocVecEnv,
+    specs: Sequence[tuple[int, int | None, Mapping[str, Any] | None]],
+) -> Any:
+    """Reset specific worker slots on a stock SB3 ``DummyVecEnv`` or ``SubprocVecEnv``."""
+    from stable_baselines3.common.vec_env.util import obs_space_info
+
+    from courtside_dynamics.callbacks.eval_vec_env import _pack_obs_list
+
+    obs_keys, obs_shapes, obs_dtypes = obs_space_info(
+        base_env.observation_space
+    )
+    obs_list: list[Any] = []
+    if isinstance(base_env, DummyVecEnv):
+        for worker_idx, seed, options in specs:
+            effective_seed = (
+                seed if seed is not None else base_env._seeds[worker_idx]
+            )
+            effective_options = (
+                dict(options)
+                if options is not None
+                else (
+                    dict(base_env._options[worker_idx])
+                    if base_env._options[worker_idx]
+                    else None
+                )
+            )
+            base_env._seeds[worker_idx] = None
+            base_env._options[worker_idx] = {}
+            maybe_options = (
+                {"options": effective_options} if effective_options else {}
+            )
+            obs, base_env.reset_infos[worker_idx] = base_env.envs[
+                worker_idx
+            ].reset(seed=effective_seed, **maybe_options)
+            base_env._save_obs(worker_idx, obs)
+            obs_list.append(obs)
+    else:
+        for worker_idx, seed, options in specs:
+            effective_seed = (
+                seed if seed is not None else base_env._seeds[worker_idx]
+            )
+            effective_options = (
+                dict(options)
+                if options is not None
+                else (
+                    dict(base_env._options[worker_idx])
+                    if base_env._options[worker_idx]
+                    else None
+                )
+            )
+            base_env._seeds[worker_idx] = None
+            base_env._options[worker_idx] = {}
+            base_env.remotes[worker_idx].send(
+                ("reset", (effective_seed, effective_options))
+            )
+        for worker_idx, _, _ in specs:
+            obs, reset_info = base_env.remotes[worker_idx].recv()
+            base_env.reset_infos[worker_idx] = reset_info
+            obs_list.append(obs)
+    return _pack_obs_list(
+        base_env.observation_space,
+        obs_keys,
+        obs_shapes,
+        obs_dtypes,
+        obs_list,
+    )
+
+
+def _episode_reset_spec(
+    worker_idx: int,
+    ep_idx: int,
+    seed_base: int | None,
+    reset_options: Sequence[Mapping[str, Any]] | None,
+) -> tuple[int, int | None, Mapping[str, Any] | None]:
+    if seed_base is None:
+        return (worker_idx, None, None)
+    options = (
+        None
+        if reset_options is None
+        else reset_options[ep_idx % len(reset_options)]
+    )
+    return (worker_idx, seed_base + ep_idx, options)
+
+
 def collect_episode_metrics(
     model: Any,
     eval_env: VecEnv,
@@ -223,7 +660,7 @@ def collect_episode_metrics(
     phase_key: str | None = None,
     phase_labels: Mapping[int, str] | None = None,
 ) -> EvaluationBatch:
-    """Roll ``n_eval_episodes`` on worker 0 of ``eval_env`` and aggregate.
+    """Roll ``n_eval_episodes`` across ``eval_env``'s workers and aggregate.
 
     The measurement core of :class:`InfoDictEvalCallback` (its
     ``_collect_metrics`` calls this with its own settings) and of the
@@ -231,150 +668,255 @@ def collect_episode_metrics(
     the in-loop row by construction. ``model`` is anything with SB3's
     ``predict(obs, deterministic=...)``. ``seed_base`` set makes the
     batch paired: episode ``i`` resets with seed ``seed_base + i`` and
-    ``reset_options[i % len]`` (:func:`reset_eval_episode`); ``None``
-    opens the batch with one plain reset and lets the VecEnv's
-    auto-resets continue its RNG. The keyword settings are the
-    callback's parameters of the same names (see its docstring), passed
-    already de-duplicated. Pure measurement: no logging, no files.
+    ``reset_options[i % len]``; ``None`` keeps the unpaired stream
+    continuing each worker's RNG.
+
+    When ``eval_env`` has multiple workers (``num_envs > 1``), episodes
+    ``0 .. n_eval_episodes - 1`` are dynamically scheduled across workers
+    with batch-1 policy evaluation per active worker and flushed in strict
+    episode order, so paired results match ``num_envs=1`` bit for bit
+    regardless of worker count or completion order. On :class:`DummyEvalVecEnv`
+    and :class:`SubprocEvalVecEnv` (optionally wrapped in frozen
+    ``VecNormalize``), active stepping skips SB3's unseeded auto-reset
+    (eliminating paired double-resets and wasted post-final resets) and
+    never steps idle workers. Pure measurement: no logging, no files.
     """
     survival_thresholds = dict(episode_survival_thresholds or {})
     labels = dict(phase_labels or {})
-    # Per-key accumulators across all eval episodes.
-    sums: dict[str, float] = defaultdict(float)
-    counts: dict[str, int] = defaultdict(int)
-    finals: dict[str, float] = {}
-    maxes: dict[str, float] = {}
-    phase_counts: dict[int, int] = defaultdict(int)
-    # One terminal snapshot per finished episode, so we can aggregate
-    # at episode granularity (e.g. mean terminal rally count, success
-    # rate) rather than the step-weighted means above.
-    episode_finals: list[dict[str, float]] = []
-    # One dict of per-episode totals per finished episode, for the
-    # keys designated per-step increments (see ``episode_sum_keys``):
-    # the envs' rew_* components are emitted fresh every step, so the
-    # episode total must be summed here -- ``_mean`` is step-weighted
-    # and ``_ep_mean`` reads only the terminal step's increment.
-    episode_sums: list[dict[str, float]] = []
-    current_ep_sums: dict[str, float] = defaultdict(float)
-    # Per-episode reward totals (the eval env runs with
-    # norm_reward=False, so these are the env's true returns). Kept
-    # so reward can serve as the final tie-break in
-    # ``best_metric_keys`` without a second rollout.
-    episode_rewards: list[float] = []
-    # Per-episode step counts, kept alongside the rewards so this
-    # callback can emit the same ``evaluations.npz`` schema SB3's
-    # EvalCallback does (see ``evaluations_npz_path``).
-    episode_lengths: list[int] = []
-    current_ep_reward = 0.0
-    current_ep_length = 0
-    total_steps = 0
-    total_episodes = 0
+    aggregator = _OrderedMetricsAggregator(
+        info_keys=info_keys,
+        terminal_info_keys=terminal_info_keys,
+        episode_distribution_keys=episode_distribution_keys,
+        survival_thresholds=survival_thresholds,
+        episode_sum_keys=episode_sum_keys,
+        success_key=success_key,
+        phase_key=phase_key,
+    )
 
-    # Paired mode pins every episode's reset (see eval_seed); None
-    # keeps the legacy stream, where one reset opens the batch and
-    # the VecEnv's own auto-resets continue its RNG.
-    obs = reset_eval_episode(eval_env, seed_base, 0, reset_options)
-    assert not isinstance(obs, tuple)
-    last_info: dict | None = None
+    if n_eval_episodes <= 0:
+        return EvaluationBatch(
+            metrics={"episode_length": 0.0},
+            episode_rewards=[],
+            episode_lengths=[],
+            total_steps=0,
+            total_episodes=0,
+        )
 
-    while total_episodes < n_eval_episodes:
-        action, _ = model.predict(obs, deterministic=deterministic)
-        obs, rewards, dones, infos = eval_env.step(action)
-        assert not isinstance(obs, tuple)
-        total_steps += 1
-        current_ep_length += 1
-        current_ep_reward += float(rewards[0])
-        info = infos[0]
-        last_info = info
+    num_envs = int(getattr(eval_env, "num_envs", 1))
+    if num_envs < 1:
+        raise ValueError(f"eval_env.num_envs must be >= 1, got {num_envs}")
 
-        # Scalar keys are stable within a step; compute once and reuse
-        # for both the running stats and the terminal snapshot below.
-        scalar_keys = _scalar_info_keys(info)
-        if info_keys is None:
-            step_keys = scalar_keys
-        else:
-            scalar_key_set = set(scalar_keys)
-            step_keys = [
-                key for key in info_keys if key in scalar_key_set
+    base_env, normalizers = unwrap_frozen_normalizers(eval_env)
+    predict_one, infer_ctx = _make_batch1_predictor(model, deterministic)
+
+    with infer_ctx:
+        if isinstance(base_env, (DummyEvalVecEnv, SubprocEvalVecEnv)):
+            # Fast EvalVecEnv path: in paired mode (and multi-worker mode),
+            # auto_reset=False eliminates SB3's unseeded auto-reset before
+            # paired re-resets and after the final episode, and skips idle
+            # workers. Single-worker unpaired mode keeps auto_reset=True so
+            # its RNG advances identically across evaluations to stock
+            # DummyVecEnv (preserving SAC-freeze trainer_digest parity).
+            keep_unpaired_auto_reset = seed_base is None and num_envs == 1
+            n_initial = min(num_envs, n_eval_episodes)
+            active_workers = list(range(n_initial))
+            worker_episode = {w: w for w in active_workers}
+            next_ep = n_initial
+            init_specs = [
+                _episode_reset_spec(w, w, seed_base, reset_options)
+                for w in active_workers
             ]
-        for key in step_keys:
-            value = float(info[key])
-            sums[key] += value
-            counts[key] += 1
-            if is_episode_sum_key(key, episode_sum_keys):
-                current_ep_sums[key] += value
-            prev_max = maxes.get(key)
-            if prev_max is None or value > prev_max:
-                maxes[key] = value
-
-        if phase_key is not None and phase_key in info:
-            try:
-                phase_counts[int(info[phase_key])] += 1
-            except (TypeError, ValueError):
-                pass
-
-        if bool(dones[0]):
-            # Capture terminal scalars so monotone counters (rally,
-            # hit counts) get their final value logged. On done,
-            # VecEnvs reset automatically and the next ``obs`` is
-            # already post-reset, so ``info`` holds the last step of
-            # the just-finished episode.
-            scalar_key_set = set(scalar_keys)
-            terminal_requested = (
-                *terminal_info_keys,
-                *episode_distribution_keys,
-                *survival_thresholds,
+            init_obs = normalize_eval_obs(
+                normalizers, base_env.reset_workers(init_specs)
             )
-            if success_key is not None:
-                terminal_requested = (*terminal_requested, success_key)
-            terminal_keys = tuple(
-                dict.fromkeys(
-                    (
-                        *step_keys,
-                        *(
-                            key
-                            for key in terminal_requested
-                            if key in scalar_key_set
-                        ),
-                    )
-                )
-            )
-            ep_terminal = {
-                key: float(info[key]) for key in terminal_keys
+            worker_obs: dict[int, Any] = {
+                w: slice_vec_obs(init_obs, pos)
+                for pos, w in enumerate(active_workers)
             }
-            finals.update({key: ep_terminal[key] for key in step_keys})
-            episode_finals.append(ep_terminal)
-            episode_sums.append(dict(current_ep_sums))
-            current_ep_sums.clear()
-            episode_rewards.append(current_ep_reward)
-            episode_lengths.append(current_ep_length)
-            current_ep_reward = 0.0
-            current_ep_length = 0
-            total_episodes += 1
-            if (
-                seed_base is not None
-                and total_episodes < n_eval_episodes
-            ):
-                # The terminal info above is already captured (the
-                # VecEnv hands out a copy), so the auto-reset's
-                # unseeded episode can be replaced by this
-                # episode's pinned one.
-                obs = reset_eval_episode(
-                    eval_env, seed_base, total_episodes, reset_options
+            while active_workers:
+                actions = _predict_active_batch(
+                    predict_one, active_workers, worker_obs
                 )
+                step_obs, rewards, dones, infos = base_env.step_active(
+                    active_workers,
+                    actions,
+                    auto_reset=keep_unpaired_auto_reset,
+                )
+                step_obs = normalize_eval_obs(normalizers, step_obs)
+                rewards = normalize_eval_rewards(normalizers, rewards)
+
+                to_reset: list[
+                    tuple[int, int | None, Mapping[str, Any] | None]
+                ] = []
+                still_active: list[int] = []
+                for pos, w in enumerate(active_workers):
+                    ep_idx = worker_episode[w]
+                    done = bool(dones[pos])
+                    aggregator.record_step(
+                        ep_idx, float(rewards[pos]), done, infos[pos]
+                    )
+                    if done:
+                        if next_ep < n_eval_episodes:
+                            worker_episode[w] = next_ep
+                            if keep_unpaired_auto_reset:
+                                worker_obs[w] = slice_vec_obs(step_obs, pos)
+                            else:
+                                to_reset.append(
+                                    _episode_reset_spec(
+                                        w, next_ep, seed_base, reset_options
+                                    )
+                                )
+                            next_ep += 1
+                            still_active.append(w)
+                        else:
+                            del worker_episode[w]
+                            del worker_obs[w]
+                    else:
+                        worker_obs[w] = slice_vec_obs(step_obs, pos)
+                        still_active.append(w)
+                active_workers = still_active
+                if to_reset:
+                    reset_obs = normalize_eval_obs(
+                        normalizers, base_env.reset_workers(to_reset)
+                    )
+                    for pos, (w, _, _) in enumerate(to_reset):
+                        worker_obs[w] = slice_vec_obs(reset_obs, pos)
+        elif num_envs > 1:
+            # Generic multi-worker VecEnv (e.g. stock DummyVecEnv/SubprocVecEnv
+            # passed directly by a caller). Paired mode requires per-worker
+            # resets through a plain or frozen-VecNormalize stack.
+            can_reset_workers = isinstance(
+                base_env, (DummyVecEnv, SubprocVecEnv)
+            )
+            if seed_base is not None and not can_reset_workers:
+                raise TypeError(
+                    "paired multi-worker evaluation requires DummyEvalVecEnv, "
+                    "SubprocEvalVecEnv, DummyVecEnv, or SubprocVecEnv "
+                    "(optionally wrapped in frozen VecNormalize)"
+                )
+            n_initial = min(num_envs, n_eval_episodes)
+            active_workers = list(range(n_initial))
+            worker_episode = {w: w for w in active_workers}
+            next_ep = n_initial
+            if seed_base is not None:
+                assert isinstance(base_env, (DummyVecEnv, SubprocVecEnv))
+                init_specs = [
+                    _episode_reset_spec(w, w, seed_base, reset_options)
+                    for w in active_workers
+                ]
+                init_obs = normalize_eval_obs(
+                    normalizers, _reset_stock_workers(base_env, init_specs)
+                )
+                worker_obs = {
+                    w: slice_vec_obs(init_obs, pos)
+                    for pos, w in enumerate(active_workers)
+                }
+            else:
+                all_obs = eval_env.reset()
+                assert not isinstance(all_obs, tuple)
+                worker_obs = {
+                    w: slice_vec_obs(all_obs, w) for w in active_workers
+                }
+
+            while active_workers:
+                active_actions = _predict_active_batch(
+                    predict_one, active_workers, worker_obs
+                )
+                if len(active_workers) == num_envs:
+                    full_actions = active_actions
+                else:
+                    # Fill idle slots with an in-bounds action from an active
+                    # worker (no RNG draws); idle outputs are ignored below.
+                    full_actions = np.empty(
+                        (num_envs, *active_actions.shape[1:]),
+                        dtype=active_actions.dtype,
+                    )
+                    full_actions[:] = active_actions[0]
+                    for pos, w in enumerate(active_workers):
+                        full_actions[w] = active_actions[pos]
+                step_obs, rewards, dones, infos = eval_env.step(full_actions)
+                assert not isinstance(step_obs, tuple)
+
+                to_reset = []
+                still_active = []
+                for w in active_workers:
+                    ep_idx = worker_episode[w]
+                    done = bool(dones[w])
+                    aggregator.record_step(
+                        ep_idx, float(rewards[w]), done, infos[w]
+                    )
+                    if done:
+                        if next_ep < n_eval_episodes:
+                            worker_episode[w] = next_ep
+                            if seed_base is not None:
+                                to_reset.append(
+                                    _episode_reset_spec(
+                                        w, next_ep, seed_base, reset_options
+                                    )
+                                )
+                            else:
+                                # Stock VecEnv.step already auto-reset slot w.
+                                worker_obs[w] = slice_vec_obs(step_obs, w)
+                            next_ep += 1
+                            still_active.append(w)
+                        else:
+                            del worker_episode[w]
+                            del worker_obs[w]
+                    else:
+                        worker_obs[w] = slice_vec_obs(step_obs, w)
+                        still_active.append(w)
+                active_workers = still_active
+                if to_reset:
+                    assert isinstance(base_env, (DummyVecEnv, SubprocVecEnv))
+                    reset_obs = normalize_eval_obs(
+                        normalizers, _reset_stock_workers(base_env, to_reset)
+                    )
+                    for pos, (w, _, _) in enumerate(to_reset):
+                        worker_obs[w] = slice_vec_obs(reset_obs, pos)
+        else:
+            # Generic single-worker VecEnv or test stub: preserve exact
+            # reset_eval_episode + eval_env.step calls for compatibility with
+            # custom wrappers and spy/stub environments.
+            obs = reset_eval_episode(eval_env, seed_base, 0, reset_options)
+            assert not isinstance(obs, tuple)
+            ep_idx = 0
+            while ep_idx < n_eval_episodes:
+                action = predict_one(obs)
+                obs, rewards, dones, infos = eval_env.step(action)
                 assert not isinstance(obs, tuple)
+                done = bool(dones[0])
+                aggregator.record_step(ep_idx, float(rewards[0]), done, infos[0])
+                if done:
+                    ep_idx += 1
+                    if seed_base is not None and ep_idx < n_eval_episodes:
+                        obs = reset_eval_episode(
+                            eval_env, seed_base, ep_idx, reset_options
+                        )
+                        assert not isinstance(obs, tuple)
+
+    sums = aggregator.sums
+    counts = aggregator.counts
+    finals = aggregator.finals
+    maxes = aggregator.maxes
+    phase_counts = aggregator.phase_counts
+    episode_finals = aggregator.episode_finals
+    episode_sums = aggregator.episode_sums
+    episode_rewards = aggregator.episode_rewards
+    episode_lengths = aggregator.episode_lengths
+    total_steps = aggregator.total_steps
+    total_episodes = aggregator.total_episodes
 
     # Fall back to the last seen step if a rollout hit video_length
     # without termination and ``finals`` is empty.
-    if not finals and last_info is not None:
-        scalar_keys = _scalar_info_keys(last_info)
+    if not finals and aggregator.last_info is not None:
+        scalar_keys = _scalar_info_keys(aggregator.last_info)
         if info_keys is not None:
             scalar_key_set = set(scalar_keys)
             scalar_keys = [
                 key for key in info_keys if key in scalar_key_set
             ]
         for key in scalar_keys:
-            finals[key] = float(last_info[key])
+            finals[key] = float(aggregator.last_info[key])
 
     metrics: dict[str, float] = {
         "episode_length": total_steps / max(1, total_episodes),
@@ -492,9 +1034,10 @@ class InfoDictEvalCallback(BaseCallback):
     Parameters
     ----------
     eval_env:
-        A single-env ``VecEnv`` matching the training env's spec. The
-        callback resets + steps this env directly; it doesn't share with
-        SB3's ``EvalCallback``.
+        A ``VecEnv`` (``num_envs >= 1``) matching the training env's spec.
+        The callback schedules ``n_eval_episodes`` across all workers in
+        deterministic episode order; it doesn't share with SB3's
+        ``EvalCallback``.
     n_eval_episodes:
         Number of episodes to roll out per evaluation.
     eval_freq:
@@ -735,20 +1278,19 @@ class InfoDictEvalCallback(BaseCallback):
         best_ledger: BestSaveLedger | None = None,
     ) -> None:
         super().__init__(verbose)
-        # The rollout loop reads infos[0]/rewards[0] and counts episodes
-        # from worker 0 only. A multi-worker eval env would still be
-        # stepped in full but three quarters of its work would go
-        # unrecorded, and the metrics would silently describe one worker
-        # -- so refuse it rather than quietly mismeasure. Vectorizing
-        # evaluation means rewriting this loop, not passing a bigger env.
-        # ``getattr`` because callers legitimately pass a stub env in
-        # tests that exercise selection without rolling anything.
+        # ``collect_episode_metrics`` schedules episodes across all workers
+        # and flushes aggregates in exact episode order, so any num_envs >= 1
+        # is valid. ``getattr`` keeps stub envs in selection-only unit tests
+        # working.
         eval_num_envs = getattr(eval_env, "num_envs", None)
-        if eval_num_envs is not None and eval_num_envs != 1:
+        if eval_num_envs is not None and (
+            isinstance(eval_num_envs, bool)
+            or not isinstance(eval_num_envs, int)
+            or eval_num_envs < 1
+        ):
             raise ValueError(
-                f"eval_env must be single-worker (num_envs=1), got "
-                f"{eval_num_envs}: this callback aggregates worker 0 only, "
-                f"so extra workers would be stepped but not measured"
+                f"eval_env.num_envs must be a positive integer, got "
+                f"{eval_num_envs!r}"
             )
         self.eval_env = eval_env
         self.n_eval_episodes = n_eval_episodes

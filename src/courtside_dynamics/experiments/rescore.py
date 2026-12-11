@@ -161,6 +161,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--out", type=Path, help="write one combined file here")
     parser.add_argument("--seed-start", type=int, help="override the seed block")
+    parser.add_argument(
+        "--n-envs",
+        type=int,
+        default=1,
+        help="parallel evaluation workers for paired protocols (default: 1)",
+    )
     args = parser.parse_args(argv)
     try:
         written = rescore(
@@ -171,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
             blocks=args.blocks,
             seed_start=args.seed_start,
             steps=args.steps,
+            n_envs=args.n_envs,
         )
     except (OSError, KeyError, ValueError) as error:
         print(f"rescore: {error}", file=sys.stderr)

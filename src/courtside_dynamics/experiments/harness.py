@@ -153,28 +153,72 @@ def _check_observation_layout(
         )
 
 
-def _eval_env(protocol: EvalProtocol, normalizer_path: str | None, seed: int) -> Any:
-    """The evaluation VecEnv, built as ``train()`` builds the info evaluator's.
+def _resolve_eval_n_envs(protocol: EvalProtocol, n_envs: int) -> int:
+    """Validate and cap ``n_envs`` for offline scoring under ``protocol``."""
+    if isinstance(n_envs, bool) or not isinstance(n_envs, int) or n_envs < 1:
+        raise ValueError(f"n_envs must be a positive integer, got {n_envs!r}")
+    if n_envs > 1 and not protocol.paired:
+        raise ValueError(
+            f"protocol {protocol.id} is unpaired: n_envs={n_envs} draws from "
+            f"multiple worker RNG streams instead of the single-worker "
+            f"stream; use n_envs=1"
+        )
+    return min(n_envs, protocol.n_episodes)
 
-    One worker through ``make_vec_env`` (Monitor-wrapped, seeded so the
-    first reset is the block's; a paired batch reseeds every episode
-    anyway), wrapped in the saved normalizer frozen as the in-loop
-    evaluator's is: ``training=False``, raw rewards.
-    """
+
+def _make_base_eval_env(
+    protocol: EvalProtocol, seed: int, *, n_envs: int = 1
+) -> Any:
+    """Build the unwrapped ``EvalVecEnv`` for ``protocol``."""
     from stable_baselines3.common.env_util import make_vec_env
+
+    from courtside_dynamics.callbacks.eval_vec_env import (
+        DummyEvalVecEnv,
+        SubprocEvalVecEnv,
+    )
+
+    vec_env_cls = SubprocEvalVecEnv if n_envs > 1 else DummyEvalVecEnv
+    return make_vec_env(
+        protocol.make_env, n_envs=n_envs, seed=seed, vec_env_cls=vec_env_cls
+    )
+
+
+def _wrap_eval_normalizer(
+    base_venv: Any, normalizer_path: str | None, *, close_on_error: bool
+) -> Any:
+    """Wrap ``base_venv`` with the saved frozen normalizer (raw rewards)."""
+    if normalizer_path is None:
+        return base_venv
     from stable_baselines3.common.vec_env import VecNormalize
 
-    venv = make_vec_env(protocol.make_env, n_envs=1, seed=seed)
-    if normalizer_path is None:
-        return venv
     try:
-        normalizer = VecNormalize.load(normalizer_path, venv)
+        normalizer = VecNormalize.load(normalizer_path, base_venv)
     except BaseException:
-        venv.close()
+        if close_on_error:
+            base_venv.close()
         raise
     normalizer.training = False
     normalizer.norm_reward = False
     return normalizer
+
+
+def _eval_env(
+    protocol: EvalProtocol,
+    normalizer_path: str | None,
+    seed: int,
+    *,
+    n_envs: int = 1,
+) -> Any:
+    """The evaluation VecEnv, built as ``train()`` builds the info evaluator's.
+
+    ``make_vec_env`` (Monitor-wrapped, seeded so the first reset is the
+    block's; a paired batch reseeds every episode anyway) using
+    ``DummyEvalVecEnv`` for 1 worker or ``SubprocEvalVecEnv`` for ``> 1``,
+    wrapped in the saved normalizer frozen as the in-loop evaluator's is:
+    ``training=False``, raw rewards.
+    """
+    venv = _make_base_eval_env(protocol, seed, n_envs=n_envs)
+    return _wrap_eval_normalizer(venv, normalizer_path, close_on_error=True)
 
 
 def score_model(
@@ -187,16 +231,21 @@ def score_model(
     blocks: Sequence[str] = ("standard",),
     seed_start: int | None = None,
     raw_observations: bool = False,
+    n_envs: int = 1,
+    _shared_venv: Any | None = None,
 ) -> ScoredModel:
     """Load ``model_path`` once and score it on each of ``blocks``.
 
     The seed block is :func:`~courtside_dynamics.experiments.protocols.resolve_seed_block`'s:
     ``seed_start``, the protocol's own, or the block of the run the
-    model belongs to. ``device`` must be the protocol's. A policy scored
-    on raw observations is not that policy, so without a normalizer:
-    a model whose run recorded observation normalization is refused,
-    and one outside any run (no ``config.json`` to say) is refused
-    unless ``raw_observations=True`` vouches that it trained without
+    model belongs to. ``device`` must be the protocol's. ``n_envs > 1``
+    runs paired protocols across parallel subprocess workers
+    (``SubprocEvalVecEnv``), matching ``n_envs=1`` bit for bit; unpaired
+    protocols require ``n_envs=1``. A policy scored on raw observations
+    is not that policy, so without a normalizer: a model whose run
+    recorded observation normalization is refused, and one outside any
+    run (no ``config.json`` to say) is refused unless
+    ``raw_observations=True`` vouches that it trained without
     ``VecNormalize`` (the zip cannot say).
     """
     from stable_baselines3.common.utils import check_for_correct_spaces
@@ -209,6 +258,7 @@ def score_model(
     )
 
     _check_device(protocol, device)
+    eff_n_envs = _resolve_eval_n_envs(protocol, n_envs)
     unknown = [block for block in blocks if block not in BLOCKS]
     if unknown or not blocks:
         raise ValueError(f"blocks must be drawn from {BLOCKS}, got {list(blocks)}")
@@ -241,26 +291,47 @@ def score_model(
     # not "DEMOSAC"), so a score row joins its run record on it.
     named = recorded_run_algo(model_path) or algo
     resolved_algo = resolve_algo(named).__name__ if named else ""
+    norm_str = None if normalizer_path is None else os.fspath(normalizer_path)
     metrics: dict[str, dict[str, float]] = {}
-    for block in blocks:
-        start = seeds.for_block(protocol, block)
-        venv = _eval_env(
-            protocol,
-            None if normalizer_path is None else os.fspath(normalizer_path),
-            start,
+
+    # Reuse one SubprocEvalVecEnv across blocks (and across artifacts when
+    # rescore() supplies _shared_venv) for paired multi-worker scoring so
+    # worker processes are not respawned per block.
+    owned_shared = (
+        _make_base_eval_env(
+            protocol, seeds.for_block(protocol, blocks[0]), n_envs=eff_n_envs
         )
-        try:
-            check_for_correct_spaces(venv, model.observation_space, model.action_space)
-            _check_observation_layout(protocol, run_config, venv)
-            batch = collect_episode_metrics(
-                model,
-                venv,
-                seed_base=start if protocol.paired else None,
-                **protocol.measurement_kwargs(),
-            )
-        finally:
-            venv.close()
-        metrics[block] = batch.metrics
+        if _shared_venv is None and protocol.paired and eff_n_envs > 1
+        else None
+    )
+    shared = _shared_venv if _shared_venv is not None else owned_shared
+    try:
+        for block in blocks:
+            start = seeds.for_block(protocol, block)
+            if shared is not None:
+                venv = _wrap_eval_normalizer(
+                    shared, norm_str, close_on_error=False
+                )
+            else:
+                venv = _eval_env(protocol, norm_str, start, n_envs=eff_n_envs)
+            try:
+                check_for_correct_spaces(
+                    venv, model.observation_space, model.action_space
+                )
+                _check_observation_layout(protocol, run_config, venv)
+                batch = collect_episode_metrics(
+                    model,
+                    venv,
+                    seed_base=start if protocol.paired else None,
+                    **protocol.measurement_kwargs(),
+                )
+            finally:
+                if shared is None:
+                    venv.close()
+            metrics[block] = batch.metrics
+    finally:
+        if owned_shared is not None:
+            owned_shared.close()
     return ScoredModel(metrics=metrics, seed_block=seeds, algo=resolved_algo)
 
 
@@ -307,6 +378,7 @@ def evaluate(
     block: str = "standard",
     seed_start: int | None = None,
     raw_observations: bool = False,
+    n_envs: int = 1,
 ) -> dict[str, float]:
     """One model's metrics row under ``protocol`` on ``block``.
 
@@ -315,8 +387,8 @@ def evaluate(
     (its ``eval_info.csv`` row without the context metrics and the
     on-policy ``n_updates`` row). ``block`` is ``"standard"`` or
     ``"confirm"`` (the confirmation block, ``confirm_seed_offset`` on).
-    See :func:`score_model` for the seed block, ``algo``, ``device`` and
-    ``raw_observations``.
+    See :func:`score_model` for the seed block, ``algo``, ``device``,
+    ``n_envs``, and ``raw_observations``.
     """
     resolved = get_protocol(protocol) if isinstance(protocol, str) else protocol
     scored = score_model(
@@ -328,6 +400,7 @@ def evaluate(
         blocks=(block,),
         seed_start=seed_start,
         raw_observations=raw_observations,
+        n_envs=n_envs,
     )
     return dict(scored.metrics[block])
 
@@ -774,6 +847,7 @@ def rescore(
     device: str = "cpu",
     seed_start: int | None = None,
     steps: Collection[int] | None = None,
+    n_envs: int = 1,
 ) -> list[Path]:
     """Score every artifact of ``run_dirs`` under ``protocol``; write the rows.
 
@@ -787,11 +861,14 @@ def rescore(
     blocks when the protocol confirms, so ``select()`` can confirm
     within block. ``steps`` scores only the snapshots and checkpoints
     saved at those env steps, besides the best model (a quick look; see
-    :func:`run_artifacts`). Every run's artifacts are enumerated and
-    checked against their digests before anything is scored, and any
-    problem (including an in-place partial rescore that would overwrite
-    a fuller ``scores/<protocol>.jsonl``) raises ``ValueError`` naming
-    all of them, so a rescore never writes a partial set silently.
+    :func:`run_artifacts`). ``n_envs > 1`` scores paired protocols across
+    reused parallel subprocess workers (``SubprocEvalVecEnv``), matching
+    ``n_envs=1`` bit for bit; unpaired protocols require ``n_envs=1``.
+    Every run's artifacts are enumerated and checked against their digests
+    before anything is scored, and any problem (including an in-place
+    partial rescore that would overwrite a fuller
+    ``scores/<protocol>.jsonl``) raises ``ValueError`` naming all of them,
+    so a rescore never writes a partial set silently.
 
     Rows go to ``<run_dir>/scores/<protocol>.jsonl`` (one file per run,
     rewritten whole), or, with ``out_dir``, to one
@@ -805,6 +882,8 @@ def rescore(
     roots = [Path(run_dir) for run_dir in run_dirs]
     if not roots:
         raise ValueError("rescore needs at least one run directory")
+    if isinstance(n_envs, bool) or not isinstance(n_envs, int) or n_envs < 1:
+        raise ValueError(f"n_envs must be a positive integer, got {n_envs!r}")
     kinds = tuple(which)
     planned: list[tuple[Path, EvalProtocol, list[RunArtifact]]] = []
     problems: list[str] = []
@@ -819,6 +898,10 @@ def rescore(
         except (OSError, ValueError) as error:
             problems.append(f"{root.name}: {error}")
             continue
+        try:
+            _resolve_eval_n_envs(resolved, n_envs)
+        except ValueError as error:
+            problems.append(f"{root.name}: {error}")
         device_problem = _device_problem(resolved, device)
         if device_problem is not None:
             problems.append(f"{root.name}: {device_problem}")
@@ -861,47 +944,59 @@ def rescore(
             else (BLOCKS if resolved.confirm else ("standard",))
         )
         run_id = run_id_of(root)
+        eff_n_envs = _resolve_eval_n_envs(resolved, n_envs)
+        shared_venv = (
+            _make_base_eval_env(resolved, seed=0, n_envs=eff_n_envs)
+            if resolved.paired and eff_n_envs > 1 and artifacts
+            else None
+        )
         rows: list[dict[str, Any]] = []
-        for artifact in artifacts:
-            scored = score_model(
-                root / artifact.model,
-                None if artifact.normalizer is None else root / artifact.normalizer,
-                resolved,
-                device=device,
-                blocks=run_blocks,
-                seed_start=seed_start,
-            )
-            rows.append(
-                {
-                    "schema": SCORE_SCHEMA,
-                    "run_id": run_id,
-                    "artifact": artifact.kind,
-                    "step": artifact.step,
-                    "n_updates": artifact.n_updates,
-                    "model": {"path": artifact.model, "sha256": artifact.model_sha256},
-                    "normalizer": (
-                        None
-                        if artifact.normalizer is None
-                        else {
-                            "path": artifact.normalizer,
-                            "sha256": artifact.normalizer_sha256,
-                        }
-                    ),
-                    "algo": scored.algo,
-                    "protocol": resolved.id,
-                    "protocol_fingerprint": resolved.fingerprint,
-                    "device": device,
-                    "seed_start": scored.seed_block.start,
-                    "seed_source": scored.seed_block.source,
-                    "versions": versions,
-                    "metrics": dict(scored.metrics["standard"]),
-                    "confirm_metrics": (
-                        dict(scored.metrics["confirm"])
-                        if "confirm" in scored.metrics
-                        else None
-                    ),
-                }
-            )
+        try:
+            for artifact in artifacts:
+                scored = score_model(
+                    root / artifact.model,
+                    None if artifact.normalizer is None else root / artifact.normalizer,
+                    resolved,
+                    device=device,
+                    blocks=run_blocks,
+                    seed_start=seed_start,
+                    n_envs=eff_n_envs,
+                    _shared_venv=shared_venv,
+                )
+                rows.append(
+                    {
+                        "schema": SCORE_SCHEMA,
+                        "run_id": run_id,
+                        "artifact": artifact.kind,
+                        "step": artifact.step,
+                        "n_updates": artifact.n_updates,
+                        "model": {"path": artifact.model, "sha256": artifact.model_sha256},
+                        "normalizer": (
+                            None
+                            if artifact.normalizer is None
+                            else {
+                                "path": artifact.normalizer,
+                                "sha256": artifact.normalizer_sha256,
+                            }
+                        ),
+                        "algo": scored.algo,
+                        "protocol": resolved.id,
+                        "protocol_fingerprint": resolved.fingerprint,
+                        "device": device,
+                        "seed_start": scored.seed_block.start,
+                        "seed_source": scored.seed_block.source,
+                        "versions": versions,
+                        "metrics": dict(scored.metrics["standard"]),
+                        "confirm_metrics": (
+                            dict(scored.metrics["confirm"])
+                            if "confirm" in scored.metrics
+                            else None
+                        ),
+                    }
+                )
+        finally:
+            if shared_venv is not None:
+                shared_venv.close()
         if out_dir is None:
             written.append(
                 _write_rows(root / SCORES_DIR_NAME / scores_file_name(resolved), rows)

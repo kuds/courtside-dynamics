@@ -905,6 +905,30 @@ class TestBuildTrainConfig:
         with pytest.raises(ValueError, match="vec_env must be one of"):
             build_train_config("BallBalance", log_dir=str(tmp_path), config_file=bad)
 
+    def test_eval_n_envs_loads_and_validates(self, tmp_path):
+        """Track 2.1: eval_n_envs loads positive ints and the 'none' sentinel,
+        and refuses non-positive or boolean values at load time."""
+        good = _write(tmp_path, "[train]\neval_n_envs = 4\n", "good.toml")
+        cfg = build_train_config(
+            "BallBalance", log_dir=str(tmp_path), config_file=good
+        )
+        assert cfg.eval_n_envs == 4
+
+        cleared = _write(tmp_path, '[train]\neval_n_envs = "none"\n', "none.toml")
+        assert (
+            build_train_config(
+                "BallBalance", log_dir=str(tmp_path), config_file=cleared
+            ).eval_n_envs
+            is None
+        )
+
+        for name, toml_val in (("zero", "0"), ("neg", "-2"), ("bool", "true")):
+            bad = _write(
+                tmp_path, f"[train]\neval_n_envs = {toml_val}\n", f"{name}.toml"
+            )
+            with pytest.raises(ValueError, match="eval_n_envs must be a positive integer"):
+                load_run_config(bad)
+
 
 class TestEvaluationFields:
     """Contract C3's new TrainConfig fields load from TOML and fail at load

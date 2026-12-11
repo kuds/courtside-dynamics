@@ -1507,17 +1507,34 @@ def test_final_eval_episodes_rejects_non_positive(tmp_path):
         train(cfg)
 
 
-def test_reward_eval_stream_survives_without_the_final_info_eval(tmp_path):
-    """Nothing to merge into: EvalCallback keeps owning evaluations.npz."""
+def test_info_eval_owns_evaluations_npz_under_headline_selection_without_final_stream(
+    tmp_path, monkeypatch
+):
+    """Track 2.1: under headline selection without final_info_eval, EvalCallback
+    is still retired and info_eval owns evaluations.npz at full n_eval_episodes."""
     import numpy as np
 
+    train_module = importlib.import_module("courtside_dynamics.training.train")
+    eval_cb_constructed = []
+
+    class _RecordingEvalCallback(train_module.EvalCallback):
+        def __init__(self, *args, **kwargs):
+            eval_cb_constructed.append(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(train_module, "EvalCallback", _RecordingEvalCallback)
     train(
         _merged_eval_cfg(
-            tmp_path, final_info_eval=False, reward_eval_episodes=1
+            tmp_path,
+            final_info_eval=False,
+            n_eval_episodes=3,
+            reward_eval_episodes=1,
         )
     )
+    assert eval_cb_constructed == []
     payload = np.load(tmp_path / "metrics" / "evaluations.npz")
-    assert payload["results"].shape[1] == 1
+    assert payload["results"].shape[1] == 3
+    assert (payload["ep_lengths"] > 0).all()
 
 
 def test_merged_stream_gets_the_full_episode_budget(tmp_path):
@@ -2339,14 +2356,18 @@ _ALL_UNPAIRED_SB3 = {"reward_eval": "unpaired", "closing_eval": "unpaired"}
             },
         ),
         (
-            # Headline selection without confirm_best: no confirmation.
+            # Headline selection without confirm_best or final_info_eval:
+            # reward_eval is retired into eval_info.
             {"eval_seed": 7, "headline_key": "steps_alive"},
             {
                 "paired": True,
                 "eval_seed": 7,
                 "derived_from_seed": False,
                 "selection_batch_seed_start": 7,
-                "streams": {"eval_info": "paired", **_ALL_UNPAIRED_SB3},
+                "streams": {
+                    "eval_info": "paired",
+                    "closing_eval": "unpaired",
+                },
             },
         ),
         (
@@ -5673,3 +5694,69 @@ def test_stage_summary_honesty_git_sha_headline_selection_and_ep_sum_mean(
     assert "Best Checkpoint Evaluation (step 750)" in text2
     assert "ep-sum-mean 4.25" in text2
     assert not list(tmp_path.rglob("*.tmp-*"))
+
+
+def test_eval_n_envs_refuses_invalid_values(tmp_path):
+    """Track 2.1: train() refuses non-positive or bool eval_n_envs pre-flight."""
+    for bad in (0, -1, True):
+        cfg = TrainConfig(
+            env_fn=lambda: BallBalanceEnv(episode_len=8),
+            log_dir=str(tmp_path / f"bad_{bad}"),
+            eval_n_envs=bad,
+        )
+        with pytest.raises(ValueError, match="eval_n_envs must be a positive integer"):
+            train(cfg)
+
+
+def test_paired_subproc_eval_matches_single_worker_end_to_end(tmp_path):
+    """Track 2.1: running PaddleTennis with eval_n_envs=2 (SubprocEvalVecEnv)
+    or vec_env='subproc' (auto-parallel paired eval) produces bit-for-bit
+    identical eval_info.csv, evaluations.npz, best_model_meta.json, and
+    policy weights as eval_n_envs=1 (DummyEvalVecEnv)."""
+    import dataclasses
+
+    from tests._helpers import tiny_paddle_config
+
+    runs: dict[str, dict[str, Any]] = {}
+    for label, overrides in (
+        ("dummy_eval1", {"vec_env": "dummy", "eval_n_envs": 1}),
+        ("dummy_eval2", {"vec_env": "dummy", "eval_n_envs": 2}),
+        ("subproc_auto", {"vec_env": "subproc", "eval_n_envs": None}),
+    ):
+        run_dir = tmp_path / label
+        cfg = dataclasses.replace(
+            tiny_paddle_config("PPO", run_dir),
+            total_timesteps=256,
+            eval_freq=256,
+            checkpoint_freq=0,
+            snapshot_evals=False,
+            **overrides,
+        )
+        model = train(cfg)
+        config = json.loads((run_dir / "config.json").read_text())
+        assert "reward_eval" not in config["evaluation_seeding"]["streams"]
+        assert config["train_config"]["eval_n_envs"] == overrides["eval_n_envs"]
+        with np.load(run_dir / "metrics" / "evaluations.npz") as npz:
+            npz_data = {k: npz[k].copy() for k in npz.files}
+        runs[label] = {
+            "eval_info": (run_dir / "metrics" / "eval_info.csv").read_text(),
+            "npz": npz_data,
+            "state": {
+                k: v.detach().clone()
+                for k, v in model.policy.state_dict().items()
+            },
+        }
+
+    ref = runs["dummy_eval1"]
+    assert ref["npz"]["results"].shape == (1, 2)  # full n_eval_episodes=2
+    for label in ("dummy_eval2", "subproc_auto"):
+        got = runs[label]
+        assert got["eval_info"] == ref["eval_info"], label
+        for key in ref["npz"]:
+            np.testing.assert_array_equal(got["npz"][key], ref["npz"][key])
+        for name in ref["state"]:
+            assert torch.equal(got["state"][name], ref["state"][name]), (
+                label,
+                name,
+            )
+

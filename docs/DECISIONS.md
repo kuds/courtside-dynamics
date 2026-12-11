@@ -3087,3 +3087,38 @@ offline `select()` directly. `experiments.select.in_loop_select()` is retained
 as the legacy replay rule for auditing historical runs from before this change.
 This is a declared selection-rule era boundary (env physics and recipe configs
 are unchanged).
+
+### Vectorized evaluation preserves batch-1 parity and retires `EvalCallback` under headline selection (Track 2.1) — *implemented (unreleased, 2026-12-11)*
+Profiling `PaddleTennis` evaluation on CPU (`MKL_CBWR=COMPATIBLE`) established
+three constraints that shaped Track 2.1:
+
+1. **Batched `model.predict(obs_batch)` (`N > 1`) is not bit-identical to
+   batch-1 `model.predict(obs_1)` under MKL**, differing by ~2e-9 on PPO and
+   ~6e-8–1.2e-7 on SAC — enough to diverge chaotic `PaddleTennis` trajectories
+   and break the crown-jewel `harness.evaluate(snapshot, INLOOP) == eval_info.csv`
+   invariant. Parallel evaluation therefore evaluates each active worker at
+   batch size 1 (using a hoisted `set_training_mode(False)` + `torch.no_grad()`
+   + `policy._predict` fast path verified bit-identical to `BasePolicy.predict`
+   and ~1.55x faster) while stepping MuJoCo environments in parallel across
+   processes via `SubprocEvalVecEnv`.
+2. **Paired evaluation requires exact episode-order accumulation and single
+   resets.** `DummyEvalVecEnv` and `SubprocEvalVecEnv` add `reset_workers()`
+   and `step_active(..., auto_reset=False)`, eliminating SB3's unseeded
+   auto-reset before every paired re-reset (and after the batch's last episode)
+   and skipping idle workers once fewer than `num_envs` episodes remain.
+   `_OrderedMetricsAggregator` buffers only concurrent episodes ahead of
+   `next_to_flush` and flushes them in strict `0 .. n_eval_episodes - 1` order,
+   keeping float64 left-to-right sums, `<key>_final`, `episode_rewards`, and
+   `episode_lengths` bit-for-bit identical for any `num_envs >= 1`.
+3. **Retiring `EvalCallback` under all headline-selection runs removes a
+   redundant rollout pass without losing artifacts.** Previously `EvalCallback`
+   was retired only when `final_info_eval=True`, leaving `PaddleTennis`,
+   `WallBallGoalRally`, `WallBallTrueBaseline`, `BallBounce`, and
+   `HumanoidTennisStage*` running an extra reporting-only `EvalCallback` pass
+   every evaluation solely to write `evaluations.npz`. `InfoDictEvalCallback`
+   (`eval_info`) now owns `evaluations.npz` and mirrors `eval/mean_reward` /
+   `eval/mean_ep_length` whenever `headline_selection=True` and
+   `final_info_eval=False`, so `evaluations.npz` receives the full evaluation
+   batch at zero extra rollout cost (`reward_eval_episodes` remains accepted on
+   `TrainConfig` for TOML/recipe compatibility).
+

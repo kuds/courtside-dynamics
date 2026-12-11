@@ -17,6 +17,7 @@ import json
 import os
 import sys
 
+import gymnasium as gym
 import numpy as np
 import pytest
 from stable_baselines3.common.vec_env import VecEnvWrapper
@@ -2048,22 +2049,23 @@ def test_confirmation_slot_is_cleared_on_every_evaluation():
         eval_env.close()
 
 
-def test_info_dict_eval_refuses_a_multi_worker_eval_env():
-    """Worker 0 only is aggregated, so a bigger env must fail loudly.
-
-    The rollout loop reads ``infos[0]``/``rewards[0]``; extra workers
-    would be stepped but never measured, and the metrics would silently
-    describe one worker's episodes.
-    """
+def test_info_dict_eval_accepts_multi_worker_eval_env_and_refuses_non_positive():
+    """Vectorized evaluation schedules episodes across all workers (num_envs >= 1)."""
     from stable_baselines3.common.env_util import make_vec_env
 
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
     from courtside_dynamics.envs import WallBallEnv
 
+    class _ZeroWorkerEnv:
+        num_envs = 0
+
+    with pytest.raises(ValueError, match="positive integer"):
+        InfoDictEvalCallback(eval_env=_ZeroWorkerEnv(), n_eval_episodes=1)
+
     eval_env = make_vec_env(lambda: WallBallEnv(episode_len=20), n_envs=4)
     try:
-        with pytest.raises(ValueError, match="num_envs=1"):
-            InfoDictEvalCallback(eval_env=eval_env, n_eval_episodes=1)
+        cb = InfoDictEvalCallback(eval_env=eval_env, n_eval_episodes=2)
+        assert cb.eval_env is eval_env
     finally:
         eval_env.close()
 
@@ -2917,3 +2919,240 @@ def test_video_record_note_rendered_requires_captured_frames_and_honest_sync_war
     out = capsys.readouterr().out
     assert "fresh (identity)" in out
     assert "last-synced" not in out
+
+
+# -- Track 2.1: vectorized evaluation & double-reset elimination --------------
+
+
+class _ResetCountWrapper(gym.Wrapper):
+    def __init__(self, env: gym.Env) -> None:
+        super().__init__(env)
+        self.reset_calls = 0
+
+    def reset(self, **kwargs):
+        self.reset_calls += 1
+        return self.env.reset(**kwargs)
+
+
+class _VariableLengthSeedEnv(gym.Env):
+    """Deterministic variable-length env to test out-of-order worker completion.
+
+    Episode ``seed`` runs for ``2 + (seed % 5)`` steps with float64 non-trivial
+    per-step increments so floating-point addition order is strictly tested.
+    """
+
+    metadata = {"render_modes": []}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.observation_space = gym.spaces.Box(
+            low=-10.0, high=10.0, shape=(3,), dtype=np.float32
+        )
+        self.action_space = gym.spaces.Box(
+            low=-1.0, high=1.0, shape=(1,), dtype=np.float32
+        )
+        self._seed = 0
+        self._step = 0
+        self._max_steps = 3
+        self._serve = 0.0
+        self.reset_calls = 0
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self.reset_calls += 1
+        self._seed = 0 if seed is None else int(seed)
+        self._step = 0
+        # Varying lengths so worker 1 finishes before worker 0 and vice versa.
+        self._max_steps = 2 + ((self._seed * 3 + 1) % 5)
+        self._serve = 1.0 if (options or {}).get("serve_side") == "a" else 0.0
+        obs = np.array(
+            [self._seed * 0.01, self._serve, 0.0], dtype=np.float32
+        )
+        return obs, {}
+
+    def step(self, action):
+        self._step += 1
+        done = self._step >= self._max_steps
+        val = (self._seed + 0.123456789) / (self._step + 1.7)
+        obs = np.array(
+            [self._seed * 0.01, self._serve, float(self._step)],
+            dtype=np.float32,
+        )
+        info = {
+            "counter": self._step,
+            "noisy_float": val,
+            "rew_part": val * 0.3,
+            "serve_a": self._serve,
+            "phase": self._step % 2,
+            "term_flag": float(done and self._seed % 2 == 0),
+        }
+        return obs, float(val), done, False, info
+
+
+def test_eval_vec_env_eliminates_paired_double_reset():
+    """DummyEvalVecEnv resets each paired episode exactly once (no wasted auto-reset)."""
+    from stable_baselines3.common.env_util import make_vec_env
+
+    from courtside_dynamics.callbacks.eval_vec_env import DummyEvalVecEnv
+    from courtside_dynamics.callbacks.info_dict_eval import (
+        collect_episode_metrics,
+    )
+
+    for n_envs in (1, 3):
+        ev = make_vec_env(
+            lambda: _ResetCountWrapper(_VariableLengthSeedEnv()),
+            n_envs=n_envs,
+            seed=99,
+            vec_env_cls=DummyEvalVecEnv,
+        )
+        try:
+            batch = collect_episode_metrics(
+                _FakeModel(action_dim=1),
+                ev,
+                n_eval_episodes=5,
+                seed_base=100,
+                reset_options=({"serve_side": "a"}, {"serve_side": "b"}),
+                info_keys=("counter", "noisy_float", "rew_part", "serve_a"),
+                terminal_info_keys=("term_flag",),
+                phase_key="phase",
+            )
+            total_resets = sum(e.env.reset_calls for e in ev.envs)
+            assert total_resets == 5
+            assert batch.total_episodes == 5
+        finally:
+            ev.close()
+
+
+def test_collect_episode_metrics_out_of_order_workers_match_single_worker_bit_for_bit():
+    """Variable-length episodes finishing out of order flush in strict 0..N-1 order."""
+    from stable_baselines3.common.env_util import make_vec_env
+    from stable_baselines3.common.vec_env import DummyVecEnv
+
+    from courtside_dynamics.callbacks.eval_vec_env import DummyEvalVecEnv
+    from courtside_dynamics.callbacks.info_dict_eval import (
+        collect_episode_metrics,
+    )
+
+    kwargs = dict(
+        n_eval_episodes=9,
+        seed_base=500,
+        reset_options=({"serve_side": "a"}, {"serve_side": "b"}),
+        info_keys=("counter", "noisy_float", "rew_part", "serve_a"),
+        terminal_info_keys=("term_flag",),
+        episode_distribution_keys=("counter",),
+        episode_survival_thresholds={"counter": (3, 5)},
+        success_key="counter",
+        success_threshold=4.0,
+        phase_key="phase",
+        phase_labels={0: "even", 1: "odd"},
+    )
+    model = _FakeModel(action_dim=1)
+    ref_env = make_vec_env(_VariableLengthSeedEnv, n_envs=1, seed=0)
+    try:
+        ref = collect_episode_metrics(model, ref_env, **kwargs)
+    finally:
+        ref_env.close()
+
+    for cls, n_envs in (
+        (DummyEvalVecEnv, 1),
+        (DummyEvalVecEnv, 4),
+        (DummyVecEnv, 4),
+    ):
+        ev = make_vec_env(_VariableLengthSeedEnv, n_envs=n_envs, seed=0, vec_env_cls=cls)
+        try:
+            got = collect_episode_metrics(model, ev, **kwargs)
+        finally:
+            ev.close()
+        assert got.metrics == ref.metrics
+        assert got.episode_rewards == ref.episode_rewards
+        assert got.episode_lengths == ref.episode_lengths
+        assert got.total_steps == ref.total_steps
+        assert got.total_episodes == ref.total_episodes
+
+
+def _short_paddle_tennis():
+    from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
+
+    return PaddleTennisEnv(episode_len=80)
+
+
+@pytest.mark.parametrize("algo_name", ["PPO", "SAC"])
+def test_vectorized_subproc_eval_matches_single_worker_bit_for_bit_on_paddle_tennis(
+    algo_name,
+):
+    """Real PPO and SAC+gSDE policies on PaddleTennis with SelectiveVecNormalize:
+    SubprocEvalVecEnv(n_envs=2) matches DummyVecEnv(n_envs=1) bit for bit."""
+    from stable_baselines3 import PPO, SAC
+    from stable_baselines3.common.env_util import make_vec_env
+
+    from courtside_dynamics.callbacks.eval_vec_env import (
+        DummyEvalVecEnv,
+        SubprocEvalVecEnv,
+    )
+    from courtside_dynamics.callbacks.info_dict_eval import (
+        collect_episode_metrics,
+    )
+    from courtside_dynamics.training.train import SelectiveVecNormalize
+
+    ref_base = make_vec_env(_short_paddle_tennis, n_envs=1, seed=42)
+    ref_vn = SelectiveVecNormalize(
+        ref_base,
+        norm_obs=True,
+        norm_reward=False,
+        normalize_obs_excluded_indices=(0, 1),
+    )
+    try:
+        obs = ref_vn.reset()
+        for _ in range(10):
+            obs, _, _, _ = ref_vn.step(
+                np.zeros((1, ref_vn.action_space.shape[0]), dtype=np.float32)
+            )
+        ref_vn.training = False
+
+        if algo_name == "PPO":
+            model = PPO("MlpPolicy", ref_vn, seed=0, device="cpu", verbose=0)
+        else:
+            model = SAC(
+                "MlpPolicy",
+                ref_vn,
+                seed=0,
+                device="cpu",
+                use_sde=True,
+                verbose=0,
+            )
+
+        eval_kwargs = dict(
+            n_eval_episodes=4,
+            deterministic=True,
+            seed_base=1_000_000,
+            reset_options=({"serve_side": "a"}, {"serve_side": "b"}),
+            info_keys=("crossings", "legal_hit_count_a", "episode_rally_returns_a"),
+            terminal_info_keys=("term_out_of_bounds", "term_timeout"),
+            success_key="episode_rally_returns_a",
+            phase_key="rally_phase",
+        )
+        ref = collect_episode_metrics(model, ref_vn, **eval_kwargs)
+
+        for cls, n_envs in ((DummyEvalVecEnv, 1), (SubprocEvalVecEnv, 2)):
+            base = make_vec_env(
+                _short_paddle_tennis, n_envs=n_envs, seed=42, vec_env_cls=cls
+            )
+            vn = SelectiveVecNormalize(
+                base,
+                norm_obs=True,
+                norm_reward=False,
+                training=False,
+                normalize_obs_excluded_indices=(0, 1),
+            )
+            vn.obs_rms = ref_vn.obs_rms
+            vn.ret_rms = ref_vn.ret_rms
+            try:
+                got = collect_episode_metrics(model, vn, **eval_kwargs)
+            finally:
+                vn.close()
+            assert got.metrics == ref.metrics
+            assert got.episode_rewards == ref.episode_rewards
+            assert got.episode_lengths == ref.episode_lengths
+    finally:
+        ref_vn.close()
+
