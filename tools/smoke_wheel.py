@@ -156,6 +156,31 @@ def _check_packaged_run_configs() -> None:
         with open(copy, "w", encoding="utf-8") as handle:
             handle.write(text)
     print(f"  ok  {len(tomls)} packaged run configs (read {tomls[0]})")
+    exp_root = root.joinpath("experiments")
+    exp_tomls = (
+        sorted(
+            entry.name
+            for entry in exp_root.iterdir()
+            if entry.name.endswith(".toml")
+        )
+        if exp_root.is_dir()
+        else []
+    )
+    if not exp_tomls:
+        raise SystemExit(
+            "smoke_wheel: no *.toml found in "
+            "courtside_dynamics.run_configs/experiments -- packaged "
+            "experiment configs are missing from the distribution"
+        )
+    for name in exp_tomls:
+        if not exp_root.joinpath(name).read_text(encoding="utf-8").strip():
+            raise SystemExit(
+                f"smoke_wheel: packaged experiment config {name} is empty"
+            )
+    print(
+        f"  ok  {len(exp_tomls)} packaged experiment configs "
+        f"({', '.join(exp_tomls)})"
+    )
 
 
 def _check_packaged_campaign_map() -> None:

@@ -110,7 +110,7 @@ where = ["src"]
 version = { attr = "courtside_dynamics.__version__" }
 
 [tool.setuptools.package-data]
-"courtside_dynamics.run_configs" = ["*.toml", "*.md"]
+"courtside_dynamics.run_configs" = ["*.toml", "*.md", "experiments/*.toml"]
 # legacy_levers.toml: the run index's campaign map (experiments.index).
 "courtside_dynamics.experiments" = ["*.toml"]
 "courtside_dynamics.assets" = [

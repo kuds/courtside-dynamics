@@ -2450,3 +2450,76 @@ def test_campaign_notebook_booking_retry_and_plots_edge_cases(
     out = capsys.readouterr().out
     assert "skipping plots" in out
     assert load_campaign_manifest(campaign_root)["stages"]["leg_done"]["status"] == "complete"
+
+
+def test_sb3_notebook_defaults_to_day0_ppo_reference_and_guards_sac_device(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """sb3_training ships ready for the pre-registered Day-0 PPO reference
+    on PaddleTennis (with gamma=0.99 control one line away), logs host vCPU
+    + cpu_numerics, and automatically sets require_device='cuda' for SAC
+    while keeping require_device=None for PPO."""
+    monkeypatch.chdir(tmp_path)
+    cells = {
+        cell.get("id"): _source(cell) for cell in _load_sb3_notebook()["cells"]
+    }
+
+    def run_setup(replacements: tuple[tuple[str, str], ...] = ()) -> dict[str, Any]:
+        settings_src = cells["Ivfl_PYpKjTN"].replace(
+            "USE_DRIVE = True", "USE_DRIVE = False"
+        )
+        for old, new in replacements:
+            assert old in settings_src, old
+            settings_src = settings_src.replace(old, new, 1)
+        ns: dict[str, Any] = {}
+        exec(compile(settings_src, f"{SB3_NOTEBOOK}:settings", "exec"), ns)
+        exec(compile(cells["R28oDRX0KjTN"], f"{SB3_NOTEBOOK}:paths", "exec"), ns)
+        exec(compile(cells["mPzfRKcaKjTO"], f"{SB3_NOTEBOOK}:build", "exec"), ns)
+        return ns
+
+    # Default Run-All: pre-registered Day-0 PPO reference (gamma=0.995).
+    default_ns = run_setup()
+    cfg = default_ns["cfg"]
+    out = capsys.readouterr().out
+    assert default_ns["ENV"] == "PaddleTennis"
+    assert default_ns["ALGO"] == "PPO"
+    assert default_ns["EXPERIMENT_CONFIG"] == "paddle_tennis_ppo_reference"
+    assert cfg.total_timesteps == 10_000_000
+    assert cfg.n_envs == 8
+    assert cfg.vec_env == "subproc"
+    assert cfg.eval_n_envs == 8
+    assert cfg.eval_freq == 245_760
+    assert cfg.checkpoint_freq == 491_520
+    assert cfg.early_stop_patience is None
+    assert cfg.early_stop_degenerate_evals == 0
+    assert cfg.record_video is False
+    assert cfg.require_device is None
+    assert cfg.model_kwargs["gamma"] == 0.995
+    assert "host:" in out and "cpu_numerics=" in out
+
+    # One-line switch to the gamma=0.99 control arm.
+    ctrl_ns = run_setup(
+        (
+            (
+                'EXPERIMENT_CONFIG = "paddle_tennis_ppo_reference"',
+                'EXPERIMENT_CONFIG = "paddle_tennis_ppo_gamma099"',
+            ),
+        )
+    )
+    assert ctrl_ns["cfg"].model_kwargs["gamma"] == 0.99
+    assert ctrl_ns["cfg"].require_device is None
+
+    # Generic SAC run with EXPERIMENT_CONFIG = None enforces CUDA automatically.
+    sac_ns = run_setup(
+        (
+            ('ALGO = "PPO"', 'ALGO = "SAC"'),
+            (
+                'EXPERIMENT_CONFIG = "paddle_tennis_ppo_reference"',
+                "EXPERIMENT_CONFIG = None",
+            ),
+            ('CONFIG_FILE = "auto"', "CONFIG_FILE = None"),
+        )
+    )
+    assert sac_ns["cfg"].algo == "SAC"
+    assert sac_ns["cfg"].require_device == "cuda"
+

@@ -3149,3 +3149,28 @@ Three subtle design constraints governed Track 2.2's bug closures:
    reward or `_noisy_init_state()` ranges is deliberately deferred so the
    sanity-check benchmark does not incur an unnecessary era break.
 
+### Day-0 PPO reference uses committed design-literal TOMLs rather than the unprobed recipe profile — *decided (unreleased, 2026-12-11)*
+Per `docs/repo_review_20261127.md` §4.4 and §10.1 (items 3, 3a, 3b), the
+pre-registered Day-0 PPO reference on `PaddleTennis`
+(`docs/design_env_ladder_and_structure_20261016.md` §7 item 1) diverges from
+the unprobed `PaddleTennis` PPO recipe profile on 8–9 settings. We book the
+**design-literal call** — plus `early_stop_degenerate_evals = 0` (so the
+inherited degenerate guard cannot stop the run before its 3M readout),
+`record_video = false` (CPU host), `vec_env = "subproc"`, and `eval_n_envs = 8`
+(bit-identical vectorized evaluation from Track 2.1) — as versioned, packaged
+TOMLs committed in git under `src/courtside_dynamics/run_configs/experiments/`
+rather than hand-edited on Drive:
+
+- `paddle_tennis_ppo_reference.toml` (`gamma = 0.995`, 3 seeds × 10M, read out
+  at 3M and 10M);
+- `paddle_tennis_ppo_gamma099.toml` (`gamma = 0.99`, 1–2 seeds × 10M, matching
+  the August SAC discount so row 2 of the pre-registered reading table separates
+  algorithm from discount).
+
+Best models will be reported under both `experiments.select.select()` and the
+in-loop selection rule. `notebooks/sb3_training.ipynb` ships pointed at
+`PaddleTennis` / `PPO` / `EXPERIMENT_CONFIG = "paddle_tennis_ppo_reference"`
+with an automatic `REQUIRE_DEVICE` guard (`"cuda"` for SAC/DemoSAC, `None` for
+PPO) and host vCPU / `cpu_numerics()` logging.
+
+

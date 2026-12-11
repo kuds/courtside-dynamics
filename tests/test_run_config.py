@@ -1314,3 +1314,99 @@ def test_policy_kwargs_deep_merges_without_dropping_recipe_keys(tmp_path):
     )
     expected_pk = {**plain.model_kwargs["policy_kwargs"], "log_std_init": -1.5}
     assert tweaked.model_kwargs["policy_kwargs"] == expected_pk
+
+
+class TestPackagedExperimentConfigs:
+    """Committed experiment TOMLs ship inside the package and resolve to
+    the pre-registered Day-0 PPO reference and gamma=0.99 control specs."""
+
+    def test_discovery_and_resolution(self):
+        from courtside_dynamics.run_config import (
+            available_experiment_configs,
+            resolve_experiment_config,
+        )
+
+        catalog = available_experiment_configs()
+        assert "paddle_tennis_ppo_reference" in catalog
+        assert "paddle_tennis_ppo_gamma099" in catalog
+        assert (
+            resolve_experiment_config("paddle_tennis_ppo_reference")
+            == catalog["paddle_tennis_ppo_reference"]
+        )
+        assert (
+            resolve_experiment_config("paddle_tennis_ppo_reference.toml")
+            == catalog["paddle_tennis_ppo_reference"]
+        )
+        with pytest.raises(KeyError, match="Unknown packaged experiment config"):
+            resolve_experiment_config("nonexistent_experiment")
+        with pytest.raises(ValueError, match="non-empty string"):
+            resolve_experiment_config("   ")
+
+    @pytest.mark.parametrize(
+        ("name", "expected_gamma"),
+        [
+            ("paddle_tennis_ppo_reference", 0.995),
+            ("paddle_tennis_ppo_gamma099", 0.99),
+        ],
+    )
+    def test_day0_ppo_specs_build_design_literal_and_quick_test(
+        self, tmp_path, name, expected_gamma
+    ):
+        from courtside_dynamics.run_config import resolve_experiment_config
+
+        spec = resolve_experiment_config(name)
+        cfg = build_train_config(
+            "PaddleTennis",
+            algo="PPO",
+            log_dir=str(tmp_path / name),
+            seed=0,
+            config_file=spec,
+        )
+        assert cfg.total_timesteps == 10_000_000
+        assert cfg.n_envs == 8
+        assert cfg.vec_env == "subproc"
+        assert cfg.eval_n_envs == 8
+        assert cfg.eval_freq == 245_760
+        assert cfg.checkpoint_freq == 491_520
+        assert cfg.early_stop_patience is None
+        assert cfg.early_stop_degenerate_evals == 0
+        assert cfg.record_video is False
+        assert cfg.normalize_obs is True
+        assert cfg.normalize_reward is False
+        assert cfg.model_kwargs == {
+            "n_steps": 1024,
+            "batch_size": 2048,
+            "n_epochs": 5,
+            "learning_rate": 3e-4,
+            "gae_lambda": 0.95,
+            "clip_range": 0.2,
+            "target_kl": 0.02,
+            "gamma": expected_gamma,
+            "use_sde": True,
+            "sde_sample_freq": 32,
+            "ent_coef": 0.0,
+            "device": "cpu",
+            "policy_kwargs": {
+                "log_std_init": -1.0,
+                "ortho_init": True,
+                "net_arch": {"pi": [256, 256], "vf": [256, 256]},
+            },
+        }
+        assert cfg.run_config_file is not None
+        assert Path(cfg.run_config_file.path) == spec
+
+        # Quick-test smoke must also validate cleanly on the same spec.
+        qt = build_train_config(
+            "PaddleTennis",
+            algo="PPO",
+            log_dir=str(tmp_path / f"{name}_qt"),
+            seed=0,
+            quick_test=True,
+            config_file=spec,
+        )
+        assert qt.model_kwargs["gamma"] == expected_gamma
+        assert qt.vec_env == "subproc"
+        assert qt.eval_n_envs == 8
+        assert qt.early_stop_degenerate_evals == 0
+        assert qt.record_video is False
+
