@@ -178,6 +178,31 @@ def write_json_atomic(path: str | os.PathLike[str], payload: Any) -> Path:
     return target
 
 
+def write_text_atomic(path: str | os.PathLike[str], text: str) -> Path:
+    """Write ``text`` as UTF-8 via a temporary file and a rename.
+
+    Same crash-safety contract as :func:`write_json_atomic`: a reader
+    sees either the previous file or the complete new text, never a
+    truncated write, and a failed write unlinks its temporary file.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = temporary_path(target)
+    try:
+        with open(temporary, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+    return target
+
+
 class BestSaveLedger:
     """The best-model saves one ``train()`` call made, by sha256, in memory.
 

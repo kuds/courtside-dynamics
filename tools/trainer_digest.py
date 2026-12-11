@@ -429,11 +429,8 @@ def _hash_diagnosis(log_dir: str) -> str:
 
 def run_job(name: str, src: str, log_dir: str, out: str) -> None:
     """Subprocess entry point: train job ``name`` and write its hashes."""
-    import random
-
-    import numpy as np
-    import torch
-
+    # Import courtside_dynamics first so its top-level MKL_CBWR pin is in
+    # place before numpy/torch load MKL into the process.
     import courtside_dynamics
 
     package = Path(courtside_dynamics.__file__).resolve()
@@ -442,6 +439,11 @@ def run_job(name: str, src: str, log_dir: str, out: str) -> None:
             f"imported courtside_dynamics from {package}, not from {src}: "
             f"the comparison would be meaningless"
         )
+    import random
+
+    import numpy as np
+    import torch
+
     from courtside_dynamics.training import train
 
     started = time.monotonic()

@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -67,8 +68,28 @@ def _sync_temporary_of(relative: str) -> str:
     return path.with_name(_SYNC_TEMPORARY.format(name=path.name)).as_posix()
 
 
+def _source_run_id(source: Path) -> str:
+    """Read the run's recorded ``run_id`` from ``source``, else its basename."""
+    for filename in (RUN_RECORD_NAME, SYNC_MANIFEST_NAME):
+        path = source / filename
+        if not path.is_file():
+            continue
+        try:
+            payload = read_json_object(path, label=filename)
+        except ValueError:
+            continue
+        recorded = payload.get("run_id")
+        if isinstance(recorded, str) and recorded:
+            return recorded
+    return source.name
+
+
 class SyncError(RuntimeError):
     """A mirror pass failed; the mirror keeps its previous manifest."""
+
+
+class ManifestMismatchError(SyncError):
+    """A mirror pass's copied files differed from ``expected_files``."""
 
 
 class FinalMirrorError(SyncError):
@@ -207,7 +228,7 @@ class RunDirMirror:
                 f"cannot mirror {self.source} into {self.destination}: "
                 f"neither may contain the other"
             )
-        self.run_id = run_id or self.source.name
+        self.run_id = run_id or _source_run_id(self.source)
         self._copied: dict[str, tuple[int, int, int, str]] = {}
         # Every destination path a pass of this mirror wrote, kept even
         # when the change cache forgets it: what a later pass may
@@ -216,28 +237,42 @@ class RunDirMirror:
         self.passes = 0
         self.failures = 0
 
-    def sync(self, *, use_cache: bool = True) -> dict[str, Any]:
+    def sync(
+        self,
+        *,
+        use_cache: bool = True,
+        expected_files: Sequence[Mapping[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         """One mirror pass; returns the manifest it wrote.
 
         Raises :class:`SyncError` (or the underlying ``OSError``) without
         writing a manifest when the destination holds files that are not
-        this run's, or when any copy, re-hash or cleanup fails.
-        ``use_cache=False`` re-copies every file instead of trusting an
-        unchanged (size, mtime).
+        this run's, when any copy, re-hash or cleanup fails, or when
+        ``expected_files`` is supplied and does not match the copied
+        file table (:class:`ManifestMismatchError`). ``use_cache=False``
+        re-copies every file instead of trusting an unchanged
+        ``(size, mtime)``.
         """
         try:
-            manifest = self._sync(use_cache=use_cache)
+            manifest = self._sync(
+                use_cache=use_cache, expected_files=expected_files
+            )
         except BaseException:
             self.failures += 1
             raise
         self.passes += 1
         return manifest
 
-    def _listed_by_this_run(self) -> set[str]:
+    def _listed_by_this_run(
+        self, *, allow_unreadable: bool = False
+    ) -> set[str]:
         """The paths the destination's manifest lists, if it is this run's.
 
-        Raises :class:`SyncError` for a manifest of another run or one
-        that cannot be read: the destination may be another run's mirror.
+        Raises :class:`SyncError` for a manifest of another run, or for
+        one that cannot be read unless ``allow_unreadable`` is ``True``
+        (the source's own sealed run record already proves this
+        destination is its mirror, so a corrupt FUSE manifest does not
+        block re-sync).
         """
         path = self.destination / SYNC_MANIFEST_NAME
         if not path.is_file():
@@ -246,6 +281,8 @@ class RunDirMirror:
             manifest = read_json_object(path, label=SYNC_MANIFEST_NAME)
             listed = set(_manifest_entries(manifest))
         except ValueError as error:
+            if allow_unreadable:
+                return set()
             raise SyncError(
                 f"{self.destination} holds a {SYNC_MANIFEST_NAME} this mirror "
                 f"cannot read ({error}); refusing to overwrite what may be "
@@ -288,7 +325,7 @@ class RunDirMirror:
                 self.source / SYNC_MANIFEST_NAME, label=SYNC_MANIFEST_NAME
             )
             return set(_manifest_entries(sealed))
-        except ValueError:
+        except (OSError, ValueError, RuntimeError):
             return set()
 
     def _check_destination(self, files: list[str]) -> set[str]:
@@ -301,10 +338,12 @@ class RunDirMirror:
         temporary leftover for a source file. When the source's own run
         record names the destination as its mirror, the paths its sealed
         manifest lists and any temporary leftover are this run's too
-        (:meth:`_sealed_paths_if_own_target`). Anything else -- an
-        unrelated file in a mistyped destination, another run's file of
-        the same name, a report written into the mirror after training --
-        would be overwritten or deleted: the pass raises
+        (:meth:`_sealed_paths_if_own_target`), and an unreadable
+        destination manifest does not block recovery (a readable
+        manifest naming another run id still refuses). Anything else --
+        an unrelated file in a mistyped destination, another run's file
+        of the same name, a report written into the mirror after
+        training -- would be overwritten or deleted: the pass raises
         :class:`SyncError` before writing anything. Returns the
         destination paths a pass may remove once the source lacks them.
         """
@@ -312,9 +351,9 @@ class RunDirMirror:
         if not existing:
             return set()
         source_files = set(files)
-        listed = self._listed_by_this_run()
-        temporaries = {_sync_temporary_of(relative) for relative in source_files}
         own_target = self._sealed_paths_if_own_target()
+        listed = self._listed_by_this_run(allow_unreadable=bool(own_target))
+        temporaries = {_sync_temporary_of(relative) for relative in source_files}
         claimed: set[str] = set()
         foreign = []
         for relative in existing:
@@ -346,7 +385,12 @@ class RunDirMirror:
             )
         return claimed
 
-    def _sync(self, *, use_cache: bool) -> dict[str, Any]:
+    def _sync(
+        self,
+        *,
+        use_cache: bool,
+        expected_files: Sequence[Mapping[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         if not self.source.is_dir():
             raise SyncError(f"the run directory {self.source} does not exist")
         files = run_files(self.source)
@@ -354,8 +398,14 @@ class RunDirMirror:
             self._check_destination(files) if self.destination.is_dir() else set()
         )
         self.destination.mkdir(parents=True, exist_ok=True)
+        # Copy run_record.json last (right before writing sync_manifest.json)
+        # so an interrupted final pass never lands a terminal run_record.json
+        # before the snapshots, models, and summaries it describes.
+        ordered = [relative for relative in files if relative != RUN_RECORD_NAME]
+        if RUN_RECORD_NAME in files:
+            ordered.append(RUN_RECORD_NAME)
         entries: dict[str, tuple[int, str]] = {}
-        for relative in files:
+        for relative in ordered:
             source = self.source / relative
             destination = self.destination / relative
             stat = source.stat()
@@ -384,6 +434,11 @@ class RunDirMirror:
                 (self.destination / relative).unlink()
                 self._written.discard(relative)
         payload = manifest_payload(self.run_id, entries)
+        if expected_files is not None and payload["files"] != expected_files:
+            raise ManifestMismatchError(
+                f"the mirror's {SYNC_MANIFEST_NAME} differs from "
+                f"{self.source}'s expected file table; manifest not written"
+            )
         write_json_atomic(self.destination / SYNC_MANIFEST_NAME, payload)
         return payload
 

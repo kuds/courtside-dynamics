@@ -1250,3 +1250,39 @@ class TestStarterHelpers:
             assert env.court_style == "none"
         finally:
             env.close()
+
+
+def test_policy_kwargs_deep_merges_without_dropping_recipe_keys(tmp_path):
+    """Tweaking one key under [train.model_kwargs.policy_kwargs] merges
+    onto the recipe's policy_kwargs instead of dropping sibling keys such
+    as net_arch."""
+    from courtside_dynamics.run_config import merge_train_overrides
+
+    base = {
+        "model_kwargs": {
+            "learning_rate": 3e-4,
+            "policy_kwargs": {"net_arch": [256, 256], "log_std_init": -2.0},
+        }
+    }
+    merged = merge_train_overrides(
+        base,
+        {"model_kwargs": {"policy_kwargs": {"log_std_init": -1.5}}},
+    )
+    assert merged["model_kwargs"] == {
+        "learning_rate": 3e-4,
+        "policy_kwargs": {"net_arch": [256, 256], "log_std_init": -1.5},
+    }
+
+    # End-to-end via TOML on a PPO recipe whose algo block sets policy_kwargs.
+    toml = _write(
+        tmp_path,
+        "[train.algo.ppo.model_kwargs.policy_kwargs]\n"
+        "log_std_init = -1.5\n",
+        "tweak_policy.toml",
+    )
+    plain = build_train_config("PaddleTennis", algo="PPO", log_dir=str(tmp_path))
+    tweaked = build_train_config(
+        "PaddleTennis", algo="PPO", log_dir=str(tmp_path), config_file=toml
+    )
+    expected_pk = {**plain.model_kwargs["policy_kwargs"], "log_std_init": -1.5}
+    assert tweaked.model_kwargs["policy_kwargs"] == expected_pk

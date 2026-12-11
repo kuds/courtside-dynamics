@@ -226,3 +226,12 @@ def test_rows_order_does_not_matter():
     ]
     for permutation in itertools.permutations(rows):
         assert select(permutation, rule).step == 2
+
+
+def test_improves_rejects_nan_and_recovers_from_nan_best():
+    nan = float("nan")
+    assert improves((nan,), None, (0.0,)) is False
+    assert improves((1.0, nan), (0.0, 0.0), (0.0, 0.0)) is False
+    assert improves((nan, 10.0), (0.0, 0.0), (0.0, 0.0)) is False
+    assert improves((0.0,), (nan,), (0.0,)) is True
+    assert improves((float("-inf"),), None, (0.0,)) is True

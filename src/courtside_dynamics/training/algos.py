@@ -22,6 +22,7 @@ from stable_baselines3.common.off_policy_algorithm import OffPolicyAlgorithm
 from stable_baselines3.common.on_policy_algorithm import OnPolicyAlgorithm
 from stable_baselines3.common.policies import ActorCriticPolicy
 from stable_baselines3.common.save_util import json_to_data
+from stable_baselines3.sac.policies import SACPolicy
 
 from courtside_dynamics.training.artifacts import RUN_LAYOUT, locate_artifact
 from courtside_dynamics.training.demo_sac import DemoSAC
@@ -191,6 +192,10 @@ _RESERVED_POLICY_KWARGS = frozenset(
 #: policy and value networks); anything else is silently ignored.
 _ACTOR_CRITIC_NET_ARCH_KEYS = frozenset({"pi", "vf"})
 
+#: The ``net_arch`` dict keys SB3's SAC policy reads (the actor and
+#: critic networks); both are required and any other key is ignored.
+_SAC_NET_ARCH_KEYS = frozenset({"pi", "qf"})
+
 
 def validate_policy_kwargs(
     algo_name: str, policy: Any, policy_kwargs: Any
@@ -203,7 +208,9 @@ def validate_policy_kwargs(
     PPO's ``ActorCriticPolicy``) used to fail there. ``policy`` is one
     of the algorithm's aliases (``"MlpPolicy"``) or a policy class. An
     actor-critic policy's ``net_arch`` dict may only name ``"pi"`` and
-    ``"vf"``: SB3 ignores any other key, SAC's ``"qf"`` included.
+    ``"vf"`` (SB3 ignores any other key, SAC's ``"qf"`` included), and a
+    SAC policy's ``net_arch`` dict must name ``"pi"`` and ``"qf"`` only
+    (SB3 ignores ``"vf"`` and asserts on missing keys).
     """
     cls = resolve_algo(algo_name)
     if not isinstance(policy_kwargs, Mapping):
@@ -217,8 +224,12 @@ def validate_policy_kwargs(
                 f"policy {policy!r} is not one of {cls.__name__}'s "
                 f"policies {sorted(cls.policy_aliases)}"
             )
-    else:
+    elif isinstance(policy, type):
         policy_class = policy
+    else:
+        raise TypeError(
+            f"policy must be a policy alias string or class, got {policy!r}"
+        )
     reserved = sorted(_RESERVED_POLICY_KWARGS & set(policy_kwargs))
     if reserved:
         raise ValueError(
@@ -259,6 +270,31 @@ def validate_policy_kwargs(
                 f"policy_kwargs net_arch keys {unknown} are not read by "
                 f"{policy_class.__name__}, which builds its networks from "
                 f"'pi' and 'vf' only{qf_hint}"
+            )
+    elif (
+        isinstance(policy_class, type)
+        and issubclass(policy_class, SACPolicy)
+        and isinstance(net_arch, Mapping)
+    ):
+        # SB3's get_actor_critic_arch ignores unknown keys (such as PPO's
+        # "vf") and asserts if either "pi" or "qf" is missing.
+        unknown = sorted(set(net_arch) - _SAC_NET_ARCH_KEYS)
+        if unknown:
+            vf_hint = (
+                " ('vf' is PPO's value-network key; SAC's critic is 'qf')"
+                if "vf" in unknown
+                else ""
+            )
+            raise ValueError(
+                f"policy_kwargs net_arch keys {unknown} are not read by "
+                f"{policy_class.__name__}, which builds its networks from "
+                f"'pi' and 'qf' only{vf_hint}"
+            )
+        missing = sorted(_SAC_NET_ARCH_KEYS - set(net_arch))
+        if missing:
+            raise ValueError(
+                f"policy_kwargs net_arch dict for {policy_class.__name__} "
+                f"must set both 'pi' and 'qf' (missing {missing})"
             )
 
 

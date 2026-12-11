@@ -3071,3 +3071,19 @@ mirror is the reason that loses nothing, and `serve_side_is_policy` records
 the alternation in every info stream. `ladder_certification` stays
 WallBall-only — PaddleTennis certifies through the probes harness on the
 reserved held-out seed blocks instead.
+
+### Paired `confirm_best` confirms the first best (`callbacks-1`) — *implemented (unreleased, 2026-12-10)*
+Under paired evaluation (`eval_seed` set) with `confirm_best=True`,
+`InfoDictEvalCallback` previously skipped confirmation on evaluation 1, leaving
+`_best_confirm_score = None` and comparing subsequent candidates' confirmation
+blocks against evaluation 1's *standard*-block score until some candidate won
+confirmation. Whenever the confirmation block was slightly harder than the
+standard block (or differed in draw variance), that cross-block comparison
+silently rejected genuine improvements that offline within-block
+`experiments.select.select()` accepted. Evaluation 1 now rolls the confirmation
+block too and banks `_best_confirm_score` immediately, so every candidate is
+compared strictly within its own seed block and in-loop selection reproduces
+offline `select()` directly. `experiments.select.in_loop_select()` is retained
+as the legacy replay rule for auditing historical runs from before this change.
+This is a declared selection-rule era boundary (env physics and recipe configs
+are unchanged).

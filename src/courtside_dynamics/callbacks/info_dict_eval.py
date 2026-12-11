@@ -1409,12 +1409,20 @@ class InfoDictEvalCallback(BaseCallback):
         self._warn_missing_selection_metrics(metrics)
         score = self._score_of(metrics)
         improved = self._improves(score, self._best_score)
+        banked_score = score
         confirmation: Mapping[str, float] | None = None
         confirm_score: tuple[float, ...] | None = None
-        if improved and self.confirm_best and self._best_score is not None:
+        if improved and self.confirm_best and (
+            self._best_score is not None or self.eval_seed is not None
+        ):
             # One independent second sample before dethroning the best:
             # with 30-episode evals a single lucky episode moves an
             # episode-mean by 1/30, enough to win a strict comparison.
+            # Under paired evaluation (eval_seed is not None), the first
+            # best also rolls its confirmation block so every subsequent
+            # candidate's confirmation block is compared strictly within
+            # the confirmation block (never cross-block against eval 1's
+            # standard block), matching experiments.select.select().
             confirmation = self._collect_confirmation_metrics()
             self._merge_context(confirmation)
             # Published whether or not the candidate survives: as
@@ -1432,31 +1440,36 @@ class InfoDictEvalCallback(BaseCallback):
                 # that every later standard batch is then measured
                 # against: a policy reading higher on the standard block
                 # would pass the first test and re-roll a confirmation
-                # at every evaluation, unchanged. Until a best was
-                # accepted on a confirmation (the first best is banked
-                # unconfirmed), the gate falls back to its standard
-                # score.
+                # at every evaluation, unchanged.
                 reference = (
-                    self._best_score
-                    if self._best_confirm_score is None
-                    else self._best_confirm_score
+                    None
+                    if self._best_score is None
+                    else (
+                        self._best_score
+                        if self._best_confirm_score is None
+                        else self._best_confirm_score
+                    )
                 )
                 if not self._improves(confirm_score, reference):
                     improved = False
             elif self._improves(confirm_score, self._best_score):
                 # Unpaired: both batches are draws from one stream. Bank
-                # the weaker of the two samples -- under the same
-                # delta-tolerant ordering used everywhere else, not raw
-                # tuple order -- so the stored best stays an estimate a
-                # future genuine improvement can beat, not a lucky
-                # high-water mark.
-                if not self._improves(confirm_score, score):
-                    score = confirm_score
+                # the weaker of the two samples symmetrically -- under
+                # the delta-tolerant ordering when they differ past
+                # delta, and min(score, confirm_score) on a within-delta
+                # tie -- without mutating ``score`` so the degenerate
+                # guard still sees the standard batch's reading.
+                if self._improves(score, confirm_score):
+                    banked_score = confirm_score
+                elif self._improves(confirm_score, score):
+                    banked_score = score
+                else:
+                    banked_score = min(score, confirm_score)
             else:
                 improved = False
 
         if improved:
-            self._best_score = score
+            self._best_score = banked_score
             if self.eval_seed is not None:
                 self._best_confirm_score = confirm_score
             self._evals_since_best = 0
@@ -1539,7 +1552,7 @@ class InfoDictEvalCallback(BaseCallback):
                 value, reference = recorded[index], first[index]
                 if value == reference:
                     continue
-                if abs(value - reference) > self._min_deltas[index]:
+                if not (abs(value - reference) <= self._min_deltas[index]):
                     return False
         return all(
             all(value == 0.0 for value in recorded_guard)

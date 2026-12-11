@@ -28,6 +28,7 @@ import json
 import math
 import os
 import time
+import uuid
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -84,6 +85,7 @@ from courtside_dynamics.experiments.snapshots import (
 )
 from courtside_dynamics.experiments.sync import (
     FinalMirrorError,
+    ManifestMismatchError,
     RunDirMirror,
     SyncError,
     validate_sync_target,
@@ -463,7 +465,10 @@ class _RunLifecycle:
     ) -> None:
         self.cfg = cfg
         self.log_dir = Path(cfg.log_dir)
-        self.run_id = self.log_dir.resolve().name
+        # Unique per-launch id: campaign legs share leaf names like
+        # ``attempt_01``, so a bare basename let a misdirected mirror pass
+        # the cross-run guard and collided rows in combined rescores.
+        self.run_id = f"{self.log_dir.resolve().name}-{uuid.uuid4().hex[:8]}"
         self.created_at = run_records.utc_now()
         self.started = time.monotonic()
         self.preflight_warnings = tuple(preflight_warnings)
@@ -712,27 +717,30 @@ class _RunLifecycle:
         with both unchanged would keep a stale copy whose cached digest
         the mirror's manifest repeats. So the mirror's file list must
         equal the sealed local ``sync_manifest.json``'s, path, bytes and
-        sha256; when it does not, the pass is redone with the cache off,
-        and a mirror that still differs raises.
+        sha256, checked *before* ``destination/sync_manifest.json`` is
+        written; when it does not, the pass is redone with the cache
+        off, and a mirror that still differs raises without sealing a
+        drifted copy.
         """
         assert self.mirror is not None
         local = run_records.read_json_object(
             self.log_dir / run_records.SYNC_MANIFEST_NAME
         ).get("files")
-        manifest = self.mirror.sync()
-        if manifest["files"] != local:
+        try:
+            return self.mirror.sync(expected_files=local)
+        except ManifestMismatchError:
             print(
                 f"[train] the mirror's {run_records.SYNC_MANIFEST_NAME} "
                 f"differs from {self.log_dir}'s; re-copying every file"
             )
-            manifest = self.mirror.sync(use_cache=False)
-            if manifest["files"] != local:
+            try:
+                return self.mirror.sync(use_cache=False, expected_files=local)
+            except ManifestMismatchError as error:
                 raise SyncError(
                     f"the mirror's {run_records.SYNC_MANIFEST_NAME} still "
                     f"differs from {self.log_dir}'s after re-copying every "
                     f"file: the run directory changed after it was sealed"
-                )
-        return manifest
+                ) from error
 
     def _resync_hint(self) -> str:
         return (
@@ -2237,6 +2245,17 @@ def _validate_evaluation_config(cfg: TrainConfig) -> None:
     nothing) only once the callbacks are constructed or the first
     episode ends.
     """
+    for field_name in (
+        "total_timesteps",
+        "n_envs",
+        "eval_freq",
+        "n_eval_episodes",
+    ):
+        value = getattr(cfg, field_name)
+        if not _positive_int(value):
+            raise ValueError(
+                f"{field_name} must be a positive integer, got {value!r}"
+            )
     selection_keys = _selection_metric_keys(cfg)
     if isinstance(cfg.best_metric_min_delta, Mapping) and not selection_keys:
         raise ValueError(
@@ -3564,6 +3583,10 @@ def train(cfg: TrainConfig) -> BaseAlgorithm:
     # SB3 constructor, after the env fleet is built and artifacts are
     # written -- or, for the string ent_coef, a full rollout later.
     _validate_model_kwargs(cfg.algo, cfg.model_kwargs)
+    policy_kwargs = cfg.model_kwargs.get("policy_kwargs")
+    _validate_policy_kwargs(
+        cfg.algo, cfg.policy, {} if policy_kwargs is None else policy_kwargs
+    )
     _check_required_device(cfg)
     _validate_evaluation_config(cfg)
     _validate_callback_config(cfg)

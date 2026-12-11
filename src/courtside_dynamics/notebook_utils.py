@@ -714,11 +714,15 @@ def plot_eval_info(
 
     page_stems: dict[str, list[str]] = {page: [] for page in _EVAL_INFO_PAGES}
     for stem in sorted(series):
-        page_stems[_eval_info_page_for_stem(stem)].append(stem)
-    for stems in page_stems.values():
-        if headline_stem in stems:
-            stems.remove(headline_stem)
-            stems.insert(0, headline_stem)
+        page = (
+            "eval_headline"
+            if headline_stem is not None and stem == headline_stem
+            else _eval_info_page_for_stem(stem)
+        )
+        page_stems[page].append(stem)
+    if headline_stem in page_stems["eval_headline"]:
+        page_stems["eval_headline"].remove(headline_stem)
+        page_stems["eval_headline"].insert(0, headline_stem)
 
     pages_dir: str | None = None
     if save_path:
@@ -2231,8 +2235,15 @@ def _local_leg_bookings(local_campaign_root: str | Path) -> dict[str, Any]:
     path = Path(local_campaign_root) / LOCAL_LEG_BOOKINGS_NAME
     if not path.is_file():
         return {}
-    with open(path) as handle:
-        bookings = json.load(handle)
+    try:
+        with open(path) as handle:
+            bookings = json.load(handle)
+    except json.JSONDecodeError as err:
+        print(
+            f"[campaign] ignoring corrupt local leg bookings {path} "
+            f"({err}); treating as empty"
+        )
+        return {}
     if not isinstance(bookings, dict):
         raise ValueError(f"{path} must hold a JSON object of leg bookings")
     return bookings
@@ -2712,7 +2723,10 @@ def paddle_campaign_metrics(
         "recovery_hold_samples": len(recovery),
         "crossings_mean": float(np.mean([t.crossings for t in traces])),
         "unsafe_terminations": int(
-            sum(t.termination == "nonfinite_state" for t in traces)
+            sum(
+                t.termination in ("nonfinite_state", "unsafe_physics")
+                for t in traces
+            )
         ),
         "interpoint_travel_mean": (
             float(np.mean(travels)) if travels else None

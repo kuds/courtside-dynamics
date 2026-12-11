@@ -154,27 +154,23 @@ def test_select_over_harness_rows_picks_the_in_loop_best(tiny_runs, inloop_rows,
     meta = json.loads((run_dir / "model" / "best_model_meta.json").read_text())
     rule = protocol_for_run(run_dir).selection_rule()
     within = select(rows, rule)
+    # Paired in-loop selection now confirms its first best too, so
+    # within-block offline select() reproduces the in-loop pick directly.
+    assert within.step == meta["timestep"]
+    assert "confirmation_values" in meta
+    chosen = next(row for row in rows if row["step"] == meta["timestep"])
+    for key, value in meta["confirmation_values"].items():
+        assert chosen["confirm_metrics"][key] == value
+    # Legacy in_loop_select remains available for pre-fix historical runs
+    # and can only differ from within-block select() on confirmation gates.
     replay = in_loop_select(rows, rule)
-    # The replay of the in-loop rule always reproduces the in-loop pick.
-    assert replay.step == meta["timestep"]
-    ours = [decision.decision for decision in within.decisions]
-    theirs = [decision.decision for decision in replay.decisions]
-    if ours == theirs:
-        assert within.step == meta["timestep"]
-    else:
-        # A confirmation disagreement: the rules part only where the
-        # in-loop one compared a confirmation with the first best's
-        # standard-block score.
-        assert within.step != meta["timestep"]
-        for mine, its in zip(ours, theirs, strict=True):
-            if mine != its:
-                assert {mine, its} == {IMPROVED, CONFIRM_REJECTED}
-    # A best accepted on a confirmation recorded the confirmation-block
-    # values the harness reproduces.
-    if "confirmation_values" in meta:
-        chosen = next(row for row in rows if row["step"] == meta["timestep"])
-        for key, value in meta["confirmation_values"].items():
-            assert chosen["confirm_metrics"][key] == value
+    for mine, its in zip(
+        (d.decision for d in within.decisions),
+        (d.decision for d in replay.decisions),
+        strict=True,
+    ):
+        if mine != its:
+            assert {mine, its} == {IMPROVED, CONFIRM_REJECTED}
 
 
 def test_snapshots_are_recorded_sealed_and_survive_rescoring(tiny_runs, inloop_rows):
@@ -1486,3 +1482,92 @@ def test_experiments_modules_import_without_the_training_stack():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ok"
+
+
+def test_rescore_refuses_partial_in_place_overwrite_of_full_score_file(
+    tmp_path, tiny_runs
+):
+    """eval-2: a quick partial rescore (--steps, --which subset, or
+    standard-only blocks) without out_dir refuses before scoring rather
+    than clobbering an existing fuller <run>/scores/<protocol>.jsonl."""
+    run_dir = tmp_path / "run"
+    shutil.copytree(tiny_runs["SAC"], run_dir)
+    shutil.rmtree(run_dir / "scores", ignore_errors=True)
+    protocol = _legacy_protocol()
+    [full_path] = harness.rescore([run_dir], protocol, which=("best", "checkpoints"))
+    full_bytes = full_path.read_bytes()
+    assert len(harness.read_scores(full_path)) == 3  # best + 512 + 1024
+
+    # 1. Partial steps subset without out_dir is refused.
+    with pytest.raises(ValueError, match="not covered by this partial rescore"):
+        harness.rescore(
+            [run_dir], protocol, which=("best", "checkpoints"), steps=(512,)
+        )
+    # 2. Partial which subset without out_dir is refused.
+    with pytest.raises(ValueError, match="not covered by this partial rescore"):
+        harness.rescore([run_dir], protocol, which=("best",))
+    # 3. Dropping confirm block without out_dir is refused.
+    with pytest.raises(ValueError, match="confirmation-block scores"):
+        harness.rescore(
+            [run_dir],
+            protocol,
+            which=("best", "checkpoints"),
+            blocks=("standard",),
+        )
+    assert full_path.read_bytes() == full_bytes
+
+    # 4. Writing the same partial query to out_dir succeeds and leaves run_dir untouched.
+    [out_path] = harness.rescore(
+        [run_dir],
+        protocol,
+        which=("best",),
+        blocks=("standard",),
+        out_dir=tmp_path / "quick",
+    )
+    assert len(harness.read_scores(out_path)) == 1
+    assert full_path.read_bytes() == full_bytes
+
+
+def test_rescore_combined_out_separates_same_basename_legs(
+    tmp_path, tiny_runs, capsys
+):
+    """records-1: two runs both stored under ``attempt_01`` keep distinct
+    ``run_id``s in combined ``--out`` rows and CLI summaries."""
+    from courtside_dynamics.experiments.rescore import main
+
+    leg1 = tmp_path / "leg1" / "attempt_01"
+    leg2 = tmp_path / "leg2" / "attempt_01"
+    shutil.copytree(tiny_runs["SAC"], leg1)
+    shutil.copytree(tiny_runs["PPO"], leg2)
+    for leg, suffix in ((leg1, "aaaaaaaa"), (leg2, "bbbbbbbb")):
+        rec_path = leg / "run_record.json"
+        rec = json.loads(rec_path.read_text())
+        rec["run_id"] = f"attempt_01-{suffix}"
+        rec_path.write_text(json.dumps(rec, indent=2) + "\n")
+
+    out_dir = tmp_path / "combined"
+    assert (
+        main(
+            [
+                "--protocol",
+                INLOOP,
+                "--which",
+                "best",
+                "--blocks",
+                "standard",
+                "--out",
+                str(out_dir),
+                str(leg1),
+                str(leg2),
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "attempt_01-aaaaaaaa" in out
+    assert "attempt_01-bbbbbbbb" in out
+    rows = harness.read_scores(out_dir / "scores" / "inloop.jsonl")
+    assert [row["run_id"] for row in rows] == [
+        "attempt_01-aaaaaaaa",
+        "attempt_01-bbbbbbbb",
+    ]

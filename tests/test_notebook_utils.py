@@ -3143,3 +3143,82 @@ def test_best_model_video_refuses_after_a_render_failure_in_the_process(
 
     with pytest.raises(RuntimeError, match="already failed in this process"):
         record_best_model_video(tmp_path, env_fn)
+
+
+def test_plot_eval_info_routes_any_headline_key_to_eval_headline_first(tmp_path):
+    """consolidation-1 / notebook-utils-2: a recipe's headline_key always
+    lands first on eval_headline regardless of _EVAL_HEADLINE_STEM_PREFIXES."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from courtside_dynamics.notebook_utils import plot_eval_info
+
+    (tmp_path / "config.json").write_text(
+        json.dumps({"train_config": {"headline_key": "custom_task_metric"}})
+    )
+    metrics_dir = tmp_path / "metrics"
+    metrics_dir.mkdir()
+    (metrics_dir / "eval_info.csv").write_text(
+        "timestep,metric,value\n"
+        "100,custom_task_metric_ep_mean,1.5\n"
+        "100,episode_reward_mean,2.0\n"
+        "100,some_other_diag,0.3\n"
+    )
+    figs = plot_eval_info(tmp_path, save_path=str(tmp_path / "reports"), show=False)
+    try:
+        assert figs is not None and len(figs) == 4
+        headline_titles = [ax.get_title() for ax in figs[0].axes if ax.get_visible()]
+        diag_titles = [ax.get_title() for ax in figs[3].axes if ax.get_visible()]
+        assert headline_titles[0] == "custom_task_metric (headline)"
+        assert all("custom_task_metric" not in t for t in diag_titles)
+    finally:
+        plt.close("all")
+
+
+def test_paddle_campaign_metrics_counts_unsafe_physics_terminations():
+    """notebook-utils-1: both nonfinite_state and unsafe_physics count as
+    unsafe_terminations."""
+    from types import SimpleNamespace
+
+    from courtside_dynamics.notebook_utils import paddle_campaign_metrics
+
+    def trace(termination: str):
+        return SimpleNamespace(
+            serve_side_is_policy=False,
+            policy_hits=1,
+            touched_after_bounce=[True],
+            ready_errors=[0.1],
+            recovery_travel=[0.2],
+            crossings=1,
+            termination=termination,
+        )
+
+    metrics = paddle_campaign_metrics(
+        [trace("out_of_bounds"), trace("nonfinite_state"), trace("unsafe_physics")]
+    )
+    assert metrics["unsafe_terminations"] == 2
+
+
+def test_local_leg_bookings_recovers_from_corrupt_json(tmp_path, capsys):
+    """N3: truncated/corrupt local_leg_bookings.json warns and falls back
+    to empty instead of wedging future bookings or adoption."""
+    from courtside_dynamics.notebook_utils import (
+        LOCAL_LEG_BOOKINGS_NAME,
+        adopt_local_leg_bookings,
+        save_local_leg_booking,
+    )
+
+    (tmp_path / LOCAL_LEG_BOOKINGS_NAME).write_text("{corrupt")
+    assert adopt_local_leg_bookings({"stages": {}}, tmp_path) == []
+    assert "ignoring corrupt local leg bookings" in capsys.readouterr().out
+
+    drive_dir = tmp_path / "drive" / "leg1" / "attempt_01"
+    drive_dir.mkdir(parents=True)
+    save_local_leg_booking(
+        tmp_path, "leg1", {"status": "unsynced", "run_dir": str(drive_dir)}
+    )
+    manifest = {"stages": {}}
+    assert adopt_local_leg_bookings(manifest, tmp_path) == ["leg1"]
+    assert manifest["stages"]["leg1"]["status"] == "unsynced"

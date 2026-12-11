@@ -60,13 +60,18 @@ def improves(
     more than its delta; within the threshold the comparison falls
     through to the next key, and a full tie is not an improvement.
     With every delta 0.0 this is exactly the strict-``>`` tuple
-    comparison. ``best=None`` (nothing banked yet) is always improved
-    on. ``InfoDictEvalCallback._improves`` calls this function, so the
-    in-loop and offline selections share one comparison.
+    comparison. ``best=None`` (nothing banked yet) is improved on by any
+    score without a ``NaN`` entry; any ``NaN`` in ``score`` never
+    improves. ``InfoDictEvalCallback._improves`` calls this function, so
+    the in-loop and offline selections share one comparison.
     """
+    if any(math.isnan(value) for value in score):
+        return False
     if best is None:
         return True
     for new, old, delta in zip(score, best, min_deltas, strict=True):
+        if math.isnan(old):
+            return True
         if new > old + delta:
             return True
         if new < old - delta:
@@ -291,18 +296,18 @@ def select(scores: Iterable[Mapping[str, Any]], rule: Any) -> Selection:
 
 
 def in_loop_select(scores: Iterable[Mapping[str, Any]], rule: Any) -> Selection:
-    """Replay the in-loop callback's paired selection over harness rows.
+    """Replay the legacy in-loop paired selection rule over harness rows.
 
-    For audits, not for choosing a model: this is the rule
-    ``InfoDictEvalCallback`` applies today under paired evaluation
-    (``eval_seed``), bias included. The first best is banked without a
-    confirmation score; until a candidate is accepted on a
-    confirmation, a candidate's confirmation-block score is compared
-    with the first best's *standard*-block score
-    (``repo_review_20261016.md`` section 2.2). A missing selection key
-    scores ``-inf``, as in the callback. Where it and :func:`select`
-    decide a row differently, the difference is the in-loop rule's
-    cross-block comparison.
+    For auditing historical runs trained before ``InfoDictEvalCallback``
+    confirmed its first paired best, not for choosing a model: that
+    legacy rule banked the first best without a confirmation score and,
+    until a candidate was accepted on a confirmation, compared each
+    candidate's confirmation-block score with the first best's
+    *standard*-block score (``repo_review_20261016.md`` section 2.2).
+    Current paired runs confirm the first best and match :func:`select`
+    directly. A missing selection key scores ``-inf``, as in the
+    callback. Where it and :func:`select` decide a row differently, the
+    difference is the legacy rule's cross-block comparison.
 
     It replays the paired, ungated rule only. Unpaired with
     confirmation, the callback banks the weaker of a candidate's two
