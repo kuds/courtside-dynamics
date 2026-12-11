@@ -13,6 +13,7 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -133,7 +134,7 @@ def test_run_summary_marks_an_empty_videos_directory(tmp_path):
     (tmp_path / RUN_LAYOUT["monitor_dir"]).mkdir(parents=True)
     (tmp_path / RUN_LAYOUT["monitor_dir"] / "0.monitor.csv").write_text("#\n")
     cfg = TrainConfig(env_fn=lambda: BallBalanceEnv(), log_dir=str(tmp_path))
-    text = open(
+    text = Path(
         write_run_summary(
             cfg,
             str(tmp_path),
@@ -141,7 +142,7 @@ def test_run_summary_marks_an_empty_videos_directory(tmp_path):
             final_std_reward=0.0,
             duration_seconds=10.0,
         )
-    ).read()
+    ).read_text(encoding="utf-8")
     lines = text.split("Artifacts", 1)[1].splitlines()
     (videos,) = [line for line in lines if "videos_dir" in line]
     assert "EMPTY: no file was written (missing)" in videos
@@ -265,7 +266,7 @@ def test_write_run_summary_flags_post_best_regression(tmp_path):
         duration_seconds=100.0,
         actual_timesteps=650_000,
     )
-    text = open(out).read()
+    text = Path(out).read_text(encoding="utf-8")
     assert "Final vs best" in text
     assert "-7.000" in text
     assert "regressed after best" in text
@@ -292,7 +293,7 @@ def test_write_run_summary_suggests_no_deploy_of_an_unbound_best(tmp_path):
         duration_seconds=100.0,
         best_unbound="the best-model files are not one save of this run: x",
     )
-    text = open(out).read()
+    text = Path(out).read_text(encoding="utf-8")
     assert (
         "<-- policy regressed after best; best_model.zip is unbound (below)"
         in text
@@ -319,7 +320,7 @@ def test_write_run_summary_no_regression_flag_when_final_matches_best(tmp_path):
         final_std_reward=0.1,
         duration_seconds=100.0,
     )
-    text = open(out).read()
+    text = Path(out).read_text(encoding="utf-8")
     assert "Final vs best" in text
     assert "regressed after best" not in text
     assert "stopped early" not in text
@@ -353,7 +354,7 @@ def test_write_run_summary_records_the_stop_reason(tmp_path):
             "for the last 20 evaluations"
         ),
     )
-    text = open(out).read()
+    text = Path(out).read_text(encoding="utf-8")
     assert "Stop reason" in text
     assert "early_stop_patience" in text
 
@@ -516,7 +517,7 @@ def test_write_run_summary_lists_artifacts_from_shared_registry(tmp_path):
         final_std_reward=0.0,
         duration_seconds=10.0,
     )
-    text = open(out_path).read()
+    text = Path(out_path).read_text(encoding="utf-8")
     assert "monitor_dir" in text
     assert "videos_dir" in text
     assert "best_model" in text
@@ -731,7 +732,7 @@ def test_summarize_wall_ball_episodes_reports_strict_style_metrics():
 
 
 class _FakeWallBallEnv(Env):
-    metadata = {"render_modes": []}
+    metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
 
     def __init__(self, episode_len: int, instances: list[_FakeWallBallEnv]):
         self.episode_len = episode_len

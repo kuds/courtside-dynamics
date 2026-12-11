@@ -412,7 +412,7 @@ def test_every_semantic_geom_routes_independent_of_contact_order():
     def assert_pair(geom_a, geom_b, expected):
         for left, right in ((geom_a, geom_b), (geom_b, geom_a)):
             assert (
-                sampler._classify_pair(  # noqa: SLF001 - internal contract test
+                sampler._classify_pair(  # Internal contract test
                     left,
                     right,
                     contact_x=-1.0,

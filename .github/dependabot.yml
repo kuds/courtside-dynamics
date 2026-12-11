@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # Keep GitHub Actions pinned to current Node-supported majors (e.g. Node 24)
+  # without touching Python dependency floors — the Monday CI cron deliberately
+  # tests unpinned pip resolution for Colab installs.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5

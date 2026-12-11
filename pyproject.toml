@@ -139,21 +139,24 @@ addopts = "-ra --strict-markers --timeout=300"
 [tool.ruff]
 line-length = 88
 target-version = "py311"
-# Notebooks are thin Colab drivers; their cell ordering (setup_colab before
-# mujoco imports) is intentional and trips E402.
-extend-exclude = ["*.ipynb"]
 
 [tool.ruff.lint]
-# Pyflakes, pycodestyle (E/W), isort, bugbear, pyupgrade.
-select = ["E", "W", "F", "I", "B", "UP"]
+# Pyflakes, pycodestyle (E/W), isort, bugbear, pyupgrade, plus targeted
+# bug-catchers: flake8-pie (PIE), unclosed open() (SIM115), mutable class
+# defaults (RUF012), and unused noqa directives (RUF100).
+select = ["E", "W", "F", "I", "B", "UP", "PIE", "SIM115", "RUF012", "RUF100"]
 ignore = [
     # Allow non-fatal style nits that would churn the code without value.
     "E501",  # line-too-long; handled by formatter, not blocking.
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Notebooks / package __init__ files re-export symbols on purpose.
+# Package __init__ files re-export symbols on purpose.
 "**/__init__.py" = ["F401"]
+# Notebooks are Colab drivers whose cell ordering (setup_colab before
+# mujoco imports) intentionally triggers E402, and standalone cells may
+# intentionally re-import common modules across optional sections (F811).
+"*.ipynb" = ["E402", "F811"]
 
 [tool.mypy]
 python_version = "3.11"

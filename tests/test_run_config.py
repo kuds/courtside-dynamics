@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from pathlib import Path
 
 import pytest
 
@@ -1048,7 +1049,7 @@ class TestArtifacts:
         copied = tmp_path / "run_config.toml"
         assert copied.read_text(encoding="utf-8") == text
 
-        payload = json.loads(open(out).read())
+        payload = json.loads(Path(out).read_text(encoding="utf-8"))
         block = payload["run_config_file"]
         assert block["path"] == str(path)
         assert block["sha256"] == cfg.run_config_file.sha256
@@ -1059,7 +1060,10 @@ class TestArtifacts:
 
         cfg = build_train_config("WallBallBootstrap", log_dir=str(tmp_path))
         out = write_run_config(cfg, str(tmp_path))
-        assert json.loads(open(out).read())["run_config_file"] is None
+        assert (
+            json.loads(Path(out).read_text(encoding="utf-8"))["run_config_file"]
+            is None
+        )
         assert not (tmp_path / "run_config.toml").exists()
 
 
@@ -1081,7 +1085,7 @@ class TestStarterConfigs:
     the matching starter must be updated in the same commit.
     """
 
-    _SKIP_FIELDS = {"env_fn", "eval_env_fn", "run_config_file"}
+    _SKIP_FIELDS = frozenset({"env_fn", "eval_env_fn", "run_config_file"})
 
     def test_every_recipe_has_a_starter(self):
         from courtside_dynamics.run_config import available_run_configs

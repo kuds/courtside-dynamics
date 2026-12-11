@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import pickle
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -701,8 +702,8 @@ class TestDemoSACTrack22Hardening:
         same-library reloads (prefix or full) and library-path overrides."""
         lib1, _ = _synthetic_library(tmp_path / "lib1.pkl", venv, seed=0)
         lib2, _ = _synthetic_library(tmp_path / "lib2.pkl", venv, seed=1)
-        sha1 = hashlib.sha256(open(lib1, "rb").read()).hexdigest()
-        sha2 = hashlib.sha256(open(lib2, "rb").read()).hexdigest()
+        sha1 = hashlib.sha256(Path(lib1).read_bytes()).hexdigest()
+        sha2 = hashlib.sha256(Path(lib2).read_bytes()).hexdigest()
         assert sha1 != sha2
 
         model = DemoSAC(

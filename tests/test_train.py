@@ -19,7 +19,7 @@ import hashlib
 import importlib
 import json
 import os
-from typing import Any
+from typing import Any, ClassVar
 
 import gymnasium as gym
 import numpy as np
@@ -272,8 +272,6 @@ def test_early_stop_patience_cuts_training_short(tmp_path):
     caps at +1/step), training must stop well before the full budget --
     and the summary must record the shortfall. Regression target: the
     first WallBall run trained 3.8M steps past its best checkpoint."""
-    import os
-
     from courtside_dynamics.envs import BallBalanceEnv
     from courtside_dynamics.training import TrainConfig, train
 
@@ -299,7 +297,7 @@ def test_early_stop_patience_cuts_training_short(tmp_path):
         f"early stop never fired: trained {model.num_timesteps} of "
         f"{cfg.total_timesteps}"
     )
-    summary = open(os.path.join(str(tmp_path), "stage_summary.txt")).read()
+    summary = (tmp_path / "stage_summary.txt").read_text(encoding="utf-8")
     assert "stopped early" in summary
     # The reward path (SB3's StopTrainingOnNoModelImprovement under
     # reward selection) now says why it stopped, in the summary and the
@@ -311,12 +309,12 @@ def test_early_stop_patience_cuts_training_short(tmp_path):
         "patience 1)"
     )
     assert f"Stop reason:    {reason}" in summary
-    record = json.load(open(os.path.join(str(tmp_path), "run_record.json")))
+    record = json.loads((tmp_path / "run_record.json").read_text(encoding="utf-8"))
     assert record["status"] == "early_stop"
     assert record["stop_reason"] == reason
     assert model.num_timesteps == 3 * 200
     # The knob is part of the run's provenance snapshot.
-    config = json.load(open(os.path.join(str(tmp_path), "config.json")))
+    config = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
     assert config["train_config"]["early_stop_patience"] == 1
 
 
@@ -1469,7 +1467,7 @@ def test_final_info_eval_owns_evaluations_npz_when_reward_stream_retired(
     assert (payload["ep_lengths"] > 0).all()
 
     # Both stream sizes are now part of the run's provenance snapshot.
-    config = json.load(open(tmp_path / "config.json"))
+    config = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
     assert "reward_eval_episodes" in config["train_config"]
     assert "final_eval_episodes" in config["train_config"]
 
@@ -5441,7 +5439,7 @@ class _Reach1D(gym.Env):
     then hold) averages about -3.3 over the start distribution.
     """
 
-    metadata: dict[str, Any] = {"render_modes": []}
+    metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
 
     def __init__(self) -> None:
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, (2,), np.float32)

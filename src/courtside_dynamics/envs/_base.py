@@ -96,7 +96,7 @@ class CourtsideMujocoEnv(MujocoEnv):
     observation vector.
     """
 
-    metadata = {
+    metadata = {  # noqa: RUF012 — gymnasium.Env declares metadata without ClassVar
         "render_modes": [
             "human",
             "rgb_array",
