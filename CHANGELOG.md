@@ -18,6 +18,43 @@ Within the unreleased PaddleTennis itself there are two eras: the
 initial volley-rules freeze and the ground-rules amendment that
 supersedes it (see the ground-rules bullet).
 
+- **Track 2.1 vectorized evaluation and redundant `EvalCallback` retirement
+  (2026-12-11).** No env, physics, or policy-weight change. **Declared change
+  to `evaluations.npz` under headline selection without `final_info_eval` and
+  to `TrainConfig` (`eval_n_envs`).**
+  - **Eliminated paired double-reset and vectorized `collect_episode_metrics`.**
+    Added `DummyEvalVecEnv` and `SubprocEvalVecEnv`
+    (`courtside_dynamics.callbacks.eval_vec_env`) with `reset_workers()` and
+    `step_active(..., auto_reset=False)`, removing SB3's wasted unseeded
+    auto-reset between paired episodes (and after the final episode) and
+    avoiding idle-worker stepping. `collect_episode_metrics` and
+    `InfoDictEvalCallback` now accept multi-worker `eval_env` (`num_envs >= 1`),
+    scheduling episodes `0 .. n_eval_episodes - 1` dynamically across workers,
+    evaluating each active worker at batch size 1 via a hoisted `torch.no_grad()`
+    / `policy._predict` fast path (matching `BasePolicy.predict` bit for bit
+    under MKL/CUDA), filtering `info` keys without scanning unrelated keys, and
+    flushing per-episode accumulators in strict `0 .. n_eval_episodes - 1`
+    order so paired results are bit-for-bit identical for any `num_envs >= 1`.
+  - **Parallel evaluation config (`TrainConfig.eval_n_envs`) and offline
+    rescore (`--n-envs`).** `TrainConfig.eval_n_envs` (default `None`,
+    TOML-configurable and recorded in `config.json`) automatically uses
+    `min(n_envs, n_eval_episodes)` `SubprocEvalVecEnv` workers for paired
+    evaluations when `vec_env == "subproc"`, or an explicit worker count when
+    set (`1` forces single-worker in-process evaluation). `experiments.harness`
+    (`score_model`, `evaluate`, `rescore`) and `experiments.rescore --n-envs`
+    support parallel paired scoring with shared `SubprocEvalVecEnv` reuse
+    across artifacts while preserving bit-for-bit parity with `n_envs=1`.
+  - **Retired redundant `EvalCallback` under all headline-selection runs.**
+    When `info_dict_eval=True` and `headline_key` is set, SB3's reporting-only
+    `EvalCallback` is now always retired: `eval_info_final` continues to own
+    `evaluations.npz` when `final_info_eval=True`, and `eval_info` now owns
+    `evaluations.npz` (and mirrors `eval/mean_reward` / `eval/mean_ep_length`)
+    when `final_info_eval=False`, eliminating the extra rollout pass on
+    `PaddleTennis`, `WallBallGoalRally`, `WallBallTrueBaseline`, `WallBall*`,
+    `BallBounce`, and `HumanoidTennisStage*` while upgrading `evaluations.npz`
+    from 5 unpaired episodes to the full evaluation batch.
+  - See `docs/DECISIONS.md`, "Vectorized evaluation preserves batch-1 parity and
+    retires `EvalCallback` under headline selection".
 - **Track 0 pre-launch pipeline hardening (2026-12-10).** No env, physics,
   or recipe change. **Declared selection-rule era boundary for paired
   `confirm_best` runs.**

@@ -671,6 +671,7 @@ def write_run_config(cfg: TrainConfig, log_dir: str) -> str:
             "require_device": cfg.require_device,
             "min_policy_updates_before_stop": cfg.min_policy_updates_before_stop,
             "vec_env": cfg.vec_env,
+            "eval_n_envs": cfg.eval_n_envs,
             "sync_dir": None if cfg.sync_dir is None else str(cfg.sync_dir),
             "snapshot_evals": cfg.snapshot_evals,
         },

@@ -367,6 +367,15 @@ def _validate_evaluation_fields(train: dict[str, Any], path: str) -> None:
                 f"{path}: [train] {key} must be an array of strings, got "
                 f"{value!r}"
             )
+    if train.get("eval_n_envs") is not None and (
+        isinstance(train["eval_n_envs"], bool)
+        or not isinstance(train["eval_n_envs"], int)
+        or train["eval_n_envs"] < 1
+    ):
+        raise ValueError(
+            f"{path}: [train] eval_n_envs must be a positive integer "
+            f'(or the "none" sentinel), got {train["eval_n_envs"]!r}'
+        )
     if train.get("eval_seed") is not None and not (
         isinstance(train["eval_seed"], int)
         and not isinstance(train["eval_seed"], bool)

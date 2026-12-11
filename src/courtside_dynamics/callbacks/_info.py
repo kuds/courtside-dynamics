@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import numbers
 from collections.abc import Mapping
+from typing import Any
 
 import numpy as np
 
@@ -17,6 +18,23 @@ import numpy as np
 #: don't want showing up as training diagnostics. Anything with a ``.``
 #: in its name is also filtered out (e.g. ``TimeLimit.truncated``).
 _WRAPPER_INFO_KEYS = frozenset({"terminal_observation", "episode"})
+
+
+#: Fast-path scalar types checked before ``np.ndarray`` and the slower
+#: ``numbers.Number`` ABC check. ``np.bool_`` is listed explicitly: numpy
+#: registers its integer and floating scalars with the ``numbers`` ABCs
+#: but not its bool, so a flag computed as ``np.abs(x) > y`` would
+#: otherwise be dropped from every aggregate.
+_FAST_SCALAR_TYPES = (int, float, bool, np.floating, np.integer, np.bool_)
+
+
+def _is_scalar_value(value: Any) -> bool:
+    """Whether ``value`` is a loggable scalar (Python/numpy number, bool, or 0-D array)."""
+    if isinstance(value, _FAST_SCALAR_TYPES):
+        return True
+    if isinstance(value, np.ndarray):
+        return value.ndim == 0
+    return isinstance(value, numbers.Number)
 
 
 def _scalar_info_keys(info: Mapping) -> list[str]:
@@ -35,13 +53,6 @@ def _scalar_info_keys(info: Mapping) -> list[str]:
         name = str(key)
         if name in _WRAPPER_INFO_KEYS or "." in name:
             continue
-        # ``np.bool_`` is listed explicitly: numpy registers its integer
-        # and floating scalars with the ``numbers`` ABCs but not its
-        # bool, so a flag computed as ``np.abs(x) > y`` was silently
-        # dropped from every aggregate (and a terminal key or success
-        # key built on one vanished without a word).
-        if isinstance(value, (bool, np.bool_, numbers.Number)):
-            keys.append(name)
-        elif isinstance(value, np.ndarray) and value.ndim == 0:
+        if _is_scalar_value(value):
             keys.append(name)
     return sorted(keys)
