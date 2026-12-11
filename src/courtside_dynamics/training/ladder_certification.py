@@ -357,7 +357,7 @@ def apply_stage(env: Any, stage: Mapping[str, Any]) -> tuple[dict, list[str]]:
         try:
             setattr(target, key, value)
             read_back = getattr(target, key)
-        except Exception as exc:  # noqa: BLE001 — a rejecting property
+        except Exception as exc:  # A rejecting property
             # setter is a *finding* about this ladder, not a reason to
             # abort the advisory report ("never raises on a failed
             # criterion").

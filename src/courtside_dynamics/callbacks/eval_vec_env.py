@@ -84,7 +84,7 @@ def _pack_obs_list(
     return dict_to_obs(observation_space, buffers)
 
 
-def _eval_worker(  # noqa: C901
+def _eval_worker(
     remote: mp.connection.Connection,
     parent_remote: mp.connection.Connection,
     env_fn_wrapper: CloudpickleWrapper,

@@ -329,7 +329,7 @@ class DemoSAC(SAC):
     def _excluded_save_params(self) -> list[str]:
         # The buffers are rebuilt from the library path at load; never
         # pickled into the checkpoint.
-        return super()._excluded_save_params() + [  # noqa: RUF005
+        return super()._excluded_save_params() + [
             "demo_buffer",
             "demo_holdout",
             "demo_holdout_launch",

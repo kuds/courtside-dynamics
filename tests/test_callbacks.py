@@ -16,6 +16,7 @@ import csv
 import json
 import os
 import sys
+from typing import Any, ClassVar
 
 import gymnasium as gym
 import numpy as np
@@ -570,7 +571,7 @@ def test_auto_sum_survives_a_key_turning_non_numeric(
     from courtside_dynamics.callbacks.video_record import VideoRecordCallback
 
     class _FlakyInfoEnv(gym.Env):
-        metadata = {"render_modes": []}
+        metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
 
         def __init__(self):
             self.observation_space = spaces.Box(
@@ -1125,7 +1126,7 @@ def test_info_dict_eval_compact_schema_and_episode_distribution(tmp_path):
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
 
     class _OneStepMetricEnv(gym.Env):
-        metadata = {"render_modes": []}
+        metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
 
         def __init__(self) -> None:
             self.action_space = spaces.Box(-1.0, 1.0, (1,), dtype=np.float32)
@@ -1208,7 +1209,7 @@ def _make_reward_decomposition_env():
     episodes = ((0.25, 0.0, -0.25), (0.25, 0.25))
 
     class _Env(gym.Env):
-        metadata = {"render_modes": []}
+        metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
 
         def __init__(self) -> None:
             self.action_space = spaces.Box(-1.0, 1.0, (1,), dtype=np.float32)
@@ -2187,7 +2188,7 @@ def _make_schema_env():
     from gymnasium import spaces
 
     class _Env(gym.Env):
-        metadata = {"render_modes": []}
+        metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
 
         def __init__(self) -> None:
             self.action_space = spaces.Box(-1.0, 1.0, (1,), dtype=np.float32)
@@ -2345,7 +2346,7 @@ def test_info_dict_eval_aggregates_numpy_bool_terminal_flags():
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
 
     class _Env(gym.Env):
-        metadata = {"render_modes": []}
+        metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
 
         def __init__(self) -> None:
             self.action_space = spaces.Box(-1.0, 1.0, (1,), dtype=np.float32)
@@ -2577,9 +2578,9 @@ def _make_seed_echo_env():
     from gymnasium import spaces
 
     class _SeedEchoEnv(gym.Env):
-        metadata = {"render_modes": []}
-        seeds: list[int] = []
-        options_seen: list[dict] = []
+        metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
+        seeds: ClassVar[list[int]] = []
+        options_seen: ClassVar[list[dict]] = []
 
         def __init__(self) -> None:
             self.action_space = spaces.Box(-1.0, 1.0, (1,), dtype=np.float32)
@@ -2868,7 +2869,7 @@ def test_video_record_note_rendered_requires_captured_frames_and_honest_sync_war
         return BallBalanceEnv(episode_len=8)
 
     class _FramesStub(_PassthroughVideoRecorder):
-        frames: list[object] = []
+        frames: ClassVar[list[object]] = []
 
         def reset(self):
             self.recorded_frames = list(self.frames)
@@ -2941,7 +2942,7 @@ class _VariableLengthSeedEnv(gym.Env):
     per-step increments so floating-point addition order is strictly tested.
     """
 
-    metadata = {"render_modes": []}
+    metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
 
     def __init__(self) -> None:
         super().__init__()

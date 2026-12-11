@@ -665,7 +665,7 @@ class DiagnosisProbeCallback(BaseCallback):
             return True
         try:
             self._run_probe()
-        except Exception as error:  # noqa: BLE001 -- isolation by design
+        except Exception as error:  # Isolation by design
             self._consecutive_failures += 1
             self._disabled = (
                 self._consecutive_failures >= self.MAX_CONSECUTIVE_FAILURES

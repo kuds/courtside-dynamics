@@ -634,7 +634,7 @@ def run_np2(
     finally:
         env.close()
 
-    per_point = float(np.sum(completed_crossings) / max(np.sum(points), 1))
+    per_point = float(sum(completed_crossings) / max(sum(points), 1))
     band = [
         f"NP2 band ({episodes} episodes, seeds {seed_start}-"
         f"{seed_start + episodes - 1}):",

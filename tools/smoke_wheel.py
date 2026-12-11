@@ -102,7 +102,7 @@ def _check_environments() -> None:
     for env_id in _registered_env_ids():
         try:
             env = gym.make(env_id)
-        except Exception as error:  # noqa: BLE001 - report and fail loudly
+        except Exception as error:  # Report and fail loudly
             raise SystemExit(
                 f"smoke_wheel: gym.make({env_id!r}) failed: "
                 f"{type(error).__name__}: {error}"
@@ -110,7 +110,7 @@ def _check_environments() -> None:
         try:
             env.reset(seed=0)
             env.step(env.action_space.sample())
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             raise SystemExit(
                 f"smoke_wheel: {env_id} built but could not be stepped: "
                 f"{type(error).__name__}: {error}"
