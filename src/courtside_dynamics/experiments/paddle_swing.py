@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
-import json
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
 from functools import lru_cache, partial
@@ -18,6 +16,7 @@ from courtside_dynamics.experiments import (
     records,
     selection_probe,
     serve_analysis,
+    study_cli,
     swing_analysis,
     swing_replay,
 )
@@ -150,6 +149,8 @@ def _expand(episode: Row) -> dict[str, list[Row]]:
 def summarize(data: Row) -> Row:
     """Recount each point opportunity once and each complete episode separately."""
     originals = [ep["original"] for ep in data["isolated"]]
+    if any(ep["changed_steps"] != 0 for ep in originals):
+        raise ValueError("baseline actions changed")
     serve_analysis.analyze_policy("original", originals, seed_start=START)
     original = [ep["points"] for ep in originals]
     expanded = [_expand(ep) for ep in data["isolated"]]
@@ -169,6 +170,12 @@ def summarize(data: Row) -> Row:
     if any(set(ep) != set(ARMS) for ep in data["continuous"]):
         raise ValueError("incomplete continuous comparison")
     batches = {name: [ep[name] for ep in data["continuous"]] for name in ARMS}
+    for name, episodes in batches.items():
+        limit = 0 if name == "100" else HORIZON
+        for episode in episodes:
+            count = episode["changed_steps"]
+            if type(count) is not int or not 0 <= count <= limit:
+                raise ValueError("invalid number of changed actions")
     arms = {
         name: serve_analysis.analyze_policy(name, episodes, seed_start=START + EPISODES)
         for name, episodes in batches.items()
@@ -186,22 +193,11 @@ def summarize(data: Row) -> Row:
 
 
 def freeze(root: Path, study: Path) -> str:
-    plan = _registration(study)
-    digest = records.canonical_sha256(plan)
-    root.mkdir(parents=True, exist_ok=False)
-    records.write_json_atomic(
-        root / "plan.json",
-        {"registration": plan, "frozen_at": records.utc_now(), "sha256": digest},
-    )
-    return digest
+    return study_cli.write_plan(root, _registration(study))
 
 
 def _digest(root: Path) -> str:
-    frozen = records.read_json_object(root / "plan.json")
-    plan = frozen["registration"]
-    if records.canonical_sha256(plan) != frozen["sha256"] or plan["design"] != design():
-        raise ValueError("unexpected swing registration")
-    return frozen["sha256"]
+    return study_cli.read_plan(root, design())["sha256"]
 
 
 def _report(root: Path, digest: str) -> Row:
@@ -249,24 +245,7 @@ def recount(root: Path) -> Row:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    actions = parser.add_subparsers(dest="action", required=True)
-    for action in ("freeze", "run", "recount"):
-        command = actions.add_parser(action)
-        command.add_argument("directory", type=Path)
-        if action != "recount":
-            command.add_argument("--study", type=Path, required=True)
-        if action == "run":
-            command.add_argument("--workers", type=int, choices=range(1, 5), default=1)
-    args = parser.parse_args()
-    if args.action == "freeze":
-        print(freeze(args.directory, args.study))
-        return
-    if args.action == "run":
-        report = run(args.directory, args.study, args.workers)
-    else:
-        report = recount(args.directory)
-    print(json.dumps(report, indent=2, allow_nan=False))
+    study_cli.command(__doc__, freeze, run, recount)
 
 
 if __name__ == "__main__":
