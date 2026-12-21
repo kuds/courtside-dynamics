@@ -126,7 +126,7 @@ def _run(
     commands = {
         "ruff": ["-m", "ruff", "check", "."],
         "mypy": ["-m", "mypy"],
-        "pytest": ["-m", "pytest"],  # Includes the CI streams.
+        "pytest": ["-m", "pytest", "-n", "2"],  # Match CI, including its streams.
         "full": ["tools/golden_digest.py", "--full"],
         "recipes": ["tools/recipe_snapshot.py"],
         "trainer": [
