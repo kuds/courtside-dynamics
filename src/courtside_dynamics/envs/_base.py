@@ -81,6 +81,28 @@ def finite_positive(name: str, value: float) -> float:
     return result
 
 
+BALL_WORLD_SPIN_NAMES = tuple(f"ball_world_spin_{axis}" for axis in "xyz")
+
+
+def ball_world_spin(
+    data: mujoco.MjData, qposadr: int, dofadr: int, *, normalize_quaternion: bool = False
+) -> np.ndarray:
+    """Rotate the free ball's body-local angular velocity into world coordinates.
+
+    Use the integrated pose. The derived MuJoCo body fields can still refer
+    to the previous substep after mj_step. WallBall perturbs every reset
+    coordinate, so normalize its quaternion on a private copy as mj_forward
+    does when computing the body transform.
+    """
+    rotation = data.qpos[qposadr + 3 : qposadr + 7]
+    if normalize_quaternion:
+        rotation = rotation.copy()
+        mujoco.mju_normalize4(rotation)
+    result = np.empty(3, dtype=np.float64)
+    mujoco.mju_rotVecQuat(result, data.qvel[dofadr + 3 : dofadr + 6], rotation)
+    return result
+
+
 def piecewise_targets(
     normalized: np.ndarray,
     low: np.ndarray,

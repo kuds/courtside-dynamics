@@ -28,7 +28,9 @@ from gymnasium import utils
 from courtside_dynamics.assets import asset_path
 from courtside_dynamics.envs import _linalg
 from courtside_dynamics.envs._base import (
+    BALL_WORLD_SPIN_NAMES,
     CourtsideMujocoEnv,
+    ball_world_spin,
     finite_nonnegative,
     finite_positive,
 )
@@ -104,6 +106,7 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
 
         ball_joint = self.model.joint("ball_freejoint")
         self._ball_qposadr = int(ball_joint.qposadr[0])
+        self._ball_dofadr = int(ball_joint.dofadr[0])
         self._ball_geom_id = int(self.model.geom("ball_geom").id)
         self._paddle_geom_id = int(self.model.geom("paddle_geom").id)
         compiled_actions = tuple(
@@ -555,9 +558,7 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
         "slider_y_qvel",
         "slider_z_qpos",
         "slider_z_qvel",
-        "ball_wx",
-        "ball_wy",
-        "ball_wz",
+        *BALL_WORLD_SPIN_NAMES,
         "contact_latched",
         "contact_candidate",
         "contact_force_qualified",
@@ -589,7 +590,7 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
                     "slider_y",
                     "slider_z",
                 ),
-                np.asarray(ball.qvel[3:6]),
+                ball_world_spin(self.data, self._ball_qposadr, self._ball_dofadr),
                 np.array(
                     [
                         float(self._contact_latched),

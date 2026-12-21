@@ -32,7 +32,9 @@ from gymnasium.spaces import Box
 
 from courtside_dynamics.assets import asset_path
 from courtside_dynamics.envs._base import (
+    BALL_WORLD_SPIN_NAMES,
     CourtsideMujocoEnv,
+    ball_world_spin,
     piecewise_targets,
 )
 from courtside_dynamics.envs._serve import (
@@ -154,7 +156,7 @@ def _racket_names(player: str) -> tuple[str, ...]:
 _BALL_OBSERVATION_NAMES: Final = (
     *(f"ball_position_{axis}" for axis in "xyz"),
     *(f"ball_linear_velocity_{axis}" for axis in "xyz"),
-    *(f"ball_angular_velocity_{axis}" for axis in "xyz"),
+    *BALL_WORLD_SPIN_NAMES,
 )
 
 _RELATIVE_OBSERVATION_NAMES: Final = tuple(
@@ -233,7 +235,7 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Cooperate as two physical G1 humanoids to sustain a legal rally."""
 
     task_id = "humanoid-tennis-coop/2"
-    observation_id = "humanoid-tennis-coop-observation/1"
+    observation_id = "humanoid-tennis-coop-observation/2"
 
     action_layout: Final[CentralizedActionLayout] = UNITREE_G1_ACTION_LAYOUT
     action_names: Final = HUMANOID_TENNIS_ACTION_NAMES
@@ -1541,7 +1543,8 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
                 racket_a,
                 racket_b,
                 ball_qpos,
-                ball_qvel,
+                ball_qvel[:3],
+                ball_world_spin(self.data, self._ball_qposadr, self._ball_dofadr),
                 relative,
                 self._rally_observation(self._state_machine.snapshot()),
                 np.asarray(self._event_sampler.markov_state(), dtype=np.float64),

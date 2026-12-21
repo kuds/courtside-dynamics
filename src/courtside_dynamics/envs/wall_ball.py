@@ -145,7 +145,9 @@ from gymnasium.spaces import Box
 from courtside_dynamics.assets import asset_path
 from courtside_dynamics.envs import _linalg
 from courtside_dynamics.envs._base import (
+    BALL_WORLD_SPIN_NAMES,
     CourtsideMujocoEnv,
+    ball_world_spin,
     finite_nonnegative,
     piecewise_targets,
 )
@@ -635,11 +637,8 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         #   instantaneous position/velocity.
         # - The relative xyz spares the policy from learning the
         #   joint→world mapping by hand.
-        # - The ball's angular velocity (the free joint's rotational
-        #   DOFs) exposes spin: with sliding friction on every ball
-        #   contact, spin changes rebound direction, so two balls with
-        #   identical position+velocity but different spin behave
-        #   differently.
+        # - World-frame spin changes the rebound direction through
+        #   sliding friction, even at identical positions and velocities.
         # - stall_progress is _steps_since_event / stall_steps: the
         #   stall cut is *penalized*, so the clock that triggers the
         #   fine must be visible to the policy being fined.
@@ -2293,7 +2292,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         "paddle_hit_since_last_wall",
         "floor_bounce_count",
         "paddle_to_ball_dx", "paddle_to_ball_dy", "paddle_to_ball_dz",
-        "ball_wx", "ball_wy", "ball_wz",
+        *BALL_WORLD_SPIN_NAMES,
         "stall_progress",
         "pending_advance",
         "recoverable_bounce_eligible",
@@ -2311,7 +2310,6 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         rel = ball_pos - paddle_head_pos
         gate_open = np.array([float(self._paddle_hit_since_last_wall)])
         floor_bounces = np.array([float(self.floor_bounce_count)])
-        # Free-joint qvel is [vx, vy, vz, wx, wy, wz]; [3:6] is spin.
         ball_qvel = np.asarray(self.data.joint("ball_x").qvel)
         stall_progress = np.array(
             [min(1.0, self._steps_since_event / max(1, self.stall_steps))]
@@ -2332,7 +2330,12 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
                 gate_open,
                 floor_bounces,
                 rel,
-                ball_qvel[3:6],
+                ball_world_spin(
+                    self.data,
+                    self._ball_qposadr,
+                    self._ball_dofadr,
+                    normalize_quaternion=True,
+                ),
                 stall_progress,
                 pending_advance,
                 recoverable_bounce_eligible,
