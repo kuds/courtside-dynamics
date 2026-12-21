@@ -84,6 +84,22 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Freeze the PPO pilot before training
+
+Use the [pilot protocol](paddle_ppo_pilot.md) to freeze the software,
+host, training recipe, seed ledger and analysis. Benchmark first.
+Two independent pilots must each reach a 50% first legal hit rate
+on fresh B-served points. One split allows a single third attempt.
+Two passes are required before three independent replications.
+The replication threshold is 10% receiving points with two legal
+hits in every run. Invalid evidence pauses the decision. The protected
+holdout stays sealed. Even successful replication requires a separate
+decision before any larger campaign.
+
+The training wrapper and closing safety callback are specific to this
+experiment. With the default trainer, all 96 recipe resolutions and
+all four trainer comparisons stayed unchanged.
+
 ### Proceed to a bounded PPO pilot · Engineering checks passed
 
 The [control ledger and pipeline checks](paddle_validation.md) reproduce
