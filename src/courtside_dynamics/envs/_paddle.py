@@ -1,26 +1,9 @@
-"""The calibrated 3-DoF paddle interface, as a composable unit.
+"""Calibrated three-axis paddle shared by WallBall and both court players.
 
-WallBall's paddle earned its calibrations one campaign at a time — the
-piecewise normalized-target mapping around a movable home pivot, the
-world-space x coordinate contract, the target-clamping fence, and the
-schedulable slide damping whose terminal velocity (force cap / damping)
-IS the era's power ceiling. The PaddleTennis design doc says this
-paddle "transfers as-is", and the two-paddle court needs TWO instances;
-this module packages the machinery so the paddle court composes it
-instead of copy-pasting ~300 lines out of ``wall_ball.py``.
-
-Semantics are deliberately identical to ``WallBallEnv``'s paddle
-handling (same validation rules, same fence-clamps-the-target contract,
-same damping restore-on-None), and a drift test pins this class's
-control mapping bit-for-bit against the live ``WallBallEnv`` so the two
-implementations cannot diverge while ``WallBallEnv``'s internals await
-the mechanical delegation onto this class.
-
-Coordinate contract: everything public is **world-space x** (and raw
-joint coordinates for y/z, whose XML ranges are symmetric); the
-``qpos``-space conversion through the compiled body origin happens once
-at construction, exactly like ``WallBallEnv`` resolves
-``paddle_home_x``.
+The caller chooses a world-space x mapping. A normalized action targets
+a position around a movable home pivot. An optional fence clamps that
+target without changing the scale. Joint damping controls the power
+ceiling and can be restored to the compiled XML value.
 """
 from __future__ import annotations
 
@@ -83,15 +66,7 @@ class PaddleInterface:
         self._dofadrs = tuple(
             int(model.joint(name).dofadr[0]) for name in self.joint_names
         )
-        # Baseline damping captured AT CONSTRUCTION, so a later
-        # ``set_damping(None)`` restores it exactly. On a fresh model
-        # this is the XML value (the WallBall contract); on a model
-        # whose damping was already overridden before construction --
-        # e.g. an interface built over a live WallBallEnv with
-        # ``paddle_joint_damping`` set -- the baseline is that
-        # override, and the delegation must construct the interface
-        # BEFORE applying the env's own override to preserve
-        # restore-to-XML semantics.
+        # Capture the compiled damping before applying any override.
         self._xml_damping = tuple(
             float(model.dof_damping[dofadr]) for dofadr in self._dofadrs
         )
@@ -118,8 +93,8 @@ class PaddleInterface:
             ]
         )
         self._physical_world_range = (
-            self._x_origin + ctrl_low[0],
-            self._x_origin + ctrl_high[0],
+            self._x_origin + float(ctrl_low[0]),
+            self._x_origin + float(ctrl_high[0]),
         )
         self._control_low = ctrl_low
         self._control_high = ctrl_high
@@ -167,108 +142,99 @@ class PaddleInterface:
         """Convert a world x to the x slide's qpos coordinate."""
         return float(world_x) - self._x_origin
 
-    # -- schedulable knobs (the WallBall property-setter semantics) -------
+    @property
+    def reachable_world_range(self) -> tuple[float, float]:
+        """Project the calibrated x controls back to the current world lane."""
+        low = float(self._x_origin + self._control_low[0])
+        high = float(self._x_origin + self._control_high[0])
+        if self._x_fence is not None:
+            low = max(low, self._x_fence[0])
+            high = min(high, self._x_fence[1])
+        return low, high
+
+    def reset_x(
+        self, qpos: np.ndarray, init_qpos: np.ndarray, *, start_x: float | None
+    ) -> None:
+        """Keep the sampled x noise while relocating the home pose.
+
+        An explicit start can be anywhere in the physical workspace.
+        Otherwise clamp to the configured action range. Enforce the
+        current fence in either case.
+        """
+        index = self._x_qposadr
+        noise = qpos[index] - init_qpos[index]
+        if start_x is None:
+            start = self._control_home[0]
+            low, high = self._control_low[0], self._control_high[0]
+        else:
+            start = self.qpos_x_for_world(start_x)
+            low, high = map(self.qpos_x_for_world, self.physical_world_range)
+        if self._x_fence is not None:
+            low = max(low, self.qpos_x_for_world(self._x_fence[0]))
+            high = min(high, self.qpos_x_for_world(self._x_fence[1]))
+        qpos[index] = np.clip(start + noise, low, high)
+
+    def _world_range(
+        self, name: str, value: tuple[float, float]
+    ) -> tuple[float, float]:
+        if len(value) != 2:
+            raise ValueError(f"{name} must contain two values")
+        low, high = float(value[0]), float(value[1])
+        if not np.isfinite((low, high)).all():
+            raise ValueError(f"{name} must be finite")
+        if low >= high:
+            raise ValueError(f"{name} must be strictly increasing")
+        physical = self.physical_world_range
+        if low < physical[0] - 1e-9 or high > physical[1] + 1e-9:
+            raise ValueError(
+                f"{name} must stay within the physical world-space range "
+                f"{physical}, got {(low, high)}"
+            )
+        return low, high
+
+    # -- schedulable knobs ------------------------------------------------
 
     def set_x_target_range(
         self, value: tuple[float, float] | None
     ) -> None:
-        """Re-map the x action span (``None`` = full physical range).
+        """Use the full physical workspace by default on a fresh court.
 
-        Also re-validates home containment, mirroring the WallBall
-        constructor's ordering.
-
-        DIVERGENCE NOTE for the planned WallBall delegation:
-        ``WallBallEnv`` resolves ``paddle_x_target_range=None`` to its
-        FROZEN historical default (-4.7, 0.3), deliberately NOT the
-        physical workspace (the 0.25.0 extension widened the XML while
-        freezing action semantics). Here ``None`` means the full
-        physical range -- the right contract for a fresh court. The
-        delegation must therefore resolve WallBall's default
-        explicitly before constructing this interface; forwarding
-        ``None`` through would silently rescale every recipe's x
-        mapping.
+        WallBall supplies its explicit historical range, even on the
+        wider true-baseline XML.
         """
-        if value is not None:
-            if len(value) != 2:
-                raise ValueError(
-                    "paddle_x_target_range must contain two values"
-                )
-            if not (float(value[0]) < float(value[1])):
-                raise ValueError(
-                    "paddle_x_target_range must be strictly increasing"
-                )
-        tolerance = 1e-9
-        physical = self._physical_world_range
         target = (
-            physical
+            self._physical_world_range
             if value is None
-            else (float(value[0]), float(value[1]))
+            else self._world_range("paddle_x_target_range", value)
         )
-        if (
-            target[0] < physical[0] - tolerance
-            or target[1] > physical[1] + tolerance
-        ):
-            raise ValueError(
-                "paddle_x_target_range must stay within the physical "
-                f"world-space range {physical}, got {target}"
-            )
-        if not (
-            target[0] - tolerance <= self._home_x <= target[1] + tolerance
-        ):
-            raise ValueError(
-                "paddle_home_x must lie inside paddle_x_target_range; "
-                f"got home {self._home_x} and range {target}"
-            )
+        self._check_home(self._home_x, target)
         self._x_target_range = target
         self._control_low[0] = target[0] - self._x_origin
         self._control_high[0] = target[1] - self._x_origin
         self._control_home[0] = self._home_x - self._x_origin
 
-    def set_home_x(self, value: float) -> None:
-        """Move the mapping pivot, keeping the derived arrays in step.
-
-        The 0.22.0 lesson behind WallBall's property: a home the
-        mapping does not follow is a silent no-op that collapses part
-        of the action range onto a fence edge.
-        """
-        home = float(value)
+    @staticmethod
+    def _check_home(home: float, target: tuple[float, float]) -> None:
         if not np.isfinite(home):
             raise ValueError("paddle_home_x must be finite")
-        tolerance = 1e-9
-        target = self._x_target_range
-        if not (
-            target[0] - tolerance <= home <= target[1] + tolerance
-        ):
+        if not target[0] - 1e-9 <= home <= target[1] + 1e-9:
             raise ValueError(
                 "paddle_home_x must lie inside paddle_x_target_range; "
                 f"got home {home} and range {target}"
             )
+
+    def set_home_x(self, value: float) -> None:
+        """Move the mapping pivot and its derived control together."""
+        home = float(value)
+        self._check_home(home, self._x_target_range)
         self._home_x = home
         self._control_home[0] = home - self._x_origin
 
     def set_fence(self, value: tuple[float, float] | None) -> None:
         """Clamp x position targets to a world-space window."""
-        if value is None:
-            self._x_fence = None
-            return
-        if len(value) != 2:
-            raise ValueError("paddle_x_fence must contain two values")
-        fence = (float(value[0]), float(value[1]))
-        if not np.isfinite(fence).all():
-            raise ValueError("paddle_x_fence must be finite")
-        if fence[0] >= fence[1]:
-            raise ValueError("paddle_x_fence must be strictly increasing")
-        tolerance = 1e-9
-        physical = self._physical_world_range
-        if (
-            fence[0] < physical[0] - tolerance
-            or fence[1] > physical[1] + tolerance
-        ):
-            raise ValueError(
-                "paddle_x_fence must stay within the physical "
-                f"world-space range {physical}, got {fence}"
-            )
-        self._x_fence = fence
+        self._x_fence = (
+            None if value is None else self._world_range("paddle_x_fence", value)
+        )
 
     def set_damping(self, value: float | None) -> None:
         """Override the slide damping (``None`` restores the XML value).
@@ -299,9 +265,7 @@ class PaddleInterface:
     def targets(self, normalized: np.ndarray) -> np.ndarray:
         """Map a normalized [-1, 1]^3 action to this paddle's ctrl values.
 
-        Bit-identical to ``WallBallEnv._action_to_controls`` (pinned by
-        a drift test): clip, piecewise map around home, then fence-clamp
-        the x *target*.
+        Clip, map around home, then fence-clamp the x target.
         """
         normalized = np.asarray(normalized, dtype=np.float64)
         if normalized.shape != (3,):

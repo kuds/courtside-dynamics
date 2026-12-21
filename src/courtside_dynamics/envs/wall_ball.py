@@ -149,8 +149,8 @@ from courtside_dynamics.envs._base import (
     CourtsideMujocoEnv,
     ball_world_spin,
     finite_nonnegative,
-    piecewise_targets,
 )
+from courtside_dynamics.envs._paddle import PaddleInterface
 
 # Cartesian bounds for "ball is still in play". Outside these, the
 # episode terminates. Paddle starts near x=-2, wall sits at x=4, so
@@ -270,8 +270,6 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
             raise ValueError(
                 "wall_reward_increment must be finite and non-negative"
             )
-        if not np.isfinite(paddle_home_x):
-            raise ValueError("paddle_home_x must be finite")
         if not np.isfinite(return_shaping_scale) or return_shaping_scale < 0:
             raise ValueError(
                 "return_shaping_scale must be finite and non-negative"
@@ -320,98 +318,12 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
             raise ValueError(
                 "first_hit_bonus must be finite and nonnegative"
             )
-        if paddle_joint_damping is not None and (
-            not np.isfinite(paddle_joint_damping) or paddle_joint_damping <= 0.0
-        ):
-            raise ValueError(
-                "paddle_joint_damping must be None or finite and positive"
-            )
         self.serve_start_x = serve_start_x
         if not np.isfinite(ball_in_play_min_x) or ball_in_play_min_x >= 0.0:
             raise ValueError(
                 "ball_in_play_min_x must be finite and negative (it is the "
                 "deep edge of the in-play volume, behind the paddle)"
             )
-        resolved_fence: tuple[float, float] | None = None
-        if paddle_x_fence is not None:
-            if len(paddle_x_fence) != 2:
-                raise ValueError("paddle_x_fence must contain two values")
-            resolved_fence = (
-                float(paddle_x_fence[0]),
-                float(paddle_x_fence[1]),
-            )
-            if not np.isfinite(resolved_fence).all():
-                raise ValueError("paddle_x_fence must be finite")
-            if resolved_fence[0] >= resolved_fence[1]:
-                raise ValueError("paddle_x_fence must be strictly increasing")
-        resolved_target_range: tuple[float, float] | None = None
-        if paddle_x_target_range is not None:
-            if len(paddle_x_target_range) != 2:
-                raise ValueError("paddle_x_target_range must contain two values")
-            resolved_target_range = (
-                float(paddle_x_target_range[0]),
-                float(paddle_x_target_range[1]),
-            )
-            if not np.isfinite(resolved_target_range).all():
-                raise ValueError("paddle_x_target_range must be finite")
-            if resolved_target_range[0] >= resolved_target_range[1]:
-                raise ValueError(
-                    "paddle_x_target_range must be strictly increasing"
-                )
-
-        utils.EzPickle.__init__(
-            self,
-            episode_len=episode_len,
-            min_force=min_force,
-            serve_speed=serve_speed,
-            serve_lob=serve_lob,
-            serve_speed_jitter=serve_speed_jitter,
-            serve_vy_min=serve_vy_min,
-            serve_vy_max=serve_vy_max,
-            paddle_hit_bonus=paddle_hit_bonus,
-            track_shaping_scale=track_shaping_scale,
-            out_of_bounds_penalty=out_of_bounds_penalty,
-            double_bounce_penalty=double_bounce_penalty,
-            stall_penalty=stall_penalty,
-            style_violation_penalty=style_violation_penalty,
-            floor_bounce_min_speed=floor_bounce_min_speed,
-            stall_steps=stall_steps,
-            rally_style=rally_style,
-            paddle_home_x=paddle_home_x,
-            paddle_x_target_range=resolved_target_range,
-            recovery_reset_probability=float(recovery_reset_probability),
-            post_bounce_reset_fraction=float(post_bounce_reset_fraction),
-            recoverable_bounce_bonus=float(recoverable_bounce_bonus),
-            recoverable_bounce_lateral_limit=float(
-                recoverable_bounce_lateral_limit
-            ),
-            early_touch_penalty=(
-                None
-                if early_touch_penalty is None
-                else float(early_touch_penalty)
-            ),
-            weak_return_penalty=(
-                None
-                if weak_return_penalty is None
-                else float(weak_return_penalty)
-            ),
-            first_hit_bonus=float(first_hit_bonus),
-            paddle_joint_damping=(
-                None
-                if paddle_joint_damping is None
-                else float(paddle_joint_damping)
-            ),
-            serve_start_x=float(serve_start_x),
-            paddle_start_x=(
-                None if paddle_start_x is None else float(paddle_start_x)
-            ),
-            paddle_x_fence=resolved_fence,
-            ball_in_play_min_x=float(ball_in_play_min_x),
-            court_style=court_style,
-            wall_reward_increment=float(wall_reward_increment),
-            return_shaping_scale=float(return_shaping_scale),
-            **kwargs,
-        )
 
         for name, value in (
             ("min_force", min_force),
@@ -470,8 +382,6 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
             self.live_settings = self.live_settings - {
                 "recovery_reset_probability", "post_bounce_reset_fraction"
             }
-        self.paddle_home_x = float(paddle_home_x)
-        self.paddle_x_target_range = resolved_target_range
         self.recovery_reset_probability = float(recovery_reset_probability)
         self.post_bounce_reset_fraction = float(post_bounce_reset_fraction)
         self.recoverable_bounce_bonus = float(recoverable_bounce_bonus)
@@ -507,15 +417,6 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # Once per episode -- a per-cycle payment would let a
         # drop-and-retry dribble farm it.
         self.first_hit_bonus = float(first_hit_bonus)
-        # ``None`` keeps the shared XML's slide damping (5, the open/volley
-        # calibration). Presets override per-instance: the servo's kv acts
-        # inside the +/-100 N force clamp, so a pegged actuator's terminal
-        # velocity is 100/damping -- at 5 that allows 20 m/s bang-bang
-        # swings whose fast, flat returns rebound too deep to recover.
-        # WallBallBaseline sets 8 (12.5 m/s cap, ~15% slower returns).
-        # A property so a curriculum can reschedule it mid-run; before the
-        # model exists this only records the value.
-        self.paddle_joint_damping = paddle_joint_damping
         # Floor-marking presentation (render-only; see
         # _refresh_court_markers). Validated via the property setter.
         self.court_style = court_style
@@ -526,14 +427,6 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # pending, never clawed back); counters reset with the episode,
         # so recovery fragments cannot farm the escalator.
         self.wall_reward_increment = float(wall_reward_increment)
-        # World-space clamp on the x position target, decoupled from the
-        # action mapping: the mapping (paddle_x_target_range) stays fixed
-        # for a whole run so action semantics never drift, while the fence
-        # confines where targets may land -- without it a policy receives
-        # the deep serve, then sprints forward and rallies front-court,
-        # and an annealed depth would only ever govern the first exchange.
-        # Range-validated against the physical workspace after model load.
-        self._paddle_x_fence = resolved_fence
         # Deep edge of the in-play volume. A module-level constant for a
         # decade of shallow eras (-6.0 leaves 1.3 m behind the old -4.7
         # workspace); the 0.25.0 true-baseline era plays to -8.2, whose
@@ -657,24 +550,6 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
             **kwargs,
         )
 
-        # Capture the XML's compiled damping before any override so a
-        # later ``paddle_joint_damping = None`` can restore it exactly.
-        self._xml_paddle_damping = {
-            joint_name: float(
-                self.model.dof_damping[
-                    int(self.model.joint(joint_name).dofadr[0])
-                ]
-            )
-            for joint_name in (
-                "paddle_slide_x",
-                "paddle_slide_y",
-                "paddle_slide_z",
-            )
-        }
-        # Re-assign through the property now that the model exists: this
-        # writes the override (or the XML default) into dof_damping.
-        self.paddle_joint_damping = self.paddle_joint_damping
-
         # MuJoCo exposes the position actuators' physical qpos ranges as
         # its default action space. The policy API stays normalized and
         # centred on the home pose: zero targets qpos=0 even though the
@@ -691,65 +566,83 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
             shape=(len(self.action_names),),
             dtype=np.float32,
         )
-        self._control_low = self.model.actuator_ctrlrange[:, 0].copy()
-        self._control_high = self.model.actuator_ctrlrange[:, 1].copy()
-        self._control_home = np.zeros(self.model.nu, dtype=np.float64)
 
-        # ``paddle_home_x`` and ``paddle_x_target_range`` are public
-        # world-space coordinates. Convert them to the x slide's qpos space
-        # only after MuJoCo has compiled the model. This lets recipes move and
-        # restrict the paddle without editing the shared XML or changing the
-        # policy's normalized three-action interface.
+        # WallBall keeps its historical action span on the wider XML.
+        # The two-paddle court uses each slide's full range instead.
         mujoco.mj_forward(self.model, self.data)
-        x_joint = self.data.joint("paddle_slide_x")
-        self._paddle_x_qposadr = int(self.model.joint("paddle_slide_x").qposadr[0])
-        self._paddle_x_origin = float(
-            self.data.body("paddle_head").xpos[0] - x_joint.qpos[0]
+        self._paddle = PaddleInterface(
+            self.model,
+            self.data,
+            home_x=paddle_home_x,
+            x_target_range=(
+                _DEFAULT_PADDLE_X_TARGET_RANGE
+                if paddle_x_target_range is None
+                else paddle_x_target_range
+            ),
+            x_fence=paddle_x_fence,
+            joint_damping=paddle_joint_damping,
         )
+        self.paddle_start_x = paddle_start_x
         # World x of the wall body, cached for the outgoing-leg shaping.
         # Only differences of (wall_x - ball_x) are ever used, so the
         # body-centre-vs-face offset cancels and never needs modelling.
         self._wall_x = float(self.data.body("wall").xpos[0])
-        physical_world_range = (
-            self._paddle_x_origin + float(self._control_low[0]),
-            self._paddle_x_origin + float(self._control_high[0]),
+
+        utils.EzPickle.__init__(
+            self,
+            episode_len=episode_len,
+            min_force=min_force,
+            serve_speed=serve_speed,
+            serve_lob=serve_lob,
+            serve_speed_jitter=serve_speed_jitter,
+            serve_vy_min=serve_vy_min,
+            serve_vy_max=serve_vy_max,
+            paddle_hit_bonus=paddle_hit_bonus,
+            track_shaping_scale=track_shaping_scale,
+            out_of_bounds_penalty=out_of_bounds_penalty,
+            double_bounce_penalty=double_bounce_penalty,
+            stall_penalty=stall_penalty,
+            style_violation_penalty=style_violation_penalty,
+            floor_bounce_min_speed=floor_bounce_min_speed,
+            stall_steps=stall_steps,
+            rally_style=rally_style,
+            paddle_home_x=paddle_home_x,
+            paddle_x_target_range=(
+                None if paddle_x_target_range is None else self.paddle_x_target_range
+            ),
+            recovery_reset_probability=float(recovery_reset_probability),
+            post_bounce_reset_fraction=float(post_bounce_reset_fraction),
+            recoverable_bounce_bonus=float(recoverable_bounce_bonus),
+            recoverable_bounce_lateral_limit=float(
+                recoverable_bounce_lateral_limit
+            ),
+            early_touch_penalty=(
+                None
+                if early_touch_penalty is None
+                else float(early_touch_penalty)
+            ),
+            weak_return_penalty=(
+                None
+                if weak_return_penalty is None
+                else float(weak_return_penalty)
+            ),
+            first_hit_bonus=float(first_hit_bonus),
+            paddle_joint_damping=(
+                None
+                if paddle_joint_damping is None
+                else float(paddle_joint_damping)
+            ),
+            serve_start_x=float(serve_start_x),
+            paddle_start_x=(
+                None if paddle_start_x is None else float(paddle_start_x)
+            ),
+            paddle_x_fence=self.paddle_x_fence,
+            ball_in_play_min_x=float(ball_in_play_min_x),
+            court_style=court_style,
+            wall_reward_increment=float(wall_reward_increment),
+            return_shaping_scale=float(return_shaping_scale),
+            **kwargs,
         )
-        target_world_range = (
-            _DEFAULT_PADDLE_X_TARGET_RANGE
-            if resolved_target_range is None
-            else resolved_target_range
-        )
-        tolerance = 1e-9
-        if (
-            target_world_range[0] < physical_world_range[0] - tolerance
-            or target_world_range[1] > physical_world_range[1] + tolerance
-        ):
-            raise ValueError(
-                "paddle_x_target_range must stay within the physical "
-                f"world-space range {physical_world_range}, got "
-                f"{target_world_range}"
-            )
-        if not (
-            target_world_range[0] - tolerance
-            <= self.paddle_home_x
-            <= target_world_range[1] + tolerance
-        ):
-            raise ValueError(
-                "paddle_home_x must lie inside paddle_x_target_range; "
-                f"got home {self.paddle_home_x} and range "
-                f"{target_world_range}"
-            )
-        self._control_low[0] = target_world_range[0] - self._paddle_x_origin
-        self._control_high[0] = target_world_range[1] - self._paddle_x_origin
-        self._control_home[0] = self.paddle_home_x - self._paddle_x_origin
-        self.paddle_x_target_range = target_world_range
-        # Fence and paddle start are validated against the *physical*
-        # workspace (not the possibly narrower mapping range): the fence
-        # deliberately confines a full-workspace mapping, and a curriculum
-        # start position may sit anywhere the paddle can physically be.
-        self._paddle_x_world_range = physical_world_range
-        self.paddle_x_fence = self._paddle_x_fence
-        self.paddle_start_x = paddle_start_x
 
         # Court markings are render-only sites (sites never generate
         # contacts). The style-visibility lists are DERIVED from the
@@ -896,11 +789,11 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
 
     @paddle_start_x.setter
     def paddle_start_x(self, value: float | None) -> None:
-        low, high = self._paddle_x_world_range
+        low, high = self._paddle.physical_world_range
         if value is not None and not low - 1e-9 <= value <= high + 1e-9:
             raise ValueError(
                 "paddle_start_x must lie inside the physical world-space "
-                f"range {self._paddle_x_world_range}, got {value}"
+                f"range {self._paddle.physical_world_range}, got {value}"
             )
         self._paddle_start_x = None if value is None else float(value)
 
@@ -917,99 +810,34 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
     @property
     def paddle_joint_damping(self) -> float | None:
         """Per-instance paddle slide damping; ``None`` keeps the XML value."""
-        return self._paddle_joint_damping
+        return self._paddle.joint_damping
 
     @paddle_joint_damping.setter
     def paddle_joint_damping(self, value: float | None) -> None:
-        if value is not None and (
-            not np.isfinite(value) or float(value) <= 0.0
-        ):
-            raise ValueError(
-                "paddle_joint_damping must be None or finite and positive"
-            )
-        self._paddle_joint_damping = None if value is None else float(value)
-        model = getattr(self, "model", None)
-        if model is None:
-            # Constructor path: the value is applied once the model exists.
-            return
-        for joint_name, xml_default in self._xml_paddle_damping.items():
-            dofadr = int(model.joint(joint_name).dofadr[0])
-            model.dof_damping[dofadr] = (
-                xml_default
-                if self._paddle_joint_damping is None
-                else self._paddle_joint_damping
-            )
+        self._paddle.set_damping(value)
+
+    @property
+    def paddle_x_target_range(self) -> tuple[float, float]:
+        """Fixed action span for this task, in world coordinates."""
+        return self._paddle.x_target_range
 
     @property
     def paddle_x_fence(self) -> tuple[float, float] | None:
-        """World-space clamp on the x position target; ``None`` disables."""
-        return self._paddle_x_fence
+        """Curriculum clamp on the decoded target."""
+        return self._paddle.x_fence
 
     @paddle_x_fence.setter
     def paddle_x_fence(self, value: tuple[float, float] | None) -> None:
-        if value is None:
-            self._paddle_x_fence = None
-            return
-        if len(value) != 2:
-            raise ValueError("paddle_x_fence must contain two values")
-        fence = (float(value[0]), float(value[1]))
-        if not np.isfinite(fence).all():
-            raise ValueError("paddle_x_fence must be finite")
-        if fence[0] >= fence[1]:
-            raise ValueError("paddle_x_fence must be strictly increasing")
-        world_range = getattr(self, "_paddle_x_world_range", None)
-        if world_range is not None:
-            tolerance = 1e-9
-            if (
-                fence[0] < world_range[0] - tolerance
-                or fence[1] > world_range[1] + tolerance
-            ):
-                raise ValueError(
-                    "paddle_x_fence must stay within the physical "
-                    f"world-space range {world_range}, got {fence}"
-                )
-        self._paddle_x_fence = fence
+        self._paddle.set_fence(value)
 
     @property
     def paddle_home_x(self) -> float:
-        """World x that a zero x-action maps to (the action map's pivot).
-
-        A plain attribute until 0.22.0, which made a curriculum stage
-        that moved it a **silent no-op**: ``_control_home[0]`` is derived
-        once during setup, and ``set_wrapper_attr(..., force=False)``
-        reports success for any existing attribute, so the gate would
-        advance while the action map stayed pinned to the old pivot.
-        Run 20260727_004014 hit the consequence -- with home at -1.7 and
-        the final fence at (-4.7, -3.0), 71.7% of the x action range
-        collapsed onto the fence's front edge. The setter keeps the
-        derived control pivot in step so a stage may re-centre it.
-        """
-        return self._paddle_home_x
+        """The movable pivot for normalized x actions, in world coordinates."""
+        return self._paddle.home_x
 
     @paddle_home_x.setter
     def paddle_home_x(self, value: float) -> None:
-        home = float(value)
-        if not np.isfinite(home):
-            raise ValueError("paddle_home_x must be finite")
-        # Both guards read attributes that do not exist yet on the first
-        # assignment inside __init__; the constructor performs the same
-        # range check and the first pivot computation itself.
-        target_range = getattr(self, "paddle_x_target_range", None)
-        if target_range is not None:
-            tolerance = 1e-9
-            if not (
-                target_range[0] - tolerance
-                <= home
-                <= target_range[1] + tolerance
-            ):
-                raise ValueError(
-                    "paddle_home_x must lie inside paddle_x_target_range; "
-                    f"got home {home} and range {target_range}"
-                )
-        self._paddle_home_x = home
-        control_home = getattr(self, "_control_home", None)
-        if control_home is not None:
-            control_home[0] = home - self._paddle_x_origin
+        self._paddle.set_home_x(value)
 
     # Court markings (see assets/wall_ball.xml), all render-only sites.
     # The preset-dependent diagnostic markers are rewritten from the
@@ -1088,11 +916,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
             self.model.site_pos[site_id][0] = float(x)
             _show(name, visible and diagnostic)
 
-        lane = self.paddle_x_target_range
-        # Resolved to the physical range in __init__ before the first
-        # call; only the pre-resolution annotation admits None.
-        assert lane is not None
-        lane_low, lane_high = lane
+        lane_low, lane_high = self.paddle_x_target_range
         _place("court_line_lane_min", lane_low)
         _place("court_line_lane_max", lane_high)
         _place("court_line_home", self.paddle_home_x)
@@ -1243,17 +1067,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         vx = float(velocity[0])
         if vx >= -1e-9:
             return 0.0
-        # Ball position is world-space; actuator limits are slide-joint qpos.
-        # Convert the resolved workspace back to world coordinates before
-        # projecting, and reject a bounce that is already behind the entire
-        # paddle lane (the ball is travelling toward decreasing x).
-        back_x = float(self._paddle_x_origin + self._control_low[0])
-        front_x = float(self._paddle_x_origin + self._control_high[0])
-        if self._paddle_x_fence is not None:
-            # The reachable region -- and therefore the placement target
-            # this score projects to -- is the fence, not the mapping.
-            back_x = max(back_x, self._paddle_x_fence[0])
-            front_x = min(front_x, self._paddle_x_fence[1])
+        back_x, front_x = self._paddle.reachable_world_range
         ball_x = float(position[0])
         if ball_x < back_x:
             return 0.0
@@ -1265,38 +1079,8 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         return float(np.clip(1.0 - abs(projected_y) / limit, 0.0, 1.0))
 
     def _action_to_controls(self, action: np.ndarray) -> np.ndarray:
-        """Map normalized x/y/z targets to physical slide coordinates.
-
-        Mapping each half of the action range independently keeps action
-        zero at the qpos=0 home pose despite asymmetric x/z limits.
-        Finite out-of-range inputs are clipped, matching Gymnasium's
-        bounded action-space convention.
-        """
-        normalized = np.asarray(action, dtype=np.float64)
-        if normalized.shape != self.action_space.shape:
-            raise ValueError(
-                f"action must have shape {self.action_space.shape}, "
-                f"got {normalized.shape}"
-            )
-        if not bool(np.isfinite(normalized).all()):
-            raise ValueError("action must contain only finite values")
-        normalized = np.clip(normalized, -1.0, 1.0)
-        targets = piecewise_targets(
-            normalized,
-            self._control_low,
-            self._control_home,
-            self._control_high,
-        )
-        if self._paddle_x_fence is not None:
-            # The fence clamps the *target*, not the mapping: in-window
-            # actions mean exactly the same thing at every curriculum
-            # stage, and only where out-of-window targets saturate moves.
-            targets[0] = np.clip(
-                targets[0],
-                self._paddle_x_fence[0] - self._paddle_x_origin,
-                self._paddle_x_fence[1] - self._paddle_x_origin,
-            )
-        return targets
+        """Map the policy's normalized action to physical slide coordinates."""
+        return self._paddle.targets(action)
 
     def _step_mujoco_simulation(self, ctrl, n_frames):
         """Step the physics one substep at a time, tracking contact events.
@@ -2171,37 +1955,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
                 self._reset_mode = _RESET_INCOMING_WALL
 
         qpos, qvel = self._noisy_init_state()
-        # Move the *actual* reset pose to the configured start (the mapping
-        # home unless a curriculum sets paddle_start_x), retaining the same
-        # small randomized offset used by every other joint. Merely
-        # remapping action zero would leave the baseline paddle at the old
-        # front-court XML pose for its first control frame.
-        x_noise = (
-            qpos[self._paddle_x_qposadr]
-            - self.init_qpos[self._paddle_x_qposadr]
-        )
-        if self.paddle_start_x is None:
-            start_qpos = self._control_home[0]
-            start_low = self._control_low[0]
-            start_high = self._control_high[0]
-        else:
-            # An explicit start is validated against -- and clamps to --
-            # the *physical* workspace, not the possibly narrower action
-            # mapping: a curriculum may deliberately start the paddle
-            # outside the mapping's lane.
-            start_qpos = self.paddle_start_x - self._paddle_x_origin
-            start_low = self._paddle_x_world_range[0] - self._paddle_x_origin
-            start_high = self._paddle_x_world_range[1] - self._paddle_x_origin
-        if self._paddle_x_fence is not None:
-            start_low = max(
-                start_low, self._paddle_x_fence[0] - self._paddle_x_origin
-            )
-            start_high = min(
-                start_high, self._paddle_x_fence[1] - self._paddle_x_origin
-            )
-        qpos[self._paddle_x_qposadr] = np.clip(
-            start_qpos + x_noise, start_low, start_high
-        )
+        self._paddle.reset_x(qpos, self.init_qpos, start_x=self.paddle_start_x)
 
         if self._reset_mode == _RESET_NORMAL:
             # Serve: throw the ball *toward* the paddle (negative x) with a

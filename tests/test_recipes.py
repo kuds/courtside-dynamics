@@ -1828,7 +1828,7 @@ def test_wall_ball_depth_curriculum_config_builds_and_stages_apply(
         assert env.paddle_home_x == -3.65
         zero_action_x = (
             env._action_to_controls(np.zeros(3, dtype=np.float32))[0]
-            + env._paddle_x_origin
+            + env.model.body("paddle_base").pos[0]
         )
         assert zero_action_x == pytest.approx(-3.65)
     finally:
