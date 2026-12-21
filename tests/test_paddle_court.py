@@ -2,10 +2,8 @@
 
 Three concerns, in dependency order:
 
-1. ``PaddleInterface`` is the canonical calibrated-paddle
-   implementation; a drift test pins its control mapping bit-for-bit
-   against the live ``WallBallEnv`` until WallBall's internals are
-   mechanically delegated onto it.
+1. The shared ``PaddleInterface`` preserves WallBall's calibrated
+   control mapping and each court player's distinct physical range.
 2. The prototype scene wires the probe-frozen court through the shared
    rules/events machinery without robots.
 3. Probe P4 (design_paddle_tennis.md §6): a mirrored state produces
@@ -29,95 +27,67 @@ from courtside_dynamics.envs._paddle_court import (
 from courtside_dynamics.envs.tennis_rules import CourtSide
 
 
-def _wall_ball_interface(env: WallBallEnv) -> PaddleInterface:
-    unwrapped = env.unwrapped
-    return PaddleInterface(
-        unwrapped.model,
-        unwrapped.data,
-        home_x=unwrapped.paddle_home_x,
-        x_target_range=unwrapped.paddle_x_target_range,
-        x_fence=unwrapped.paddle_x_fence,
-        joint_damping=unwrapped.paddle_joint_damping,
-    )
-
-
-class TestPaddleInterfaceDrift:
-    """Pin the extracted interface to WallBallEnv's live behavior."""
+class TestPaddleInterface:
+    """Independent reference for the WallBall mapping before delegation."""
 
     @pytest.mark.parametrize(
-        "env_kwargs",
+        ("kwargs", "lane", "home", "fence"),
         [
-            {},
-            {
-                "paddle_home_x": -2.5,
-                "paddle_x_target_range": (-4.0, 0.0),
-                "paddle_x_fence": (-3.5, -1.0),
-                "paddle_joint_damping": 8.0,
-            },
+            ({}, (-4.7, 0.3), -1.7, None),
+            (
+                {
+                    "paddle_home_x": -2.5,
+                    "paddle_x_target_range": (-4.0, 0.0),
+                    "paddle_x_fence": (-3.5, -1.0),
+                    "paddle_joint_damping": 8.0,
+                },
+                (-4.0, 0.0), -2.5, (-3.5, -1.0),
+            ),
+            (
+                {"paddle_x_target_range": (-8.2, 0.3)},
+                (-8.2, 0.3), -1.7, None,
+            ),
         ],
-        ids=["default", "fenced"],
+        ids=["default", "fenced", "true-baseline"],
     )
-    def test_control_mapping_matches_wall_ball(self, env_kwargs):
-        env = WallBallEnv(**env_kwargs)
-        try:
-            interface = _wall_ball_interface(env)
+    def test_wall_ball_control_calibration(self, kwargs, lane, home, fence):
+        with WallBallEnv(**kwargs) as env:
+            assert env.paddle_x_target_range == lane
+            assert env._paddle.physical_world_range == pytest.approx((-8.2, 0.3))
+            assert env.paddle_home_x == home
+            assert env.paddle_x_fence == fence
+            origin = -1.7
+            low = np.array([lane[0] - origin, -3.0, -0.9])
+            high = np.array([lane[1] - origin, 3.0, 2.0])
             rng = np.random.default_rng(7)
-            actions = [
-                np.zeros(3),
-                np.ones(3),
-                -np.ones(3),
-                *(rng.uniform(-1.2, 1.2, size=3) for _ in range(50)),
-            ]
-            for action in actions:
-                expected = env.unwrapped._action_to_controls(
-                    action.astype(np.float32)
-                )
-                produced = interface.targets(action.astype(np.float32))
-                assert np.array_equal(expected, produced), action
-        finally:
-            env.close()
+            actions = np.vstack([
+                np.repeat(np.linspace(-1, 1, 5)[:, None], 3, axis=1),
+                rng.uniform(-1.2, 1.2, size=(50, 3)),
+            ]).astype(np.float32)
+            for target_home in (home, -2.8):
+                env.paddle_home_x = target_home
+                pivot = np.array([target_home - origin, 0.0, 0.0])
+                for action in actions:
+                    value = np.clip(action.astype(np.float64), -1.0, 1.0)
+                    span = np.where(value >= 0, high - pivot, pivot - low)
+                    expected = pivot + value * span
+                    if fence is not None:
+                        expected[0] = np.clip(
+                            expected[0], fence[0] - origin, fence[1] - origin
+                        )
+                    np.testing.assert_array_equal(env._action_to_controls(action), expected)
 
-    def test_world_space_views_match_wall_ball(self):
-        env = WallBallEnv(paddle_home_x=-2.5)
-        try:
-            unwrapped = env.unwrapped
-            interface = _wall_ball_interface(env)
-            assert interface.home_x == unwrapped.paddle_home_x
-            assert (
-                interface.x_target_range == unwrapped.paddle_x_target_range
-            )
-            assert (
-                interface.physical_world_range
-                == unwrapped._paddle_x_world_range
-            )
-            assert interface.qpos_x_for_world(
-                unwrapped.paddle_home_x
-            ) == pytest.approx(float(unwrapped._control_home[0]))
-        finally:
-            env.close()
-
-    def test_moving_home_keeps_the_mapping_in_step_with_wall_ball(self):
-        """The 0.22.0 silent-no-op class: a home move must re-derive the
-        mapping pivot in both implementations identically."""
-        env = WallBallEnv()
-        try:
-            interface = _wall_ball_interface(env)
-            env.unwrapped.paddle_home_x = -2.8
-            interface.set_home_x(-2.8)
-            rng = np.random.default_rng(3)
-            for _ in range(25):
-                action = rng.uniform(-1.0, 1.0, size=3).astype(np.float32)
-                assert np.array_equal(
-                    env.unwrapped._action_to_controls(action),
-                    interface.targets(action),
-                )
-        finally:
-            env.close()
+    def test_wall_ball_default_and_full_range_are_distinct(self):
+        with WallBallEnv() as env:
+            physical = PaddleInterface(env.model, env.data, home_x=-1.7)
+            assert physical.x_target_range == physical.physical_world_range
+            assert env.paddle_x_target_range == (-4.7, 0.3)
+            assert physical.x_target_range[0] < env.paddle_x_target_range[0]
 
     def test_validation_matches_wall_ball_contracts(self):
         env = WallBallEnv()
         try:
-            interface = _wall_ball_interface(env)
+            interface = env._paddle
             with pytest.raises(ValueError, match="must stay within"):
                 interface.set_x_target_range((-9.0, 0.3))
             with pytest.raises(ValueError, match="must lie inside"):
@@ -452,3 +422,40 @@ class TestP3Harness:
             np.array([-1.7, 0.0, 1.2]),
         )
         assert charging[0] > 0.0
+
+
+@pytest.mark.parametrize("side", list(CourtSide))
+def test_probe_and_live_court_share_physical_channels_and_controls(side):
+    """Both sides keep their own XML limits and the same local calibration."""
+    from courtside_dynamics.envs import PaddleTennisEnv
+    from courtside_dynamics.envs._paddle_court import PADDLE_COURT_OBSERVATION_NAMES
+
+    scene = PaddleCourtScene()
+    with PaddleTennisEnv() as env:
+        env.reset(seed=42)
+        assert env.observation_names[:24] == PADDLE_COURT_OBSERVATION_NAMES
+        offset = 0 if side is CourtSide.A else 3
+        sign = 1 if side is CourtSide.A else -1
+        for value in (-1.0, -0.5, 0.0, 0.5, 1.0):
+            action = np.full(3, value)
+            action.flags.writeable = False
+            env._apply_side_action(side, action)
+            measured = scene.apply_action(side, action)
+            np.testing.assert_array_equal(env.data.ctrl[offset : offset + 3], measured)
+            expected = np.array([
+                sign * (4.7 if value < 0 else 1.6), sign * 3.0, 0.9 if value < 0 else 2.0
+            ]) * value
+            np.testing.assert_allclose(measured, expected, atol=1e-14, rtol=0)
+
+        for _ in range(8):
+            env.step(np.array([0.1, 0.2, -0.1]))
+            # Match the cached body poses as well as qpos and qvel.
+            mujoco.mj_forward(env.model, env.data)
+            scene.data.qpos[:] = env.data.qpos
+            scene.data.qvel[:] = env.data.qvel
+            mujoco.mj_forward(scene.model, scene.data)
+            before = scene.data.qvel.copy()
+            np.testing.assert_array_equal(
+                scene.observation(side), env.observation_for_side(side)[:24]
+            )
+            np.testing.assert_array_equal(scene.data.qvel, before)
