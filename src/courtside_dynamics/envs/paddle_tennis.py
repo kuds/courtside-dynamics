@@ -91,7 +91,6 @@ from courtside_dynamics.envs._paddle_court import (
     scripted_ground_opponent,
     scripted_lead_charge_opponent,
 )
-from courtside_dynamics.envs._serve import mirror_for_side
 from courtside_dynamics.envs._tennis_events import (
     TENNIS_CONTACT_CHANNELS,
     SubstepTennisEventSampler,
