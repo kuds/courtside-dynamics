@@ -27,6 +27,7 @@ import mujoco
 import numpy as np
 
 from courtside_dynamics.assets import asset_path
+from courtside_dynamics.envs import _linalg
 from courtside_dynamics.envs._paddle import PaddleInterface
 from courtside_dynamics.envs._serve import (
     mirror_for_side,
@@ -146,7 +147,7 @@ class PaddleCourtServe:
             self.start_distance_from_net, self.lateral_position, self.height
         )
         farthest = np.abs(offset) + self.position_noise
-        if np.linalg.norm(farthest) < SERVE_CLEARANCE:
+        if _linalg.norm(farthest) < SERVE_CLEARANCE:
             raise ValueError("serve noise box cannot clear the home paddle")
 
     @staticmethod
@@ -161,7 +162,7 @@ class PaddleCourtServe:
         for _ in range(SERVE_REDRAWS + 1):
             position, velocity = self.draw(serving_side, rng)
             delta = self._home_offset(*position)
-            if np.linalg.norm(delta) >= SERVE_CLEARANCE:
+            if _linalg.norm(delta) >= SERVE_CLEARANCE:
                 return position, velocity
         raise ValueError("serve could not clear the home paddle after retries")
 
