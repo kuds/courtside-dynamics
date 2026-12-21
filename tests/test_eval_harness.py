@@ -129,11 +129,8 @@ def test_harness_equals_every_in_loop_evaluation_bit_for_bit(tiny_runs, algo):
         # Every metric column, compared as floats parsed from the CSV
         # (which writes repr, so a float round-trips exactly).
         assert metrics == expected, entry.timestep
-        if algo == "PPO":
-            assert n_updates == float(entry.n_updates)
-        else:
-            assert n_updates is None
-            assert isinstance(entry.n_updates, int)
+        assert isinstance(entry.n_updates, int)
+        assert n_updates == float(entry.n_updates)
 
 
 @pytest.mark.parametrize("algo", ["SAC", "PPO"])

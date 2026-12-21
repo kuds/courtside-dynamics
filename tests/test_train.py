@@ -479,12 +479,12 @@ def test_train_closes_its_sb3_logger(tmp_path, monkeypatch):
     train_module = importlib.import_module("courtside_dynamics.training.train")
     created = []
 
-    class _TrackedLogger(train_module.Logger):
+    class _TrackedLogger(train_module._TrainingLogger):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             created.append(self)
 
-    monkeypatch.setattr(train_module, "Logger", _TrackedLogger)
+    monkeypatch.setattr(train_module, "_TrainingLogger", _TrackedLogger)
 
     def assert_closed(logger):
         kinds = {type(fmt) for fmt in logger.output_formats}
@@ -1254,23 +1254,6 @@ def test_warm_start_supports_ppo_and_sac_family_only(tmp_path):
         _prepare_warm_start(cfg)
 
 
-def test_reward_eval_episodes_requires_headline_selection(tmp_path):
-    """Trimming the reward eval stream is only legal when it is
-    reporting-only; without headline selection that stream owns
-    best-model selection and must keep the full episode count."""
-    cfg = TrainConfig(
-        env_fn=lambda: BallBalanceEnv(episode_len=12),
-        algo="PPO",
-        total_timesteps=8,
-        log_dir=str(tmp_path / "target"),
-        info_dict_eval=False,
-        reward_eval_episodes=5,
-        model_kwargs={"n_steps": 8, "batch_size": 4, "n_epochs": 1},
-    )
-    with pytest.raises(ValueError, match="headline-metric selection"):
-        train(cfg)
-
-
 def test_run_summary_surfaces_headline_metric(tmp_path):
     """With ``headline_key`` set, the stage summary reports the metric's
     ``_ep_mean`` series: its last value and its own best (which need not
@@ -1617,9 +1600,9 @@ def test_final_info_eval_owns_evaluations_npz_when_reward_stream_retired(
     assert payload["results"].shape[1] == 2
     assert (payload["ep_lengths"] > 0).all()
 
-    # Both stream sizes are now part of the run's provenance snapshot.
+    # Only the surviving stream has a configurable budget.
     config = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
-    assert "reward_eval_episodes" in config["train_config"]
+    assert "reward_eval_episodes" not in config["train_config"]
     assert "final_eval_episodes" in config["train_config"]
 
 
@@ -1677,7 +1660,6 @@ def test_info_eval_owns_evaluations_npz_under_headline_selection_without_final_s
             tmp_path,
             final_info_eval=False,
             n_eval_episodes=3,
-            reward_eval_episodes=1,
         )
     )
     assert eval_cb_constructed == []
@@ -1687,21 +1669,12 @@ def test_info_eval_owns_evaluations_npz_under_headline_selection_without_final_s
 
 
 def test_merged_stream_gets_the_full_episode_budget(tmp_path):
-    """A merged stream is sized by n_eval_episodes, not the // 2 sample.
-
-    Mirrors the depth recipe's shape (n_eval_episodes 30 with
-    reward_eval_episodes 5): the retired reward stream's small budget must
-    NOT cap the surviving stream, because that stream is then the only one
-    scoring the campaign's goal task. The old split sizing would have
-    given max(n // 2, reward_eval_episodes) = 2 here.
-    """
     import numpy as np
 
     train(
         _merged_eval_cfg(
             tmp_path,
             n_eval_episodes=4,
-            reward_eval_episodes=1,
             total_timesteps=400,
             eval_freq=200,
         )
@@ -1778,14 +1751,7 @@ def test_no_merge_without_headline_selection(tmp_path):
 
 
 def test_config_json_records_every_train_config_data_field(tmp_path):
-    """``config.json``'s ``train_config`` block is hand-maintained.
-
-    A new ``TrainConfig`` field is therefore silently absent from every
-    run's provenance snapshot until someone remembers to add it --
-    ``reward_eval_episodes`` was missing for its whole life, so a run's
-    artifacts could not say whether its reward stream rolled 5 episodes or
-    30. Pin the coverage so the next field cannot drift the same way.
-    """
+    """Pin coverage so a new TrainConfig field cannot silently go unrecorded."""
     import dataclasses
 
     # The only fields deliberately absent from the block.
@@ -3088,7 +3054,7 @@ def test_a_guard_firing_at_the_final_evaluation_completes_the_budget(tmp_path):
     assert model.num_timesteps == 400
     reason = _summary_field(tmp_path, "Stop reason")
     assert reason.startswith(
-        "full_budget: trained all 400 steps; the stop condition also held at "
+        "full_budget: collected all 400 steps. The stop condition held at "
         "the final evaluation (early_stop_patience: no improvement in"
     )
     assert _summary_field(tmp_path, "Status") == "completed"
@@ -3113,7 +3079,7 @@ def test_the_reward_path_stop_at_the_final_evaluation_completes_the_budget(
     assert model.num_timesteps == 600
     record = json.loads((tmp_path / "run_record.json").read_text())
     assert record["status"] == "completed"
-    assert record["stop_reason"].startswith("full_budget: trained all 600 steps")
+    assert record["stop_reason"].startswith("full_budget: collected all 600 steps")
     assert "no new best mean reward" in record["stop_reason"]
 
 
@@ -3241,8 +3207,6 @@ _GATE = {
 @pytest.mark.parametrize(
     "overrides, error, message",
     [
-        ({"reward_eval_episodes": 0}, ValueError, "reward_eval_episodes must be"),
-        ({"reward_eval_episodes": 5}, ValueError, "requires headline-metric"),
         (
             {"headline_key": "steps_alive", "final_eval_episodes": 0},
             ValueError,
@@ -3931,9 +3895,7 @@ def _recorded_selection_kwargs(monkeypatch, cfg) -> dict[str, Any]:
 
 
 def test_sac_stop_warmups_are_wired_as_before(tmp_path, monkeypatch):
-    """The floor is on-policy only: an SAC run's warm-ups are today's,
-    including the ones derived from a schedule, and its evaluations
-    record no update count."""
+    """The update floor applies to PPO. SAC retains its scheduled warm-ups."""
     cfg = _dead_signal_cfg(
         tmp_path / "run",
         algo="SAC",
@@ -3959,7 +3921,7 @@ def test_sac_stop_warmups_are_wired_as_before(tmp_path, monkeypatch):
     assert kwargs["degenerate_min_evals"] == 3
     assert kwargs["early_stop_patience"] == 3
     assert kwargs["early_stop_min_evals"] == 7
-    assert kwargs["record_n_updates"] is False
+    assert kwargs["record_n_updates"] is True
     config = json.loads((tmp_path / "run" / "config.json").read_text())
     assert config["resolved_training"]["policy_update_floor_evals"] is None
     # The reachability record reads the warm-ups the callbacks got.
@@ -4052,10 +4014,164 @@ def test_reward_selected_ppo_patience_warmup_is_floored(tmp_path, monkeypatch):
     assert ppo["max_no_improvement_evals"] == sac["max_no_improvement_evals"] == 2
 
 
-def test_sac_eval_info_csv_has_no_update_rows(tmp_path):
+def test_sac_eval_info_csv_counts_updates_before_current_rollout(tmp_path):
     train(_merged_eval_cfg(tmp_path, total_timesteps=200))
     assert _eval_info_series(tmp_path, "steps_alive_ep_mean")
-    assert not _eval_info_series(tmp_path, "n_updates")
+    assert _eval_info_series(tmp_path, "n_updates") == [(200, 183.0)]
+
+
+@pytest.mark.parametrize(
+    "algo,headline,final",
+    [
+        ("SAC", True, False),
+        ("PPO", True, True),
+        ("SAC", False, True),
+    ],
+)
+def test_progress_and_tensorboard_publish_every_evaluation_together(
+    tmp_path, algo, headline, final
+):
+    """Independent reward and info batches must share a row and timestamp."""
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+
+    model = train(
+        _merged_eval_cfg(
+            tmp_path,
+            algo=algo,
+            n_eval_episodes=4,
+            headline_key="steps_alive" if headline else None,
+            final_info_eval=final,
+            final_eval_episodes=3 if final else None,
+            total_timesteps=160,
+            eval_freq=40,
+            model_kwargs=(
+                {"n_steps": 40, "batch_size": 20, "n_epochs": 1}
+                if algo == "PPO"
+                else {"learning_starts": 200, "buffer_size": 256}
+            ),
+        )
+    )
+    root = tmp_path / "metrics"
+    steps = [40, 80, 120, 160]
+    with (root / "progress.csv").open() as stream:
+        rows = [r for r in csv.DictReader(stream) if r.get("eval/mean_reward")]
+    assert [int(r["time/total_timesteps"]) for r in rows] == steps
+    tb = EventAccumulator(str(root / "tensorboard")).Reload()
+
+    def check(key, expected):
+        assert [float(r[key]) for r in rows] == pytest.approx(expected)
+        events = tb.Scalars(key)
+        assert [event.step for event in events] == steps
+        assert [event.value for event in events] == pytest.approx(expected)
+
+    updates = [0, 1, 2, 3] if algo == "PPO" else [0] * 4
+    assert model._n_updates == (4 if algo == "PPO" else 0)
+    with np.load(root / "evaluations.npz") as payload:
+        assert list(payload["timesteps"]) == steps
+        check("eval/mean_reward", payload["results"].mean(axis=1).tolist())
+        check("eval/mean_ep_length", payload["ep_lengths"].mean(axis=1).tolist())
+        check("eval/n_episodes", [payload["results"].shape[1]] * len(steps))
+        check("eval/n_updates", updates)
+
+    for prefix in ("eval_info", "eval_info_final") if final else ("eval_info",):
+        with (root / f"{prefix}.csv").open() as stream:
+            history = list(csv.DictReader(stream))
+        assert sorted({int(r["timestep"]) for r in history}) == steps
+        episodes = 3 if prefix == "eval_info_final" else (4 if headline else 1)
+        check(f"{prefix}/n_episodes", [episodes] * len(steps))
+        check(f"{prefix}/n_updates", updates)
+        for metric in ("episode_reward_mean", "episode_length", "steps_alive_ep_mean"):
+            series = [r for r in history if r["metric"] == metric]
+            assert [int(r["timestep"]) for r in series] == steps
+            check(f"{prefix}/{metric}", [float(r["value"]) for r in series])
+
+
+@pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
+def test_salvage_flushes_completed_evaluation_before_extra_callback_error(
+    tmp_path, error
+):
+    class _RaiseAfterEvaluation(BaseCallback):
+        def _on_step(self):
+            if self.num_timesteps == 40:
+                raise error("extra callback failed")
+            return True
+
+    cfg = _merged_eval_cfg(
+        tmp_path,
+        total_timesteps=80,
+        eval_freq=40,
+        headline_key=None,
+        n_eval_episodes=2,
+        extra_callbacks=(_RaiseAfterEvaluation(),),
+        model_kwargs={"learning_starts": 200, "buffer_size": 128},
+    )
+    if error is RuntimeError:
+        with pytest.raises(error, match="extra callback failed"):
+            train(cfg)
+    else:
+        train(cfg)
+    with (tmp_path / "metrics/progress.csv").open() as stream:
+        rows = [r for r in csv.DictReader(stream) if r.get("eval/mean_reward")]
+    assert [r["time/total_timesteps"] for r in rows] == ["40"]
+    assert rows[0]["eval_info/steps_alive_ep_mean"]
+    assert rows[0]["eval_info_final/steps_alive_ep_mean"]
+    assert int(rows[0]["eval/n_episodes"]) == 2
+    assert float(rows[0]["eval/n_updates"]) == 0
+
+
+def test_sac_exit_flushes_update_after_last_evaluation(tmp_path):
+    model = train(
+        _merged_eval_cfg(
+            tmp_path,
+            total_timesteps=40,
+            eval_freq=40,
+            model_kwargs={"learning_starts": 38, "buffer_size": 64},
+        )
+    )
+    with (tmp_path / "metrics/progress.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    updates = [int(row["train/n_updates"]) for row in rows if row.get("train/n_updates")]
+    assert updates == [1, 2] and model._n_updates == 2
+    assert _eval_info_series(tmp_path, "n_updates") == [(40, 1.0)]
+    assert [float(r["eval/n_updates"]) for r in rows if r.get("eval/n_updates")] == [1]
+
+
+def test_sac_full_budget_guard_reports_collected_steps_and_zero_updates(tmp_path, capsys):
+    from courtside_dynamics.recipes import build_train_config
+
+    settings = tmp_path / "stop.toml"
+    settings.write_text(
+        "[train.algo.sac.model_kwargs]\nbuffer_size=1024\n[env]\nepisode_len=40\n"
+    )
+    root = tmp_path / "run"
+    cfg = build_train_config(
+        "PaddleTennis",
+        log_dir=str(root),
+        config_file=settings,
+        seed=42,
+        record_video=False,
+        eval_n_envs=1,
+        total_timesteps=512,
+        eval_freq=512,
+        n_eval_episodes=2,
+        checkpoint_freq=0,
+        checkpoint_diagnosis=None,
+        snapshot_evals=False,
+        verbose=0,
+        early_stop_degenerate_evals=1,
+    )
+    model = train(cfg)
+    assert model.num_timesteps == 512 and model._n_updates == 0
+    assert "Collected 512 steps. SB3 n_updates 0." in capsys.readouterr().out
+    record = json.loads((root / "run_record.json").read_text())
+    assert record["stop_reason"].startswith("full_budget: collected all 512 steps")
+    assert record["selection"]["n_updates"] == record["budget"]["n_updates"] == 0
+    assert _eval_info_series(root, "n_updates") == [(512, 0.0)]
+    with (root / "metrics/progress.csv").open() as stream:
+        [row] = [r for r in csv.DictReader(stream) if r.get("eval/mean_reward")]
+    assert int(row["time/total_timesteps"]) == 512
+    assert float(row["eval/n_updates"]) == 0
+    assert int(row["eval/n_episodes"]) == 2
 
 
 @pytest.mark.parametrize(
@@ -5471,14 +5587,14 @@ def test_train_runs_each_family_end_to_end(tmp_path, algo):
     assert meta["selection_keys"][0] == "steps_alive_ep_mean"
     assert meta["eval_seed"] == 14_000
     eval_rows = (tmp_path / "metrics" / "eval_info.csv").read_text()
-    assert (",n_updates," in eval_rows) is on_policy
-    # The update count behind the selected policy (on-policy only):
-    # evaluation 1, after 3 rollouts of 2 epochs.
+    assert ",n_updates," in eval_rows
+    # At step 32 PPO has run 3 rollouts of 2 epochs. SAC has updated
+    # at steps 17 through 31.
     if on_policy:
         assert meta["n_updates"] == 6
         assert "Best model:     step 32, SB3 n_updates 6 (" in summary
     else:
-        assert "n_updates" not in meta
+        assert meta["n_updates"] == 15
     # progress.csv carries every update's train/* row, the last one
     # included (SB3 only dumps it with the next rollout's row).
     with open(tmp_path / "metrics" / "progress.csv") as stream:

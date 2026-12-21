@@ -445,10 +445,6 @@ def _tennis_curriculum_extra_cfg(
         # against single-batch flukes under stage 2's randomized feeds
         # and is kept uniform as cheap future-proofing.
         "confirm_best_eval": True,
-        # With headline selection the reward EvalCallback stream is
-        # reporting-only; 5 episodes keep evaluations.npz alive while the
-        # info-dict stream takes the full 20 for selection.
-        "reward_eval_episodes": 5,
         "phase_key": "rally_phase",
         "phase_labels": {
             0: "initial_feed",
@@ -1291,13 +1287,6 @@ RECIPES: dict[str, Recipe] = {
                 ),
             },
             "final_info_eval": True,
-            # The reward EvalCallback stream is reporting-only under
-            # headline selection yet historically rolled the full 30
-            # episodes every 25k steps; across run 20260721_004722 the
-            # three eval streams together cost about as many env steps
-            # as the 3M training steps. 5 episodes keep evaluations.npz
-            # alive and return the wall clock to training.
-            "reward_eval_episodes": 5,
             "phase_key": "rally_phase",
             "phase_labels": {
                 0: "await_bounce",
@@ -1451,13 +1440,6 @@ RECIPES: dict[str, Recipe] = {
                 "episode_rally_returns_a",
                 "episode_legal_hit_count_a",
             ),
-            # The reward EvalCallback stream is reporting-only under
-            # headline selection, yet rolled the full 30 episodes on
-            # the same distribution as the selection stream: 60 x 1500
-            # eval steps per 25k training steps before confirm_best
-            # (review §4.3/§7.2; WallBall precedent). 5 episodes keep
-            # evaluations.npz alive.
-            "reward_eval_episodes": 5,
             # Paired evaluation (review §4.1): setting reset options
             # opts the recipe in, so a seeded run derives eval_seed =
             # seed + EVAL_SEED_OFFSET (train.resolve_eval_seed) and
@@ -1833,9 +1815,7 @@ def _make_goal_rally(base: Recipe) -> Recipe:
         "seed_start": 30_000,
         "oracle_probes": ({"lead_charge": 3.0},),
     }
-    # Training and evaluation are the same distribution, so the second
-    # info-eval stream would duplicate the matched one; the reward
-    # EvalCallback (5 episodes) keeps evaluations.npz alive instead.
+    # The matched stream covers this task and owns evaluations.npz.
     extra_cfg["final_info_eval"] = False
     extra_cfg["final_eval_episodes"] = None
     eval_env_overrides = dict(goal)

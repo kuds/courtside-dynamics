@@ -2451,7 +2451,6 @@ def test_score_paddle_stage_scores_a_real_ppo_checkpoint(tmp_path):
         video_freq=0,
         record_video=False,
         n_eval_episodes=1,
-        reward_eval_episodes=1,
         env_fn=make_env_fn("PaddleTennis", env_overrides=short),
         eval_env_fn=make_eval_env_fn("PaddleTennis", env_overrides=short),
         model_kwargs={**profile, "n_steps": 32, "batch_size": 32, "n_epochs": 1},

@@ -473,8 +473,8 @@ def selection_from_best_model_meta(
     run from before the reward path wrote one). A reward-selected
     save's meta gives ``keys`` ``["mean_reward"]`` (SB3's reward
     evaluator chose it; :data:`REWARD_SELECTED`). ``n_updates`` is the
-    SB3 update count behind the selecting evaluation (on-policy runs
-    record it; ``None`` otherwise).
+    SB3 update count behind the selecting evaluation, or ``None`` when
+    the producer did not record it.
 
     With ``directory`` (the meta's own), the meta's sha256 bindings are
     checked against the files there (:func:`best_model_meta_unbound`).

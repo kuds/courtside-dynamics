@@ -368,7 +368,7 @@ def evaluate(
     ``protocol`` is an :class:`EvalProtocol` or a registered id. The
     row is what ``InfoDictEvalCallback`` computes for an evaluation
     (its ``eval_info.csv`` row without the context metrics and the
-    on-policy ``n_updates`` row). ``block`` is ``"standard"`` or
+    ``n_updates`` row). ``block`` is ``"standard"`` or
     ``"confirm"`` (the confirmation block, ``confirm_seed_offset`` on).
     See :func:`score_model` for the seed block, ``algo``, ``device``,
     ``n_envs``, and ``raw_observations``.

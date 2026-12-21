@@ -153,8 +153,8 @@ class _SaveBestOnNewBest(BaseCallback):
     ``best_model_meta.json`` (``meta_path``) binds the pair by sha256
     and records the save's step, as the headline evaluator's meta does,
     marked ``"selected_by": "reward"`` with SB3's ``mean_reward`` as its
-    one selection key (and, with ``record_n_updates``, an on-policy
-    run's SB3 update count). SB3 appends the evaluation to
+    one selection key and, with ``record_n_updates``, the SB3 update
+    count. SB3 appends the evaluation to
     ``evaluations.npz`` before it calls this callback, so after an
     interrupt inside a save the series' best is a step no file holds:
     the summary, the run record and the harness read the step
@@ -1472,20 +1472,6 @@ class TrainConfig:
         instead of a second stage table — but the stock probes are
         index-calibrated, so failures warn rather than abort unless
         ``enforce`` is set. Requires ``performance_gate`` with stages.
-    reward_eval_episodes:
-        Episode count for the reward-only ``EvalCallback`` stream. Only
-        settable when a headline metric owns selection (otherwise that
-        stream IS selection and must keep the full ``n_eval_episodes``).
-        Under headline selection the stream is reporting-only
-        (``evaluations.npz`` + ``eval/mean_reward``), yet historically
-        still rolled the full 30 episodes every ``eval_freq`` — in run
-        20260721_004722 the three 30-episode eval streams together cost
-        about as many env steps as the 3M training steps themselves.
-        ``None`` (default) keeps ``n_eval_episodes``.
-
-        Ignored when ``final_info_eval`` is also on: the two streams roll
-        the *same* distribution, so the reward evaluator is retired
-        entirely and ``final_eval_episodes`` sizes the surviving stream.
     final_eval_episodes:
         Episode count for the ``final_info_eval`` stream. ``None``
         (default) resolves to the full ``n_eval_episodes`` when the reward
@@ -1702,7 +1688,6 @@ class TrainConfig:
     # CheckpointCallback (requires checkpoint_freq > 0).
     checkpoint_diagnosis: Mapping[str, Any] | None = None
     final_info_eval: bool = False
-    reward_eval_episodes: int | None = None
     final_eval_episodes: int | None = None
     # Parsed TOML run-configuration file (courtside_dynamics.run_config
     # .RunFileConfig), attached by build_train_config(config_file=...)
@@ -2468,7 +2453,6 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
     misconfigured retry overwrote the earlier attempt's provenance and
     moved its logs before failing.
     """
-    headline_selection = bool(cfg.info_dict_eval and cfg.headline_key)
     if cfg.early_stop_patience is not None:
         if isinstance(cfg.early_stop_patience, bool) or not isinstance(
             cfg.early_stop_patience, int
@@ -2511,16 +2495,6 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
             raise ValueError(
                 f"degenerate_min_evals must be nonnegative, got "
                 f"{cfg.degenerate_min_evals}"
-            )
-    if cfg.reward_eval_episodes is not None:
-        if not _positive_int(cfg.reward_eval_episodes):
-            raise ValueError("reward_eval_episodes must be a positive integer")
-        if not headline_selection:
-            raise ValueError(
-                "reward_eval_episodes requires headline-metric "
-                "selection (info_dict_eval + headline_key): without "
-                "it the reward eval stream owns best-model selection "
-                "and must keep the full n_eval_episodes"
             )
     if cfg.final_eval_episodes is not None:
         if not _positive_int(cfg.final_eval_episodes):
@@ -2640,38 +2614,55 @@ def _validate_worker_and_stop_config(cfg: TrainConfig) -> None:
         )
 
 
-def _on_policy_updates(cfg: TrainConfig, model: BaseAlgorithm) -> int | None:
-    """A PPO-family model's SB3 ``_n_updates`` for the run summary.
-
-    SB3 counts optimization epochs there (``n_epochs`` per rollout).
-    ``None`` for the SAC family, so its summary is unchanged (PPO plan
-    Step 5 gates the zero-update warning on the PPO family).
-    """
-    if _algo_family(cfg.algo) != "PPO":
-        return None
-    return int(getattr(model, "_n_updates", 0))
-
-
-def _dump_final_update_logs(model: BaseAlgorithm) -> None:
-    """Write an on-policy run's last update metrics to its logger.
-
-    SB3's on-policy ``learn()`` dumps the logger before each
-    ``train()``, so an update's ``train/*`` metrics reach
-    ``progress.csv`` with the next rollout's row, and the last update's
-    never do. The summary's Training Health block and on-policy flags
-    then missed the final update, and its ``train/n_updates`` read one
-    rollout behind SB3's count (a BallBalance PPO quick test: 60
-    against 70). ``train()`` calls this once ``learn()`` has returned
-    (not after an interrupt or a crash); nothing is written when no
-    ``train/*`` value is pending (an evaluation's dump already flushed
-    them).
-    """
+def _flush_training_log(model: BaseAlgorithm) -> None:
+    """Publish one row at the step that produced it, if anything is pending."""
     logger = model.logger
-    if not any(key.startswith("train/") for key in logger.name_to_value):
-        return
-    # Same x value an evaluation's dump gives its row (SB3 EvalCallback).
-    logger.record("time/total_timesteps", model.num_timesteps, exclude="tensorboard")
-    logger.dump(step=model.num_timesteps)
+    if logger.name_to_value:
+        logger.record("time/total_timesteps", model.num_timesteps, exclude="tensorboard")
+        logger.dump(step=model.num_timesteps)
+
+
+class _TrainingLogger(Logger):
+    """Let all scheduled streams contribute before SB3 clears the row."""
+
+    defer_dump = False
+
+    def dump(self, step: int = 0) -> None:
+        # EvalCallback dumps immediately, before matched and final info
+        # evaluations. Ordinary SB3 rollout dumps remain independent.
+        if not self.defer_dump:
+            super().dump(step=step)
+
+
+class _TrainingCallbacks(CallbackList):
+    """Flush after the complete callback chain, including a requested stop."""
+
+    def __init__(
+        self,
+        callbacks: list[BaseCallback],
+        eval_freq: int,
+        reward_eval: EvalCallback | None,
+    ) -> None:
+        super().__init__(callbacks)
+        self.eval_freq = eval_freq
+        self.reward_eval = reward_eval
+
+    def _on_step(self) -> bool:
+        if self.n_calls % self.eval_freq:
+            return super()._on_step()
+        logger = self.logger
+        assert isinstance(logger, _TrainingLogger)
+        logger.defer_dump = True
+        try:
+            keep_training = super()._on_step()
+        finally:
+            logger.defer_dump = False
+            if self.reward_eval is not None and "eval/mean_reward" in logger.name_to_value:
+                episodes = self.reward_eval.evaluations_results[-1]
+                logger.record("eval/n_episodes", len(episodes))
+                logger.record("eval/n_updates", self.model._n_updates)
+        _flush_training_log(self.model)
+        return keep_training
 
 
 #: Performance-gate levers that act on state only an off-policy model
@@ -3274,7 +3265,8 @@ def _salvage_crashed_run(
     verdict (``records.BestSaveLedger.unbound``), for the summary.
     """
     steps: list[tuple[str, Callable[[], object]]] = [
-        ("final_model", lambda: _save_final_model(model, cfg.log_dir))
+        ("final_model", lambda: _save_final_model(model, cfg.log_dir)),
+        ("progress log", lambda: _flush_training_log(model)),
     ]
     if isinstance(train_env, VecNormalize):
         steps.append(
@@ -3312,7 +3304,7 @@ def _salvage_crashed_run(
                 status="crashed",
                 actual_timesteps=int(model.num_timesteps),
                 stop_reason=f"crashed: {error!r}",
-                n_updates=_on_policy_updates(cfg, model),
+                n_updates=model._n_updates,
                 best_unbound=best_unbound(),
             ),
         )
@@ -3379,7 +3371,8 @@ def _salvage_interrupted_run(
         print(f"Mean reward: {closing['mean']:.2f} +/- {closing['std']:.2f}")
 
     steps: list[tuple[str, Callable[[], object]]] = [
-        ("final_model", lambda: _save_final_model(model, cfg.log_dir))
+        ("final_model", lambda: _save_final_model(model, cfg.log_dir)),
+        ("progress log", lambda: _flush_training_log(model)),
     ]
     if _is_on_policy(cfg):
         steps.append(
@@ -3422,7 +3415,7 @@ def _salvage_interrupted_run(
                 status="interrupted",
                 actual_timesteps=int(model.num_timesteps),
                 stop_reason=stop_reason,
-                n_updates=_on_policy_updates(cfg, model),
+                n_updates=model._n_updates,
                 best_unbound=best_unbound(),
             ),
         )
@@ -4040,14 +4033,6 @@ def _train_in_log_dir(
             cfg.verbose if cfg.eval_verbose is None else cfg.eval_verbose
         )
 
-        # Validated (with final_eval_episodes) by the pre-flight
-        # _validate_callback_config.
-        reward_eval_episodes = (
-            cfg.n_eval_episodes
-            if cfg.reward_eval_episodes is None
-            else cfg.reward_eval_episodes
-        )
-
         # Under headline selection, SB3's reward EvalCallback is
         # reporting-only while InfoDictEvalCallback already collects
         # per-episode returns and lengths for its reward tie-break.
@@ -4087,7 +4072,7 @@ def _train_in_log_dir(
                 ),
                 meta_path=artifact_path(cfg.log_dir, "best_model_meta"),
                 ledger=run.best_ledger,
-                record_n_updates=_is_on_policy(cfg),
+                record_n_updates=True,
             )
 
         # PPO plan Step 6: an on-policy run's early stops wait until its
@@ -4146,7 +4131,7 @@ def _train_in_log_dir(
                 ),
                 render=False,
                 deterministic=True,
-                n_eval_episodes=reward_eval_episodes,
+                n_eval_episodes=cfg.n_eval_episodes,
                 eval_freq=_calls(cfg.eval_freq),
                 callback_on_new_best=on_new_best,
                 callback_after_eval=after_eval,
@@ -4315,9 +4300,8 @@ def _train_in_log_dir(
                 # resolve_eval_seed) keeps the legacy unpaired stream.
                 eval_seed=seed_plan.streams["eval_info"],
                 eval_reset_options=cfg.eval_reset_options,
-                # On-policy runs: SB3's update count behind each
-                # evaluation, an eval_info.csv row (PPO plan Step 6).
-                record_n_updates=_is_on_policy(cfg),
+                # Count updates already applied to the evaluated policy.
+                record_n_updates=True,
                 **selection_kwargs,
             )
             if (
@@ -4397,6 +4381,7 @@ def _train_in_log_dir(
                         n_eval_episodes=final_eval_episodes,
                         eval_freq=_calls(cfg.eval_freq),
                         log_prefix="eval_info_final",
+                        record_n_updates=True,
                         # Owns evaluations.npz when the reward evaluator
                         # was retired into this stream.
                         evaluations_npz_path=(
@@ -4702,7 +4687,7 @@ def _train_in_log_dir(
         ]
         if effective_verbose:
             output_formats.append(make_output_format("stdout", tensorboard_dir))
-        sb3_logger = Logger(folder=tensorboard_dir, output_formats=output_formats)
+        sb3_logger = _TrainingLogger(folder=tensorboard_dir, output_formats=output_formats)
         model.set_logger(sb3_logger)
         if isinstance(model, DemoSAC):
             # DemoSAC builds its demo buffer lazily at the first learn()
@@ -4720,7 +4705,7 @@ def _train_in_log_dir(
             try:
                 model.learn(
                     total_timesteps=cfg.total_timesteps,
-                    callback=CallbackList(callbacks),
+                    callback=_TrainingCallbacks(callbacks, _calls(cfg.eval_freq), eval_callback),
                     reset_num_timesteps=True,
                     progress_bar=False,
                 )
@@ -4778,8 +4763,8 @@ def _train_in_log_dir(
                     best_unbound=run.best_ledger.unbound,
                 )
                 return model
-            if _is_on_policy(cfg):
-                _dump_final_update_logs(model)
+            # Both algorithms may finish after their last scheduled dump.
+            _flush_training_log(model)
             _save_final_model(model, cfg.log_dir)
             if _is_on_policy(cfg):
                 # The training progress (SB3 n_updates, env steps trained
@@ -4809,7 +4794,11 @@ def _train_in_log_dir(
                 if isinstance(std_reward, list)
                 else float(std_reward)
             )
-            print(f"Mean reward: {mean_reward_value:.2f} +/- {std_reward_value:.2f}")
+            print(
+                f"Collected {model.num_timesteps:,} steps. SB3 n_updates "
+                f"{model._n_updates:,}. Closing reward {mean_reward_value:.2f} "
+                f"+/- {std_reward_value:.2f} over {cfg.n_eval_episodes} fresh episodes."
+            )
             # Which guard ended a stopped-early run (patience on either
             # selection path, degenerate signal, stage budget). The
             # stopping callback printed it, but the console vanishes with
@@ -4828,17 +4817,16 @@ def _train_in_log_dir(
                         f"{cfg.total_timesteps:,} steps; the stop condition "
                         f"held at the final evaluation ({stop_reason}), so "
                         f"the last rollout's update was skipped "
-                        f"(SB3 n_updates {_on_policy_updates(cfg, model)})"
+                        f"(SB3 n_updates {model._n_updates})"
                     )
                 elif stop_reason is not None:
-                    # The guard fired once the run had trained its whole
-                    # budget, so it is not an early stop (both
-                    # 2026-08-28 runs were labeled one;
-                    # repo_review_20261016 train-3).
+                    # A callback can stop SAC before it consumes its
+                    # last vector step or applies any gradient update.
                     stop_reason = (
-                        f"full_budget: trained all {cfg.total_timesteps:,} "
-                        f"steps; the stop condition also held at the final "
-                        f"evaluation ({stop_reason})"
+                        f"full_budget: collected all {model.num_timesteps:,} "
+                        f"steps. The stop condition held at the final "
+                        f"evaluation ({stop_reason}), before the last rollout's "
+                        f"update (SB3 n_updates {model._n_updates})"
                     )
             else:
                 status = run_records.EARLY_STOP
@@ -4861,7 +4849,7 @@ def _train_in_log_dir(
                 status="completed",
                 actual_timesteps=int(model.num_timesteps),
                 stop_reason=stop_reason,
-                n_updates=_on_policy_updates(cfg, model),
+                n_updates=model._n_updates,
                 best_unbound=run.best_ledger.unbound(),
             )
             run.note_outcome(status, stop_reason, model)

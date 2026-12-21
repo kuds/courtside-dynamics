@@ -193,7 +193,6 @@ def tiny_paddle_config(algo: str, log_dir: Path) -> TrainConfig:
         eval_freq=TINY_EVAL_FREQ,
         checkpoint_freq=512,
         n_eval_episodes=2,
-        reward_eval_episodes=1,
         best_metric_min_delta=0.0,
         early_stop_degenerate_evals=0,
         checkpoint_diagnosis=None,
