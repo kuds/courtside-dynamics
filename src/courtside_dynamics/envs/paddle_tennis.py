@@ -75,6 +75,7 @@ from courtside_dynamics.assets import asset_path
 from courtside_dynamics.envs import _linalg
 from courtside_dynamics.envs._base import (
     CourtsideMujocoEnv,
+    ball_world_spin,
     finite_nonnegative,
     finite_positive,
 )
@@ -86,7 +87,6 @@ from courtside_dynamics.envs._paddle_court import (
     SERVE_CLEARANCE,
     SERVE_REDRAWS,
     PaddleCourtServe,
-    ball_world_spin,
     scripted_ground_opponent,
     scripted_lead_charge_opponent,
 )

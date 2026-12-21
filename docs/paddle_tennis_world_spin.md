@@ -45,9 +45,22 @@ Long simulated trajectories can still diverge under contact dynamics.
 
 ## Other environments
 
-BallBounce and WallBall expose the rotational part of the free joint
-directly. HumanoidTennisCoop includes it in the six-element ball velocity.
-All three omit ball orientation from those inputs and can therefore alias
-opposite court spins. Their observation layouts remain unchanged in this
-migration. Any correction there needs its own observation version. The
-WallBall transfer probe can only approximate these inputs using court spin.
+BallBounce, WallBall and HumanoidTennisCoop now expose world spin under
+the names `ball_world_spin_x`, `ball_world_spin_y` and `ball_world_spin_z`.
+Each position in the table is zero-based. At seed 17, two initial states
+with identical local spin and opposite ±30 rad/s world y spin produced
+identical policy inputs in each previous environment. The corrected inputs
+differ at the y component. One zero-action step produces the measured
+opposite x velocities after impact.
+
+| Environment | Observation identifier | Slots | Rebound x velocity (m/s) |
+|---|---|---|---|
+| BallBounce | `ball-bounce-observation/2` | 18–20 | ±0.070 |
+| WallBall | `wall-ball-observation/2` | 17–19 | ±0.341 |
+| HumanoidTennisCoop | `humanoid-tennis-coop-observation/2` | 178–180 | ±0.170 |
+
+Use fresh policies and normalization statistics for these three tasks.
+The P5 transfer probe now copies spin directly across the two environments
+and requires the new WallBall observation version. Use the original revision
+for historical champions. BallBalance exposes only the ball's position and
+linear velocity, so its observation format is unchanged.

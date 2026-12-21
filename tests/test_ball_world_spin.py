@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from courtside_dynamics.envs import BallBounceEnv, HumanoidTennisCoopEnv, WallBallEnv
+from courtside_dynamics.task_identity import check_task_identity, task_identity
 
 # First three spin slots and an initial position 5 mm above the impact surface.
 # BallBounce strikes the flat paddle. The other balls strike the court.
@@ -86,3 +87,17 @@ def test_arbitrary_spin_uses_the_integrated_pose_without_mutating_state(
         np.testing.assert_allclose(
             observed, _world_spin(env, joint), atol=1e-12, rtol=0
         )
+
+
+@pytest.mark.parametrize("cls", [case[0] for case in _CASES])
+def test_current_policy_space_rejects_untagged_and_local_spin_inputs(cls):
+    with cls() as env:
+        space = env.observation_space
+        assert task_identity(space) == {
+            "task_id": cls.task_id,
+            "observation_id": cls.observation_id,
+        }
+        previous = {**task_identity(space), "observation_id": cls.observation_id[:-1] + "1"}
+        for historical in ({}, previous):
+            with pytest.raises(ValueError, match="task or observation version mismatch"):
+                check_task_identity(historical, space, label="policy")

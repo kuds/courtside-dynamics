@@ -1093,16 +1093,16 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
         "b289e007ac5771cf7a8d1fa70690856c3b923500ae4fb9780103a799b09c2b36"
     ),
     "humanoid-tennis-coop-smoke-inloop@v2": (
-        "ed9a763244d5e0e3b93625959cacd4ccdf041ac65288cdfc75353ac3fb918dfb"
+        "a2be8bdc4758ffc15d6ceaf31aea23eb700d466ab6f5fb8773b6d73788f29b0d"
     ),
     "humanoid-tennis-stage0-intercept-inloop@v2": (
-        "11eb9b0f1c7fe6be16ea803a846de9c2c7b028c16027eae36df47fb4ac988fa7"
+        "dd338c19b79a6c318d0ebe4106d71fb4497ee15c3feffdea86c5b07d2960b894"
     ),
     "humanoid-tennis-stage1-anchored-return-inloop@v2": (
-        "ffa6db6e024b56103477f2d823ca9d69dec67bac8c661801964641c076b3fcf0"
+        "1b9886e2f94044afe6fb55982bb2a1fb5a64125ea6bf975ce4a5fc020d3bc12b"
     ),
     "humanoid-tennis-stage2-randomized-return-inloop@v2": (
-        "90c1c75eb908ac2d92363b32938a3faa69f6507421f3bc426fc3e06847540940"
+        "5f03b718f39eb53a795b08330f409227c94a04d72f3a0df6a11f128d3be16c4b"
     ),
     "wall-ball-inloop@v2": (
         "89e2bf0e8ee3313aaf41248982806ff9aa335ff216818d45f4b8bf2d5d41e097"
