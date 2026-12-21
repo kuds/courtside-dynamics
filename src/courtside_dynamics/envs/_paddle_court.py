@@ -42,6 +42,24 @@ from courtside_dynamics.envs.tennis_rules import (
     RallyStateMachine,
 )
 
+
+def ball_world_spin(
+    data: mujoco.MjData, qposadr: int, dofadr: int
+) -> np.ndarray:
+    """Express a free ball's body-local angular velocity in court coordinates.
+
+    Read the current quaternion directly. After mj_step, cached body poses
+    and velocities may still describe the previous integration substep.
+    """
+    result = np.empty(3, dtype=np.float64)
+    mujoco.mju_rotVecQuat(
+        result,
+        data.qvel[dofadr + 3 : dofadr + 6],
+        data.qpos[qposadr + 3 : qposadr + 7],
+    )
+    return result
+
+
 #: Probe-frozen court (docs/paddle_tennis_probes_20260802.md §5).
 PADDLE_COURT = CourtGeometry(half_length=6.5, half_width=4.115)
 NET_HEIGHT = 0.914
@@ -59,7 +77,7 @@ PADDLE_HOME_X = 1.7  # magnitude; side A at -1.7, side B mirrored
 PADDLE_COURT_OBSERVATION_NAMES = (
     *(f"ball_position_{axis}" for axis in "xyz"),
     *(f"ball_linear_velocity_{axis}" for axis in "xyz"),
-    *(f"ball_angular_velocity_{axis}" for axis in "xyz"),
+    *(f"ball_court_spin_{axis}" for axis in "xyz"),
     *(f"own_paddle_position_{axis}" for axis in "xyz"),
     *(f"own_paddle_velocity_{axis}" for axis in "xyz"),
     *(f"opponent_paddle_position_{axis}" for axis in "xyz"),
@@ -188,9 +206,7 @@ class PaddleCourtScene:
         ].copy()
 
     def ball_angular_velocity(self) -> np.ndarray:
-        return self.data.qvel[
-            self._ball_dofadr + 3 : self._ball_dofadr + 6
-        ].copy()
+        return ball_world_spin(self.data, self._ball_qposadr, self._ball_dofadr)
 
     def paddle_position(self, side: CourtSide) -> np.ndarray:
         head = "player_a_head" if side is CourtSide.A else "player_b_head"

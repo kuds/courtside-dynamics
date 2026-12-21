@@ -540,6 +540,25 @@ def test_warm_start_config_validates_and_canonicalizes_indices(tmp_path):
         WarmStartConfig(tmp_path, reset_observation_indices=(1, 1))
 
 
+def test_paddle_normalizer_checks_versions_even_with_48_observations(tmp_path):
+    from courtside_dynamics.envs import PaddleTennisEnv
+
+    normalizer = SelectiveVecNormalize(make_vec_env(PaddleTennisEnv, n_envs=1))
+    current = make_vec_env(PaddleTennisEnv, n_envs=1)
+    try:
+        path = tmp_path / "normalizer.pkl"
+        assert normalizer.observation_space.shape == current.observation_space.shape == (48,)
+        assert normalizer.observation_space.task_id == PaddleTennisEnv.task_id
+        assert normalizer.observation_space.observation_id == PaddleTennisEnv.observation_id
+        normalizer.observation_space.observation_id = "paddle-local-spin/1"
+        normalizer.save(str(path))
+        with pytest.raises(ValueError, match="normalizer task or observation version mismatch"):
+            VecNormalize.load(str(path), current)
+    finally:
+        current.close()
+        normalizer.close()
+
+
 def test_selective_vec_normalize_round_trip_and_pickle(tmp_path):
     base_env = make_vec_env(lambda: BallBalanceEnv(), n_envs=1)
     normalizer = SelectiveVecNormalize(
@@ -5435,13 +5454,13 @@ def test_config_json_records_algorithm_and_comparability_key(
 @pytest.mark.parametrize(
     ("recipe", "eval_env", "expected"),
     [
-        ("PaddleTennis", None, "paddle-npoint@v3"),
+        ("PaddleTennis", None, "paddle-npoint@v4"),
         # An [eval_env] table restoring the escrows evaluates under the
-        # earlier era's protocol, and the record says so.
+        # shaped control protocol, and the record says so.
         (
             "PaddleTennis",
             {"contact_shaping": 0.25, "reach_shaping": 0.25},
-            "paddle-npoint@v2",
+            "paddle-shaped@v4",
         ),
         ("PaddleTennis", {"episode_len": 300}, None),
         ("BallBalance", None, "ball-balance-inloop@v1"),
@@ -5469,12 +5488,12 @@ def test_config_json_records_the_in_loop_evaluation_protocol(
     protocol = recorded["comparability_key"]["eval_protocol"]
     fingerprint = protocol_for_run(tmp_path).fingerprint
     if expected is None:
-        # Another episode length: @v3 is nearest, its env kwargs differ.
+        # Another episode length: @v4 is nearest, its env kwargs differ.
         assert protocol == {
             "id": None,
             "fingerprint": fingerprint,
             "device": "cpu",
-            "nearest": "paddle-npoint@v3",
+            "nearest": "paddle-npoint@v4",
             "differs": ["env_kwargs"],
         }
     else:

@@ -2,7 +2,7 @@
 failure states (LD1′ decision D-E, docs/design_paddle_tennis_demo_injection.md).
 
 For every entry of one or more k=2 failure-state libraries
-(``k2-drill-library-v0``, the states the trained policy actually
+(``k2-drill-library-v1``, the states the trained policy actually
 faces and fails), launch the state through the shipped full-context
 drill arm (real rally flags, real physics), let the scripted ground
 oracle play side A, and record the SB3 replay tuple at every control
@@ -26,7 +26,7 @@ fresh episode's), and the drill is switched OFF after the library
 loads, so the point-boundary relaunch inside a kept row is a plain
 drawn serve exactly as the drill-off pilot env would produce.
 
-Schema ``k2-demo-library-v0``: a pickle with header provenance
+Schema ``k2-demo-library-v1``: a pickle with header provenance
 (sources with sha256, git sha, env kwargs, oracle name, counts, and the
 observation fingerprint ``observation_names`` /
 ``observation_names_sha256`` that DemoSAC checks against the training
@@ -57,12 +57,13 @@ from courtside_dynamics.envs._paddle_court import scripted_ground_opponent
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide
 from courtside_dynamics.seed_ledger import K2_REPLAY_RESET
+from courtside_dynamics.task_identity import task_identity
 from courtside_dynamics.training.artifacts import (
     env_observation_names,
     observation_names_sha256,
 )
+from courtside_dynamics.training.demo_sac import DEMO_LIBRARY_SCHEMA as SCHEMA
 
-SCHEMA = "k2-demo-library-v0"
 ORACLE = "scripted_ground_opponent"
 #: The step-0 tool's discarded-draw reset convention: the reset's
 #: serve draw is overwritten by the launch, so the seed carries no
@@ -175,6 +176,7 @@ def harvest_library(
                 options={"serve_side": env._next_serving_side},
             )
             env._serving_side = CourtSide.B
+            env._initial_serving_side = entry["initial_serving_side"]
             # The relaunch after the demo point serves from the
             # harvested rally's next server (the step-0 tool's full
             # arm restores the same field), not from reset()'s
@@ -315,6 +317,7 @@ def main() -> None:
     observation_names = _observation_layout()
     library = {
         "schema": SCHEMA,
+        **task_identity(PaddleTennisEnv),
         "git_sha": git_sha,
         "oracle": ORACLE,
         "env_kwargs": dict(ENV_KWARGS),

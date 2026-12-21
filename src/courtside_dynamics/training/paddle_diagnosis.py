@@ -435,7 +435,10 @@ def evaluation_kwargs(config: Mapping[str, Any]) -> dict[str, Any]:
     kwargs = profile.get("constructor_kwargs")
     if not isinstance(kwargs, Mapping):
         raise ValueError("config.json records no evaluation constructor kwargs")
+    from courtside_dynamics.task_identity import check_task_identity
+
     records.check_checkpoint_environment(config, PaddleTennisEnv)
+    check_task_identity(profile, PaddleTennisEnv, label="evaluation_env")
     return dict(kwargs)
 
 

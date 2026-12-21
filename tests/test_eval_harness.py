@@ -110,7 +110,7 @@ def test_harness_equals_every_in_loop_evaluation_bit_for_bit(tiny_runs, algo):
     assert protocol.paired and protocol.confirm and protocol.n_episodes == 2
     # The run's own protocol is the recipe's, at this run's episode
     # length and episode count.
-    recipe_protocol = get_protocol("paddle-npoint@v3").derive(
+    recipe_protocol = get_protocol("paddle-npoint@v4").derive(
         "tiny@v1", env_overrides={"episode_len": _EPISODE_LEN}, n_episodes=2,
         min_deltas=(0.0, 0.0, 0.0),
     )
@@ -181,7 +181,7 @@ def test_select_over_harness_rows_picks_the_in_loop_best(tiny_runs, inloop_rows,
         ("normalizer", None),
         ("algo", "DemoSAC"),
         ("device", "cuda"),
-        ("protocol", "paddle-npoint@v2"),
+        ("protocol", "paddle-shaped@v4"),
         ("protocol_fingerprint", "old"),
         ("seed_start", 777),
         ("seed_source", "explicit"),
@@ -290,11 +290,17 @@ def test_snapshots_are_recorded_sealed_and_survive_rescoring(tiny_runs, inloop_r
 
 def _legacy_run(tmp_path: Path, source: Path) -> Path:
     """An August run directory (20260815_180815's config.json, summary and
-    meta, byte for byte) holding a tiny run's real model files in the
+    meta with current task profiles) holding a tiny run's real model files in the
     legacy names: checkpoints/paddle_tennis_sac_<N>_steps.zip with
     paddle_tennis_sac_vecnormalize_<N>_steps.pkl."""
     run_dir = tmp_path / "20260815_180815"
     shutil.copytree(_AUGUST_RUN, run_dir)
+    # The layout is historical. The model and its task are current.
+    config = json.loads((run_dir / "config.json").read_text())
+    current = json.loads((source / "config.json").read_text())
+    for key in ("env", "evaluation_env"):
+        config[key] = current[key]
+    (run_dir / "config.json").write_text(json.dumps(config))
     for name in ("best_model.zip", "best_vec_normalize.pkl", "final_model.zip", "vec_normalize.pkl"):
         shutil.copyfile(source / "model" / name, run_dir / "model" / name)
     (run_dir / "checkpoints" / "paddle_tennis_sac_1000000_steps.zip").unlink()
@@ -319,7 +325,7 @@ def _legacy_run(tmp_path: Path, source: Path) -> Path:
 
 
 def _legacy_protocol() -> EvalProtocol:
-    return get_protocol("paddle-npoint@v2").derive(
+    return get_protocol("paddle-shaped@v4").derive(
         "paddle-npoint-short@v1",
         env_overrides={"episode_len": 150},
         n_episodes=1,
@@ -778,28 +784,51 @@ def test_a_failed_snapshot_is_a_gap_the_rescore_names(tiny_runs, capsys, tmp_pat
 # -- protocols ------------------------------------------------------------------
 
 
-def test_paddle_npoint_v3_is_todays_in_loop_selection_evaluation():
+@pytest.mark.parametrize("old", ["paddle-npoint@v2", "paddle-npoint@v3"])
+def test_paddle_retires_old_protocols_instead_of_changing_their_measurement(old):
+    with pytest.raises(KeyError, match="unknown evaluation protocol"):
+        get_protocol(old)
+
+
+def test_paddle_legacy_permission_does_not_override_missing_task_versions(tiny_runs, tmp_path):
+    run_dir = _legacy_run(tmp_path, tiny_runs["SAC"])
+    config = json.loads((run_dir / "config.json").read_text())
+    for profile in ("env", "evaluation_env"):
+        config[profile].pop("observation_id")
+    (run_dir / "config.json").write_text(json.dumps(config))
+    with pytest.raises(ValueError, match="task or observation version mismatch"):
+        harness.rescore([run_dir], _legacy_protocol(), which=("best",), allow_legacy=True)
+    modern = json.loads((tiny_runs["SAC"] / "config.json").read_text())
+    modern["evaluation_env"].pop("observation_id")
+    with pytest.raises(ValueError, match="task or observation version mismatch"):
+        from_run_config(modern, id="x")
+
+
+def test_paddle_npoint_v4_is_todays_in_loop_selection_evaluation():
     """The literal protocol equals what train() wires for the recipe."""
     from courtside_dynamics.callbacks.info_dict_eval import CONFIRMATION_SEED_OFFSET
     from courtside_dynamics.training.train import EVAL_SEED_OFFSET
 
-    v3 = get_protocol("paddle-npoint@v3")
-    assert RECIPE_PROTOCOLS["PaddleTennis"] == "paddle-npoint@v3"
+    v4 = get_protocol("paddle-npoint@v4")
+    assert RECIPE_PROTOCOLS["PaddleTennis"] == "paddle-npoint@v4"
+    identity = {"task_id": "paddle-tennis-ground/2", "observation_id": "paddle-world-spin/2"}
+    assert RECIPES["PaddleTennis"].task_identity == identity
+    assert v4.canonical().items() >= identity.items()
     for algo in ("SAC", "PPO"):
         cfg = build_train_config("PaddleTennis", algo=algo, log_dir="x", seed=0)
         derived = from_train_config(cfg, id="derived")
-        assert derived.fingerprint == v3.fingerprint, algo
-    assert v3.n_episodes == 30 and v3.paired and v3.confirm
-    assert v3.seed_start is None  # the run's own block
-    assert v3.confirm_seed_offset == CONFIRMATION_SEED_OFFSET
-    assert v3.run_seed_offset == EVAL_SEED_OFFSET
-    assert [dict(option) for option in v3.reset_options or ()] == [
+        assert derived.fingerprint == v4.fingerprint, algo
+    assert v4.n_episodes == 30 and v4.paired and v4.confirm
+    assert v4.seed_start is None  # the run's own block
+    assert v4.confirm_seed_offset == CONFIRMATION_SEED_OFFSET
+    assert v4.run_seed_offset == EVAL_SEED_OFFSET
+    assert [dict(option) for option in v4.reset_options or ()] == [
         {"serve_side": "a"},
         {"serve_side": "b"},
     ]
-    assert v3.selection_rule().min_deltas == (1 / 60, 1 / 60, 0.25)
-    assert v3.env_kwargs["drill_fraction"] == 0.0
-    assert v3.device == "cpu"
+    assert v4.selection_rule().min_deltas == (1 / 60, 1 / 60, 0.25)
+    assert v4.env_kwargs["drill_fraction"] == 0.0
+    assert v4.device == "cpu"
     # Training keeps the aids; only the evaluation env strips them.
     recipe = RECIPES["PaddleTennis"]
     assert recipe.env_kwargs["contact_shaping"] == 0.25
@@ -808,12 +837,11 @@ def test_paddle_npoint_v3_is_todays_in_loop_selection_evaluation():
         assert recipe.eval_env_overrides[name] == 0.0
 
 
-#: The two eras' fingerprints, pinned: @v2 is unchanged by L3 (its
-#: value before @v3 existed), and either changing is a new version.
-_V2_FINGERPRINT = "30526bfdad6dd23dbc5c8dc5bac884064baefb4a2cc95a450a708c1a6b018a66"
-_V3_FINGERPRINT = "863bb3843aa9ec0fbd6e5ca2f8f2d16a6faaba70e4a522c5b4f165cbbb766efa"
+#: The two v4 variants have independently pinned fingerprints.
+_SHAPED_FINGERPRINT = "705da0ff18c975440bd5834e3d21260574db5d2b5bc89685722d9a95e34490d7"
+_V4_FINGERPRINT = "326535bca06a59bf4c99b4e7a0ebda81e7151c241df9ee9d49994b169186a8a6"
 
-#: The escrow channels @v3 zeroes (rew_* info keys).
+#: The escrow channels @v4 zeroes (rew_* info keys).
 _SHAPING_CHANNELS = (
     "rew_shaping",
     "rew_shaping_clawback",
@@ -824,33 +852,33 @@ _SHAPING_CHANNELS = (
 )
 
 
-def test_paddle_npoint_v3_is_v2_without_the_training_aids():
-    v2 = get_protocol("paddle-npoint@v2")
-    v3 = get_protocol("paddle-npoint@v3")
-    assert (v2.fingerprint, v3.fingerprint) == (_V2_FINGERPRINT, _V3_FINGERPRINT)
-    assert {"paddle-npoint@v2", "paddle-npoint@v3"} <= set(registered_protocols())
-    # Every field but the env's kwargs is @v2's ...
-    content_v2, content_v3 = v2.canonical(), v3.canonical()
-    assert content_v2.pop("env_kwargs") != content_v3.pop("env_kwargs")
-    assert content_v2 == content_v3
-    # ... and the kwargs differ exactly in the shaping scales @v2 had on.
+def test_paddle_npoint_v4_is_control_without_the_training_aids():
+    control = get_protocol("paddle-shaped@v4")
+    v4 = get_protocol("paddle-npoint@v4")
+    assert (control.fingerprint, v4.fingerprint) == (_SHAPED_FINGERPRINT, _V4_FINGERPRINT)
+    assert {"paddle-shaped@v4", "paddle-npoint@v4"} <= set(registered_protocols())
+    # Every field but the env's kwargs is the shaped control's ...
+    content_control, content_v4 = control.canonical(), v4.canonical()
+    assert content_control.pop("env_kwargs") != content_v4.pop("env_kwargs")
+    assert content_control == content_v4
+    # ... and the kwargs differ exactly in the shaping scales the shaped control had on.
     changed = {
-        key: (v2.env_kwargs[key], v3.env_kwargs[key])
-        for key in v2.env_kwargs
-        if v2.env_kwargs[key] != v3.env_kwargs[key]
+        key: (control.env_kwargs[key], v4.env_kwargs[key])
+        for key in control.env_kwargs
+        if control.env_kwargs[key] != v4.env_kwargs[key]
     }
     assert changed == {"contact_shaping": (0.25, 0.0), "reach_shaping": (0.25, 0.0)}
-    assert set(v2.env_kwargs) == set(v3.env_kwargs)
-    assert v3.env_kwargs["hold_shaping"] == 0.0 == v2.env_kwargs["hold_shaping"]
+    assert set(control.env_kwargs) == set(v4.env_kwargs)
+    assert v4.env_kwargs["hold_shaping"] == 0.0 == control.env_kwargs["hold_shaping"]
     assert dict(protocols.PADDLE_TRAINING_AIDS_OFF) == {
         "contact_shaping": 0.0,
         "reach_shaping": 0.0,
         "hold_shaping": 0.0,
     }
-    restored = v3.derive(
+    restored = v4.derive(
         "restored@v1", env_overrides={"contact_shaping": 0.25, "reach_shaping": 0.25}
     )
-    assert restored.fingerprint == v2.fingerprint
+    assert restored.fingerprint == control.fingerprint
 
 
 def test_eval_protocol_record_names_the_registered_protocol_or_none():
@@ -858,8 +886,8 @@ def test_eval_protocol_record_names_the_registered_protocol_or_none():
 
     cfg = build_train_config("PaddleTennis", log_dir="x", seed=0)
     assert protocols.eval_protocol_record(cfg, device="cpu") == {
-        "id": "paddle-npoint@v3",
-        "fingerprint": _V3_FINGERPRINT,
+        "id": "paddle-npoint@v4",
+        "fingerprint": _V4_FINGERPRINT,
         "device": "cpu",
     }
     # Another episode count is no registered protocol: the record names
@@ -869,7 +897,7 @@ def test_eval_protocol_record_names_the_registered_protocol_or_none():
         "id": None,
         "fingerprint": from_train_config(cfg, id="x").fingerprint,
         "device": "cpu",
-        "nearest": "paddle-npoint@v3",
+        "nearest": "paddle-npoint@v4",
         "differs": ["n_episodes"],
     }
     cfg.n_eval_episodes = 30
@@ -892,20 +920,20 @@ def test_a_cpu_run_without_pinned_numerics_claims_no_cpu_protocol(
     per-host kernels unless MKL's CNR branch is pinned, so the same
     snapshot scored differently on AVX2 and AVX-512 hosts under one
     fingerprint. A CPU run whose numerics are not pinned records no
-    protocol id (nearest @v3, ``cpu_numerics`` the difference), and the
+    protocol id (nearest @v4, ``cpu_numerics`` the difference), and the
     harness refuses to score a CPU protocol in such a process."""
     from courtside_dynamics import numerics
 
     cfg = build_train_config("PaddleTennis", log_dir=str(tmp_path), seed=0)
     assert numerics.cpu_numerics_problem() is None  # the package pinned it
-    assert protocols.eval_protocol_record(cfg, device="cpu")["id"] == "paddle-npoint@v3"
+    assert protocols.eval_protocol_record(cfg, device="cpu")["id"] == "paddle-npoint@v4"
 
     monkeypatch.setattr(numerics, "cpu_numerics_problem", lambda: "MKL runs AUTO")
     assert protocols.eval_protocol_record(cfg, device="cpu") == {
         "id": None,
-        "fingerprint": _V3_FINGERPRINT,
+        "fingerprint": _V4_FINGERPRINT,
         "device": "cpu",
-        "nearest": "paddle-npoint@v3",
+        "nearest": "paddle-npoint@v4",
         "differs": ["cpu_numerics"],
     }
     cfg.n_eval_episodes = 4
@@ -913,13 +941,13 @@ def test_a_cpu_run_without_pinned_numerics_claims_no_cpu_protocol(
         "n_episodes",
         "cpu_numerics",
     ]
-    v3 = get_protocol("paddle-npoint@v3")
-    assert harness._device_problem(v3, "cpu") == "MKL runs AUTO"
+    v4 = get_protocol("paddle-npoint@v4")
+    assert harness._device_problem(v4, "cpu") == "MKL runs AUTO"
     with pytest.raises(ValueError, match="rescore refused before scoring") as refused:
-        harness.rescore([tmp_path], "paddle-npoint@v3")
+        harness.rescore([tmp_path], "paddle-npoint@v4")
     assert "MKL runs AUTO" in str(refused.value)
     # A CUDA protocol does not ask for MKL's numerics.
-    assert harness._device_problem(v3.derive("cuda", device="cuda"), "cuda") is None
+    assert harness._device_problem(v4.derive("cuda", device="cuda"), "cuda") is None
 
 
 def test_score_rows_record_the_c_library_and_cpu_numerics():
@@ -940,9 +968,9 @@ def test_score_rows_record_the_c_library_and_cpu_numerics():
 def test_a_run_evaluating_on_cuda_claims_no_cpu_protocol(tmp_path, monkeypatch):
     """Verifier r2 (phase 4, major): the in-loop protocol a run recorded
     left the device out, so an SB3 "auto" run on a Colab GPU recorded
-    the CPU-pinned paddle-npoint@v3. The device the model is built on
+    the CPU-pinned paddle-npoint@v4. The device the model is built on
     (CUDA mocked here) is now part of the recorded protocol: such a run
-    records no id, names @v3 as nearest with the device as the one
+    records no id, names @v4 as nearest with the device as the one
     difference, rebuilds a CUDA ``inloop`` protocol, and a CPU score of
     it is refused before anything is scored."""
     from courtside_dynamics.training.artifacts import write_run_config
@@ -951,33 +979,33 @@ def test_a_run_evaluating_on_cuda_claims_no_cpu_protocol(tmp_path, monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     cfg = build_train_config("PaddleTennis", log_dir=str(tmp_path), seed=0)
     assert inloop_eval_device(cfg) == "cuda"
-    cuda_v3 = get_protocol("paddle-npoint@v3").derive("cuda", device="cuda")
+    cuda_v4 = get_protocol("paddle-npoint@v4").derive("cuda", device="cuda")
     expected = {
         "id": None,
-        "fingerprint": cuda_v3.fingerprint,
+        "fingerprint": cuda_v4.fingerprint,
         "device": "cuda",
-        "nearest": "paddle-npoint@v3",
+        "nearest": "paddle-npoint@v4",
         "differs": ["device"],
     }
-    assert cuda_v3.fingerprint != _V3_FINGERPRINT
+    assert cuda_v4.fingerprint != _V4_FINGERPRINT
     assert protocols.eval_protocol_record(cfg) == expected
     write_run_config(cfg, str(tmp_path))
     config = json.loads((tmp_path / "config.json").read_text())
     assert config["comparability_key"]["eval_protocol"] == expected
     rebuilt = protocol_for_run(tmp_path)
-    assert (rebuilt.device, rebuilt.fingerprint) == ("cuda", cuda_v3.fingerprint)
+    assert (rebuilt.device, rebuilt.fingerprint) == ("cuda", cuda_v4.fingerprint)
     with pytest.raises(ValueError, match="rescore refused before scoring") as refused:
         harness.rescore([tmp_path], INLOOP)
     assert "in-loop evaluation ran on 'cuda'" in str(refused.value)
     # Under the registered protocol on CPU the device is no problem
     # (the empty run is refused for having nothing to score).
     with pytest.raises(ValueError) as cpu:
-        harness.rescore([tmp_path], "paddle-npoint@v3")
+        harness.rescore([tmp_path], "paddle-npoint@v4")
     assert "not this protocol's" not in str(cpu.value)
     assert "no best/snapshots/checkpoints artifact" in str(cpu.value)
-    # A run that asks for the CPU keeps @v3 on a GPU runtime.
+    # A run that asks for the CPU keeps @v4 on a GPU runtime.
     cfg.model_kwargs = {**cfg.model_kwargs, "device": "cpu"}
-    assert protocols.eval_protocol_record(cfg)["id"] == "paddle-npoint@v3"
+    assert protocols.eval_protocol_record(cfg)["id"] == "paddle-npoint@v4"
 
 
 def test_a_runs_recorded_device_rebuilds_its_protocol(tmp_path):
@@ -1046,18 +1074,18 @@ def _same_value(left: Any, right: Any) -> bool:
     ("oracle", 6500, "a"), ("oracle", 6501, "b"), ("random", 6502, "a"),
 ])
 def test_paddle_tennis_observations_carry_no_escrow_state(policy, seed, side):
-    """@v3's premise. The observation is physical state, the rules'
+    """@v4's premise. The observation is physical state, the rules'
     snapshot, the clock and the contact latches: no escrow balance, no
-    hold window. So with the escrows on (@v2's eval env) and off
-    (@v3's), the same seeds and actions give bit-identical observations,
+    hold window. So with the escrows on (the shaped control's eval env) and off
+    (@v4's), the same seeds and actions give bit-identical observations,
     endings and non-reward info at every step while an escrow is
     pending, and the reward differs by exactly the escrow channels."""
     from courtside_dynamics.digests import scripted_policy
     from courtside_dynamics.training.artifacts import env_observation_names
 
-    v2 = get_protocol("paddle-npoint@v2")
-    v3 = get_protocol("paddle-npoint@v3")
-    shaped, bare = v2.make_env(), v3.make_env()
+    control = get_protocol("paddle-shaped@v4")
+    v4 = get_protocol("paddle-npoint@v4")
+    shaped, bare = control.make_env(), v4.make_env()
     names = env_observation_names(shaped)
     assert names == env_observation_names(bare)
     assert names is not None and len(names) == shaped.observation_space.shape[0]
@@ -1069,7 +1097,7 @@ def test_paddle_tennis_observations_carry_no_escrow_state(policy, seed, side):
     obs_shaped, _ = shaped.reset(seed=seed, options=options)
     obs_bare, _ = bare.reset(seed=seed, options=options)
     paid = pending_steps = 0.0
-    for _ in range(v3.env_kwargs["episode_len"]):
+    for _ in range(v4.env_kwargs["episode_len"]):
         assert obs_shaped.tobytes() == obs_bare.tobytes()
         action = np.asarray(act_shaped(obs_shaped))
         assert np.array_equal(action, np.asarray(act_bare(obs_bare)))
@@ -1101,28 +1129,28 @@ def _reward_metrics(metrics: dict[str, float]) -> set[str]:
     }
 
 
-def _assert_v2_v3_agree(v2_metrics: dict[str, float], v3_metrics: dict[str, float]) -> float:
+def _assert_control_v4_agree(control_metrics: dict[str, float], v4_metrics: dict[str, float]) -> float:
     """Every non-reward metric equal bit for bit; the reward apart by the
-    escrows. Returns the escrow the batch collected under @v2."""
-    assert v2_metrics.keys() == v3_metrics.keys()
-    reward_keys = _reward_metrics(v2_metrics)
-    for key in v2_metrics.keys() - reward_keys:
-        assert v2_metrics[key] == v3_metrics[key], key
+    escrows. Returns the escrow the batch collected under the shaped control."""
+    assert control_metrics.keys() == v4_metrics.keys()
+    reward_keys = _reward_metrics(control_metrics)
+    for key in control_metrics.keys() - reward_keys:
+        assert control_metrics[key] == v4_metrics[key], key
     for key in RECIPE_SELECTION_KEYS[:2]:
-        assert v2_metrics[key] == v3_metrics[key], key
+        assert control_metrics[key] == v4_metrics[key], key
     escrow = sum(
-        v2_metrics.get(f"{channel}_ep_sum_mean", 0.0) for channel in _SHAPING_CHANNELS
+        control_metrics.get(f"{channel}_ep_sum_mean", 0.0) for channel in _SHAPING_CHANNELS
     )
     for channel in _SHAPING_CHANNELS:
-        assert v3_metrics.get(f"{channel}_ep_sum_mean", 0.0) == 0.0
-    # The VecEnv stores each step's reward as float32, so the @v2 sum
+        assert v4_metrics.get(f"{channel}_ep_sum_mean", 0.0) == 0.0
+    # The VecEnv stores each step's reward as float32, so the shaped control sum
     # carries that rounding; the task reward itself is identical.
-    assert v2_metrics["episode_reward_mean"] - v3_metrics[
+    assert control_metrics["episode_reward_mean"] - v4_metrics[
         "episode_reward_mean"
     ] == pytest.approx(escrow, abs=1e-5)
     for channel in ("rew_return", "rew_fault", "rew_unsafe"):
         key = f"{channel}_ep_sum_mean"
-        assert v2_metrics[key] == v3_metrics[key], key
+        assert control_metrics[key] == v4_metrics[key], key
     return escrow
 
 
@@ -1134,52 +1162,52 @@ RECIPE_SELECTION_KEYS = (
 )
 
 
-def test_v2_and_v3_differ_only_in_the_shaping_reward(tiny_runs, tmp_path):
+def test_control_and_v4_differ_only_in_the_shaping_reward(tiny_runs, tmp_path):
     """Design L3's gate: for the same policy, the k>=2 headline and the
     other non-reward selection key (indeed every non-reward metric) are
-    identical under @v2 and @v3, on both blocks, while
+    identical under the shaped control and @v4, on both blocks, while
     episode_reward_mean differs exactly by the shaping collected. The
     scripted oracle (which converts k>=2 and collects shaping) on full
     1,500-step episodes, and the tiny trained run's snapshots and best
     model on the 300-step episodes it trained on. Two episodes a block."""
     from courtside_dynamics.experiments.probe import score_scripted
 
-    v2 = get_protocol("paddle-npoint@v2").derive("v2-gate@v1", n_episodes=2)
-    v3 = get_protocol("paddle-npoint@v3").derive("v3-gate@v1", n_episodes=2)
-    assert v2.selection_rule() == v3.selection_rule()
-    assert v3.selection_rule().keys == RECIPE_SELECTION_KEYS
+    control = get_protocol("paddle-shaped@v4").derive("control-gate@v1", n_episodes=2)
+    v4 = get_protocol("paddle-npoint@v4").derive("v4-gate@v1", n_episodes=2)
+    assert control.selection_rule() == v4.selection_rule()
+    assert v4.selection_rule().keys == RECIPE_SELECTION_KEYS
     for block in harness.BLOCKS:
-        oracle_v2 = score_scripted("oracle", v2, seed_start=6500, block=block)
-        oracle_v3 = score_scripted("oracle", v3, seed_start=6500, block=block)
-        escrow = _assert_v2_v3_agree(oracle_v2, oracle_v3)
-        # The oracle converts k>=2 and its @v2 tie-break carried shaping.
-        assert oracle_v2["episode_rally_returns_a_ep_mean"] > 0.0
+        oracle_control = score_scripted("oracle", control, seed_start=6500, block=block)
+        oracle_v4 = score_scripted("oracle", v4, seed_start=6500, block=block)
+        escrow = _assert_control_v4_agree(oracle_control, oracle_v4)
+        # The oracle converts k>=2 and receives shaping in the control.
+        assert oracle_control["episode_rally_returns_a_ep_mean"] > 0.0
         assert escrow > 1.0
     run_dir = tiny_runs["SAC"]
     rows: dict[str, list[dict[str, Any]]] = {}
     short = {"episode_len": _EPISODE_LEN}
-    short_v2 = v2.derive("v2-gate-short@v1", env_overrides=short)
-    short_v3 = v3.derive("v3-gate-short@v1", env_overrides=short)
-    for protocol in (short_v2, short_v3):
+    short_control = control.derive("control-gate-short@v1", env_overrides=short)
+    short_v4 = v4.derive("v4-gate-short@v1", env_overrides=short)
+    for protocol in (short_control, short_v4):
         [path] = harness.rescore(
             [run_dir], protocol, which=("best", "snapshots"), out_dir=tmp_path / protocol.id
         )
         rows[protocol.id] = harness.read_scores(path)
-    rows_v2, rows_v3 = rows[short_v2.id], rows[short_v3.id]
-    assert [(r["artifact"], r["step"]) for r in rows_v2] == [
-        (r["artifact"], r["step"]) for r in rows_v3
+    rows_control, rows_v4 = rows[short_control.id], rows[short_v4.id]
+    assert [(r["artifact"], r["step"]) for r in rows_control] == [
+        (r["artifact"], r["step"]) for r in rows_v4
     ]
-    assert len(rows_v2) == 5  # the best model and four snapshots
-    for row_v2, row_v3 in zip(rows_v2, rows_v3, strict=True):
-        assert row_v2["seed_start"] == row_v3["seed_start"] == 1_000_000
-        _assert_v2_v3_agree(row_v2["metrics"], row_v3["metrics"])
-        _assert_v2_v3_agree(row_v2["confirm_metrics"], row_v3["confirm_metrics"])
+    assert len(rows_control) == 5  # the best model and four snapshots
+    for row_control, row_v4 in zip(rows_control, rows_v4, strict=True):
+        assert row_control["seed_start"] == row_v4["seed_start"] == 1_000_000
+        _assert_control_v4_agree(row_control["metrics"], row_v4["metrics"])
+        _assert_control_v4_agree(row_control["confirm_metrics"], row_v4["confirm_metrics"])
     # The rule's first two keys never move, so select() can differ only
     # through the reward tie-break: the era boundary, and nothing else.
-    snapshots_v2 = [r for r in rows_v2 if r["artifact"] == "snapshot"]
-    snapshots_v3 = [r for r in rows_v3 if r["artifact"] == "snapshot"]
-    for chosen in (select(snapshots_v2, short_v2), select(snapshots_v3, short_v3)):
-        assert chosen.step in {r["step"] for r in snapshots_v2}
+    snapshots_control = [r for r in rows_control if r["artifact"] == "snapshot"]
+    snapshots_v4 = [r for r in rows_v4 if r["artifact"] == "snapshot"]
+    for chosen in (select(snapshots_control, short_control), select(snapshots_v4, short_v4)):
+        assert chosen.step in {r["step"] for r in snapshots_control}
 
 
 def test_every_registered_protocol_is_its_recipes_in_loop_evaluation():
@@ -1190,10 +1218,10 @@ def test_every_registered_protocol_is_its_recipes_in_loop_evaluation():
     for recipe in RECIPES:
         cfg = build_train_config(recipe, log_dir="x", seed=0)
         assert bool(cfg.performance_gate) == (recipe in protocols.GATED_RECIPES), recipe
-    # Every recipe's in-loop protocol, plus the earlier PaddleTennis era.
+    # Every recipe's in-loop protocol, plus the shaped PaddleTennis control.
     assert set(registered_protocols()) == {
         *RECIPE_PROTOCOLS.values(),
-        "paddle-npoint@v2",
+        "paddle-shaped@v4",
     }
     for recipe, protocol_id in RECIPE_PROTOCOLS.items():
         assert protocols.PROTOCOL_ID.match(protocol_id), protocol_id
@@ -1211,14 +1239,14 @@ def test_a_recipe_change_refuses_its_pinned_protocol(monkeypatch):
     )
     with pytest.raises(ValueError, match="never re-pin"):
         get_protocol("ball-balance-inloop@v1")
-    with pytest.raises(KeyError, match="paddle-npoint@v2"):
+    with pytest.raises(KeyError, match="paddle-shaped@v4"):
         get_protocol("paddle-npoint@v9")
 
 
 def test_the_fingerprint_is_the_content():
-    v2 = get_protocol("paddle-npoint@v2")
-    renamed = v2.derive("another@v1", description="same content")
-    assert renamed.fingerprint == v2.fingerprint
+    control = get_protocol("paddle-shaped@v4")
+    renamed = control.derive("another@v1", description="same content")
+    assert renamed.fingerprint == control.fingerprint
     for changes in (
         {"n_episodes": 31},
         {"seed_start": 5},
@@ -1226,19 +1254,19 @@ def test_the_fingerprint_is_the_content():
         {"min_deltas": (0.0, 1 / 60, 0.25)},
         {"device": "cuda"},
         {"reset_options": ({"serve_side": "b"}, {"serve_side": "a"})},
-        {"info_keys": v2.info_keys[:-1]},
+        {"info_keys": control.info_keys[:-1]},
     ):
-        assert v2.derive("x@v1", **changes).fingerprint != v2.fingerprint, changes
+        assert control.derive("x@v1", **changes).fingerprint != control.fingerprint, changes
     assert (
-        v2.derive("x@v1", env_overrides={"reach_shaping": 0.0}).fingerprint
-        != v2.fingerprint
+        control.derive("x@v1", env_overrides={"reach_shaping": 0.0}).fingerprint
+        != control.fingerprint
     )
     with pytest.raises(ValueError, match="takes no"):
-        v2.derive("x@v1", env_overrides={"no_such_kwarg": 1})
+        control.derive("x@v1", env_overrides={"no_such_kwarg": 1})
     with pytest.raises(ValueError, match="paired"):
-        v2.derive("x@v1", paired=False)
+        control.derive("x@v1", paired=False)
     with pytest.raises(TypeError):
-        v2.env_kwargs["episode_len"] = 1  # type: ignore[index]
+        control.env_kwargs["episode_len"] = 1  # type: ignore[index]
 
 
 @pytest.mark.parametrize("recipe", ["PaddleTennis", "WallBallVolley", "BallBalance"])
@@ -1271,7 +1299,7 @@ def _seed_config(**settings):
 
 
 def test_seed_blocks_resolve_from_the_run_or_refuse():
-    paired = get_protocol("paddle-npoint@v2")
+    paired = get_protocol("paddle-shaped@v4")
     unpaired = get_protocol("ball-balance-inloop@v1")
     assert not unpaired.paired
     explicit = resolve_seed_block(paired, seed_start=6500)
@@ -1303,11 +1331,11 @@ def test_seed_blocks_resolve_from_the_run_or_refuse():
 
 
 def test_ledger_checks_resolved_standard_and_confirmation_ranges():
-    registered = get_protocol("paddle-npoint@v3")
+    registered = get_protocol("paddle-npoint@v4")
     with pytest.raises(ValueError, match="confirmation seed ranges overlap"):
         registered.derive("overlap@v1", n_episodes=3, confirm_seed_offset=2)
     registered.derive("adjacent@v1", n_episodes=3, confirm_seed_offset=3)
-    paired = get_protocol("paddle-npoint@v3").derive(
+    paired = get_protocol("paddle-npoint@v4").derive(
         "offset@v1", n_episodes=2, run_seed_offset=2000, confirm_seed_offset=1000
     )
     # All inputs below are dummy metadata. No environment is constructed.
@@ -1361,13 +1389,13 @@ def test_probe_and_rescore_refuse_before_any_rollout(monkeypatch, tmp_path, caps
     monkeypatch.setattr(harness, "_make_base_eval_env", fail)
     monkeypatch.setattr(harness, "score_model", fail)
     assert probe.main([
-        "--recipe", "PaddleTennis", "--protocol", "paddle-npoint@v3",
+        "--recipe", "PaddleTennis", "--protocol", "paddle-npoint@v4",
         "--policy", "zero", "--seed-start", "4100", "--episodes", "1",
     ]) == 2
     assert "4100-4199" in capsys.readouterr().err
     (tmp_path / "config.json").write_text("{}")
     assert rescore.main([
-        "--protocol", "paddle-npoint@v3", "--seed-start", "2999",
+        "--protocol", "paddle-npoint@v4", "--seed-start", "2999",
         "--n-envs", "2", str(tmp_path),
     ]) == 2
     assert "3000-3099" in capsys.readouterr().err
@@ -1632,7 +1660,7 @@ def test_a_failed_snapshot_is_listed_and_training_continues(tmp_path, monkeypatc
 
 
 def test_scores_are_a_post_training_location():
-    assert records.is_post_training_path("scores/paddle-npoint@v2.jsonl")
+    assert records.is_post_training_path("scores/paddle-shaped@v4.jsonl")
     assert not records.is_post_training_path("snapshots/index.json")
 
 
@@ -1648,13 +1676,13 @@ def test_probe_scores_a_witness_under_a_derived_protocol(capsys):
 
     argv = [
         "--recipe", "PaddleTennis", "--policy", "oracle",
-        "--protocol", "paddle-npoint@v2",
+        "--protocol", "paddle-shaped@v4",
         "--env", "episode_len=150", "--episodes", "2", "--seed-start", "6500",
     ]
     assert main([*argv, "--json"]) == 0
     report = json.loads(capsys.readouterr().out)
     derived = probe_protocol(
-        get_protocol("paddle-npoint@v2"), env_overrides={"episode_len": 150}, episodes=2
+        get_protocol("paddle-shaped@v4"), env_overrides={"episode_len": 150}, episodes=2
     )
     assert report["protocol"] == derived.id
     assert report["protocol_fingerprint"] == derived.fingerprint
@@ -1682,7 +1710,7 @@ def test_probe_scores_a_snapshot_like_the_harness(tiny_runs, capsys, tmp_path):
         main(
             [
                 "--recipe", "PaddleTennis", "--policy", str(model),
-                "--normalizer", str(normalizer), "--protocol", "paddle-npoint@v3",
+                "--normalizer", str(normalizer), "--protocol", "paddle-npoint@v4",
                 "--env", f"episode_len={_EPISODE_LEN}", "--episodes", "2", "--json",
             ]
         )
@@ -1700,7 +1728,7 @@ def test_probe_scores_a_snapshot_like_the_harness(tiny_runs, capsys, tmp_path):
     shutil.copyfile(model, outside)
     argv = [
         "--recipe", "PaddleTennis", "--policy", str(outside), "--algo", "PPO",
-        "--protocol", "paddle-npoint@v3", "--seed-start", "5",
+        "--protocol", "paddle-npoint@v4", "--seed-start", "5",
     ]
     assert main(argv) == 2
     assert "outside any run directory" in capsys.readouterr().err
@@ -1922,7 +1950,7 @@ def test_probe_enforces_protocol_confirm_and_reports_confirm_seed_start(capsys):
             "--policy",
             "zero",
             "--protocol",
-            "paddle-npoint@v3",
+            "paddle-npoint@v4",
             "--episodes",
             "1",
             "--seed-start",
@@ -2056,7 +2084,7 @@ def test_direct_score_and_probe_refuse_a_different_normalizer(tiny_runs, kind, c
         harness.evaluate(model, wrong, _legacy_protocol())
     assert main([
         "--recipe", "PaddleTennis", "--policy", str(model), "--normalizer", str(wrong),
-        "--protocol", "paddle-npoint@v3",
+        "--protocol", "paddle-npoint@v4",
     ]) == 2
     assert "not the bound normalizer" in capsys.readouterr().err
 

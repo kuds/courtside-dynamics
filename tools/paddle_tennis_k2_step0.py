@@ -49,6 +49,7 @@ from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide, RallyStateMachine
 from courtside_dynamics.experiments.records import sha256_file
 from courtside_dynamics.seed_ledger import K2_REPLAY_RESET, refuse_reserved
+from courtside_dynamics.task_identity import check_task_identity
 from courtside_dynamics.training.paddle_diagnosis import native_checkpoint_policy
 
 try:
@@ -102,6 +103,7 @@ def _launch_feed(env: PaddleTennisEnv, entry: dict) -> np.ndarray:
                 >= env._SERVE_CLEARANCE
             ), f"drill launch violates clearance vs {key}"
     env._serving_side = CourtSide.B
+    env._initial_serving_side = CourtSide.B
     env._rules = RallyStateMachine(
         serving_side=CourtSide.B, rules=env._rally_rules, court=PADDLE_COURT
     )
@@ -125,6 +127,7 @@ def _launch_full(env: PaddleTennisEnv, entry: dict) -> np.ndarray:
     env._rules = copy.deepcopy(entry["rules"])
     env._event_sampler = _restore_sampler(entry, env)
     env._serving_side = entry["serving_side"]
+    env._initial_serving_side = entry["initial_serving_side"]
     if "next_serving_side" in entry:
         env._next_serving_side = entry["next_serving_side"]
     env.step_number = entry["step_number"]
@@ -159,6 +162,9 @@ def _launch_full(env: PaddleTennisEnv, entry: dict) -> np.ndarray:
 
 
 def run_arm(arm: str, library: dict, policy, max_steps: int, reset_seed: int) -> dict:
+    if library.get("schema") != PaddleTennisEnv.DRILL_LIBRARY_SCHEMA:
+        raise ValueError(f"unknown library schema: {library.get('schema')!r}")
+    check_task_identity(library, PaddleTennisEnv, label="drill_library")
     env = _make_env()
     rows: list[dict] = []
     try:
@@ -307,8 +313,6 @@ def main() -> None:
 
     with open(args.library, "rb") as f:
         library = pickle.load(f)
-    if library.get("schema") != "k2-drill-library-v0":
-        raise SystemExit(f"unknown library schema: {library.get('schema')!r}")
     policy: Callable[[np.ndarray], np.ndarray]
     checkpoint = None
     if args.policy == "oracle":

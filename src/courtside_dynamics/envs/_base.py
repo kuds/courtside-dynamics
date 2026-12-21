@@ -22,6 +22,8 @@ import numpy as np
 from gymnasium.envs.mujoco import MujocoEnv
 from gymnasium.spaces import Box
 
+from courtside_dynamics.task_identity import task_identity
+
 
 def finite_nonnegative(name: str, value: float) -> float:
     """Validate a constructor scalar: finite and ``>= 0``."""
@@ -127,6 +129,10 @@ class CourtsideMujocoEnv(MujocoEnv):
         observation_space = Box(
             low=-np.inf, high=np.inf, shape=(obs_dim,), dtype=np.float64
         )
+        # SB3 embeds this space in the policy and the normalizer. A shape
+        # match cannot establish that the input coordinates still agree.
+        for name, version in task_identity(self).items():
+            setattr(observation_space, name, version)
         MujocoEnv.__init__(
             self,
             model_path,

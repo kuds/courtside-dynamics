@@ -97,6 +97,7 @@ from courtside_dynamics.experiments.sync import (
     validate_sync_target,
 )
 from courtside_dynamics.seed_ledger import validate_diagnosis_seeds
+from courtside_dynamics.task_identity import check_task_identity
 from courtside_dynamics.training.algos import (
     OFF_POLICY_ALGOS as _OFF_POLICY_ALGOS,
 )
@@ -1018,6 +1019,13 @@ class SelectiveVecNormalize(VecNormalize):
                 raise ValueError(
                     "normalize_obs_excluded_indices exceed the observation size"
                 )
+
+    def set_venv(self, venv: VecEnv) -> None:
+        """Validate saved statistics before SB3 attaches a new environment."""
+        check_task_identity(
+            self.observation_space, venv.observation_space, label="normalizer"
+        )
+        super().set_venv(venv)
 
     def normalize_obs(self, obs: Any) -> Any:
         normalized = super().normalize_obs(obs)
@@ -3660,6 +3668,9 @@ def _load_warm_start_normalizer(
     model's horizon rather than whatever the source pickled.
     """
     normalizer = VecNormalize.load(str(artifacts.normalizer_path), base_env)
+    check_task_identity(
+        normalizer.observation_space, base_env.observation_space, label="normalizer"
+    )
     if normalizer.norm_obs is not True:
         raise ValueError("warm-start normalizer must have norm_obs=True")
     source_exclusions = _validate_observation_indices(
@@ -4450,6 +4461,9 @@ def _train_in_log_dir(
             source_model = _resolve_algo(source_algo_name).load(
                 str(warm_start_artifacts.model_path),
                 device="cpu",
+            )
+            check_task_identity(
+                source_model.observation_space, train_env.observation_space, label="policy"
             )
             check_for_correct_spaces(
                 train_env,

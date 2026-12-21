@@ -33,6 +33,7 @@ from courtside_dynamics.envs import (
     TennisRewardConfig,
     WallBallEnv,
 )
+from courtside_dynamics.task_identity import task_identity
 
 # The training stack (SB3 + torch) is imported by build_train_config
 # itself, not here: the registry and the env factories are read by
@@ -66,6 +67,11 @@ class Recipe:
     # so a calibrated SAC exploration bundle never reaches a PPO run and
     # vice versa. ``extra_cfg`` keeps what both families share.
     algo_cfg: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def task_identity(self) -> dict[str, str]:
+        """Task and observation versions supplied by the environment."""
+        return task_identity(self.env_cls)
 
 
 def _ball_bounce_info_row(
@@ -242,6 +248,7 @@ _HUMANOID_TENNIS_NORMALIZATION_EXCLUSIONS = tuple(
 _PADDLE_TENNIS_CSV_KEYS = (
     "serve_side_name",
     "serve_side_is_policy",
+    "initial_serve_side_is_policy",
     "ball_side",
     "expected_returner",
     "rally_phase",
@@ -307,9 +314,10 @@ _PADDLE_TENNIS_TERMINAL_EVAL_KEYS = (
     "duplicate_contact_suppressed_count",
     "duplicate_event_suppressed_count",
     "stale_event_suppressed_count",
-    # Mean = fraction of eval episodes where the policy served; with
-    # strict alternation this should sit near 0.5 in every batch.
+    # The final point can have a different server. Only the initial-server
+    # mean measures the paired evaluation's first-serve balance.
     "serve_side_is_policy",
+    "initial_serve_side_is_policy",
     # The grouped fault distribution (mutually exclusive flags; the
     # env's term_* convention, one is 1.0 on each terminal step).
     "term_out_of_bounds",
@@ -1338,13 +1346,11 @@ RECIPES: dict[str, Recipe] = {
         # checklist forbids drill keys there and the frozen plan pins
         # the recorded evaluation env via eval_env_kwargs.
         #
-        # Selection protocol paddle-npoint@v3 (2026-10-17, design L3 of
-        # docs/design_campaign_structure_20261016.md): the evaluation
-        # env also strips the escrowed shaping aids, so the reward
+        # Selection protocol paddle-npoint@v4 uses court-frame spin.
+        # The eval env strips escrowed shaping aids, so the reward
         # tie-break in selection and every evaluation reward (eval_info,
-        # evaluations.npz, the closing eval) is task reward only; under
-        # @v2 an oracle's evaluation episodes carried +2.5 to +3.0 of
-        # shaping on task returns of 10-14. Training keeps the aids.
+        # evaluations.npz, the closing eval) is task reward only.
+        # Training keeps the aids.
         # PaddleTennis observations hold no escrow state, so the policy
         # acts identically and every non-reward metric is unchanged.
         eval_env_overrides={

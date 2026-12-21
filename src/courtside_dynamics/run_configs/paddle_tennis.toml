@@ -11,7 +11,7 @@
 # [env] values live in the recipe, not here: see recipes.py's
 # PaddleTennis env_kwargs. Evaluation runs without the escrows: the
 # recipe's eval env sets contact, reach and hold shaping to 0
-# (paddle-npoint@v3, docs/experiments.md), so evaluation reward is task
+# (paddle-npoint@v4, docs/experiments.md), so evaluation reward is task
 # reward. Selection and success follow the policy's
 # own k>=2 conversions (docs/repo_review_20261005.md §7.2):
 # episode_rally_returns_a counts side-A confirmed returns that were not

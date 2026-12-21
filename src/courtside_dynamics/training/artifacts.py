@@ -30,6 +30,7 @@ from courtside_dynamics.experiments.records import (
     write_text_atomic,
 )
 from courtside_dynamics.experiments.select import SELECTION_RULE_VERSION
+from courtside_dynamics.task_identity import task_identity
 
 if TYPE_CHECKING:
     from courtside_dynamics.experiments.seeds import SeedPlan
@@ -325,6 +326,7 @@ def _probe_env_profile(env_fn: Any) -> tuple[dict[str, Any], type | None]:
         return info, None
     try:
         info["class"] = type(env).__name__
+        info.update(task_identity(env))
         obs_shape = getattr(env.observation_space, "shape", None)
         act_shape = getattr(env.action_space, "shape", None)
         if obs_shape is not None:
@@ -413,7 +415,7 @@ def comparability_key(
     ``eval_protocol`` is the run's in-loop selection protocol
     (``experiments.protocols.eval_protocol_record``: its fingerprint,
     the device the evaluation runs the policy on, and its registered
-    id, such as ``paddle-npoint@v3``, or ``None`` with the nearest
+    id, such as ``paddle-npoint@v4``, or ``None`` with the nearest
     registered protocol and the fields that differ: a run evaluating on
     CUDA is not a CPU protocol's), ``None`` for a run without an
     info-dict evaluator and for every run recorded before protocols
@@ -491,9 +493,10 @@ def write_run_config(
         # its scores may be compared with: SAC and PPO runs of one task
         # carry different keys.
         "algorithm": algorithm_record(cfg.algo),
-        "comparability_key": comparability_key(
-            cfg, env_profile.get("class"), eval_protocol
-        ),
+        "comparability_key": {
+            **comparability_key(cfg, env_profile.get("class"), eval_protocol),
+            **task_identity(env_profile),
+        },
         "seed_plan": asdict(seed_plan),
         "env": env_profile,
         # Keep ``env`` as the training profile for backwards compatibility.

@@ -688,10 +688,27 @@ class TestObservationFingerprint:
         with open(out, "rb") as f:
             library = pickle.load(f)
         assert library["schema"] == DEMO_LIBRARY_SCHEMA
+        assert library["task_id"] == probed["task_id"] == PaddleTennisEnv.task_id
+        assert library["observation_id"] == probed["observation_id"] == PaddleTennisEnv.observation_id
         assert library["observation_names"] == layout
         assert library["observation_names_sha256"] == observation_names_sha256(
             layout
         )
+
+
+def test_demo_sac_refuses_untagged_paddle_observations(tmp_path):
+    from stable_baselines3.common.vec_env import DummyVecEnv
+
+    from courtside_dynamics.envs import PaddleTennisEnv
+
+    env = DummyVecEnv([PaddleTennisEnv])
+    try:
+        path, _ = _synthetic_library(tmp_path / "old.pkl", env)
+        model = DemoSAC("MlpPolicy", env, demo_library=path, demo_fraction=0.25, **_SMALL)
+        with pytest.raises(ValueError, match="demo_library task or observation version mismatch"):
+            model._ensure_demo_loaded()
+    finally:
+        env.close()
 
 
 class TestDemoSACTrack22Hardening:

@@ -27,6 +27,7 @@ from stable_baselines3.common.save_util import json_to_data
 from stable_baselines3.sac.policies import SACPolicy
 
 from courtside_dynamics.experiments import records
+from courtside_dynamics.task_identity import check_task_identity
 from courtside_dynamics.training.artifacts import RUN_LAYOUT, locate_artifact
 from courtside_dynamics.training.demo_sac import DemoSAC
 
@@ -654,10 +655,14 @@ class CheckpointPolicy:
             )
         self.checkpoint = checkpoint
         self._model = load_run_model(checkpoint.model, algo, device="cpu")
+        check_task_identity(self._model.observation_space, env_class, label="policy")
         self._normalizer = None
         if checkpoint.normalizer is not None:
             with checkpoint.normalizer.open("rb") as handle:
                 self._normalizer = pickle.load(handle)
+            check_task_identity(
+                self._normalizer.observation_space, env_class, label="normalizer"
+            )
             self._normalizer.training = False
 
     def __call__(self, observation: np.ndarray) -> np.ndarray:

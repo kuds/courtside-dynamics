@@ -15,8 +15,8 @@ The offline evaluation layer (design M3 and L2) re-scores what a run
 saved. ``train()`` keeps an evaluation snapshot (policy plus
 normalizer) at every evaluation when ``TrainConfig.snapshot_evals`` is
 on (:mod:`snapshots`); :mod:`protocols` declares what a score is a
-score of (``paddle-npoint@v3``, the PaddleTennis selection protocol
-since design L3, the earlier ``paddle-npoint@v2``, and one in-loop
+score of (``paddle-npoint@v4``, the PaddleTennis selection protocol,
+its shaped control ``paddle-shaped@v4``, and one in-loop
 protocol per other ungated recipe; a performance-gated run has none)
 and what a run records of it;
 :mod:`harness` scores any model under any protocol with the in-loop

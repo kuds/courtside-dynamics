@@ -58,6 +58,8 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from courtside_dynamics.task_identity import check_task_identity, task_identity
+
 #: ``run_record.json``'s schema tag; bump it with any incompatible change.
 RUN_RECORD_SCHEMA = "courtside-run-record/2"
 
@@ -706,6 +708,7 @@ def build_run_record(
         },
         "recipe": config.get("recipe_name"),
         "task": {
+            **task_identity(env),
             "env_class": env.get("class"),
             "constructor_kwargs_sha256": _kwargs_sha256(env),
             "evaluation_env_class": evaluation_env.get("class"),
@@ -960,6 +963,7 @@ def check_checkpoint_environment(config: Mapping[str, Any], env: Any) -> None:
         raise ValueError(
             f"checkpoint trained on {expected}, incompatible with {cls.__name__}"
         )
+    check_task_identity(recorded, cls, label="checkpoint")
     digest = recorded.get("observation_names_sha256")
     names = (
         getattr(cls, "observation_names", None)
@@ -1033,6 +1037,7 @@ def _checkpoint_record(
     task = _mapping(record.get("task"))
     if not task or not env.get("class"):
         raise ValueError(f"{path}: missing task or environment identity")
+    check_task_identity(task, env, label="run_record.json")
     for key, value in (
         ("env_class", env.get("class")),
         ("observation_names_sha256", env.get("observation_names_sha256")),

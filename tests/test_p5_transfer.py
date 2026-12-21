@@ -53,7 +53,7 @@ class TestObservationShim:
             own_paddle_position_z=1.2,
             own_paddle_velocity_x=2.0,
             ball_minus_own_paddle_y=-0.1,
-            ball_angular_velocity_y=30.0,
+            ball_court_spin_y=30.0,
         )
         wall = wall_ball_observation(observation, SHIM_VARIANTS["net"])
         assert wall.shape == (23,)
