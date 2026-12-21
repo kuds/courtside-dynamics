@@ -240,10 +240,13 @@ def test_demo_harvest_keeps_all_three_eligible_drills(tmp_path, library):
 def test_replay_and_training_reject_corrupt_drills(tmp_path, library, arm):
     entry = library["entries"][0]
     with PaddleTennisEnv() as env:
+        bad_quat = entry["qpos"].copy()
+        bad_quat[env._ball_qposadr + 3 : env._ball_qposadr + 7] = 0.0
         qpos = entry["qpos"].copy()
         qpos[env._ball_qposadr : env._ball_qposadr + 3] = entry["head_a"]
     for fields, reason in (
         ({"qpos": qpos}, "clearance"),
+        ({"qpos": bad_quat}, "unit quaternion"),
         ({"head_a": np.full(3, np.nan)}, "finite"),
         ({"serving_side": CourtSide.A}, "non-policy-receiving"),
         ({"rules": None}, "rally rules"),

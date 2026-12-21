@@ -100,11 +100,14 @@ with each point. The launcher validates the serve and every drill.
 Seeds 23–25 produced three valid receiving examples. At seed 23 the
 additional A-served example is ineligible because A is already serving.
 
-On the court-spin task these fixes change PaddleTennis info fields
-and the hashes of records containing them. Expect a stream change if
-a trajectory encounters an invalid launch or a previously mis-settled
-ending. Compare with the [court-spin fixtures](https://github.com/kuds/courtside-dynamics/tree/19ed15297ab1ef2638f95aee329eb313fb32ea82)
-using the previous revision's matching artifacts.
+The additional point reason and peak fields change PaddleTennis info
+digests. Only the long zero-action case also changes physical state.
+Seed 100, transition 887, requires a clearance adjustment at a relaunch.
+Recomputing head kinematics from the integrated pose changes the paddle
+x coordinate by about 0.25 micrometers. The reward and ending flags
+match throughout the trace. All four trainer comparisons match.
+Keep the [prior fixtures](https://github.com/kuds/courtside-dynamics/tree/02afec784d29206e3c46bf9e9f5ef72c082c82ce)
+with their matching code.
 
 ### Express spin in each player's court frame · Implemented
 
