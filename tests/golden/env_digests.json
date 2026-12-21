@@ -7,78 +7,84 @@
         "episodes": 26,
         "info_key_count": 0,
         "info_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "info_sha256": "8170d3b39c7de34fe888b1ae767d87085e344788b43c744f9e705bdc2e6245f1",
-        "interface_sha256": "42a59081f0d3c3dd8f7bf6ad5da00a5e3ff2a34f94424125f497af6f25fc9739",
+        "info_sha256": "985eca339d14e56d266481ca144918101e1f14dbd0c57d77fff6dadb53a4ddf5",
+        "interface_sha256": "08bffe3a5067def4981f6bc6b984f8ef91c66d9078c9f95d9023dac8df8ecff7",
         "reward_sum": 3000.0,
         "steps": 3000,
-        "stream_sha256": "ee4b0f9ea802d72973f378ee1bfe6868c3c71bc1a6dff4554970680085df97fe",
+        "stream_sha256": "fe7d8b372d886a4807d175dc9c49096fb0173e8a54d261a539b8ce63bba3f437",
         "terminations": 25,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.4",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "ball_balance/zero": {
         "episodes": 7,
         "info_key_count": 0,
         "info_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "info_sha256": "2085aff326b3eba53601656940c6ea0b8a87a943541218d0dca03d7bc325bc4f",
-        "interface_sha256": "a84dc6db90c52316b571c36c21fcc5aa2b841f1cc0f8a56b9240333f579a1d09",
+        "info_sha256": "e4a897032ee7249ac5b244df58a598cc7f79091b8975ad3709fe48d7e2b362e5",
+        "interface_sha256": "8a790fadbda689c35f03bef0e76af1f939be1a2bd17cc5bf81c9c37160e832c0",
         "reward_sum": 3000.0,
         "steps": 3000,
-        "stream_sha256": "aacb0191c6362b85eea19e40a0449c69a72068438c602824b33b3a8f38672294",
+        "stream_sha256": "2e8c5dc53b1b2b2f1f26bcb720a24445bdcb24218dda26243d09866ddc0f6697",
         "terminations": 6,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.4",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "ball_bounce/oracle": {
         "episodes": 7,
         "info_key_count": 20,
         "info_keys_sha256": "7b5a37567f022b7024ac6e90f6094ef84db9a8cd585ba96b461cfb583e027fee",
-        "info_sha256": "22bbb53c7a3d0cca8fb9b0d64bd73012aedbb8d09d1c25105a7f431265b06e90",
-        "interface_sha256": "dea8534c268b3b49a918a04e15db82d88513992b74cec03c98dacc16d6bb7f52",
+        "info_sha256": "c98092885ab8c24e9664b82c9d7969cbc2cd7cc75d0aea9b73728319785eaef5",
+        "interface_sha256": "480b67433acc64a5946a2de301a98d9a89583d7371a3aa3cb118ad6002e868ac",
         "reward_sum": 78.0,
         "steps": 3000,
-        "stream_sha256": "299a15ed221ffdb348e022ddcd151ca5355c20be7cfe530e8041d9bcfe0d0e9b",
+        "stream_sha256": "8602d3ed9881675a5db4f5b2dc168835d6a35300a35c8ad6645fa4fc39f80723",
         "terminations": 6,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "ball_bounce/random": {
-        "episodes": 33,
+        "episodes": 31,
         "info_key_count": 20,
         "info_keys_sha256": "7b5a37567f022b7024ac6e90f6094ef84db9a8cd585ba96b461cfb583e027fee",
-        "info_sha256": "59e2bd6d18a9f06bf1df329e77dcd880aa0a409974f7dfbfa2c0a92542521d25",
-        "interface_sha256": "818f5c06b4a56d9a02b7dc763a8ece163f8035fd41bf9ff14224bf5102895f0e",
-        "reward_sum": 38.0,
+        "info_sha256": "44d28903c9b1f3af97b6e2f02075245038c3a37be1179b9600a3949b47c7963b",
+        "interface_sha256": "1d578e0dbcc69259f5f4f93c323df5d6b4df537524b188640bf3da8fac439a5c",
+        "reward_sum": 43.0,
         "steps": 3000,
-        "stream_sha256": "cf4493c9ee3f94ed8c7a4d37a24c2efc738e46e6f8031fbf43525e7a09422b5b",
-        "terminations": 32,
+        "stream_sha256": "ecca86e20bfb90bc005ed577ef046dce43bdc818dbc7818dfa2cdd396a68ee77",
+        "terminations": 30,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "humanoid_tennis_coop/random": {
@@ -92,15 +98,17 @@
             "reason": "MuJoCo 3.16.0's mj_setConst refreshes body bounding volumes; the racket body's BVH stops culling contacts in the enlarged stringbed's outer strip, so random flailing diverges from 3.15 at step 49. The reason mujoco is capped <3.16; see docs/DECISIONS.md, 'MuJoCo is capped below 3.16'.",
             "reward_sum": -1.0,
             "steps": 300,
-            "stream_sha256": "57502f373b5d90de2dbdfccc6d4a7b4cc5b3e3f6823dc52402c0e74d64d36111",
+            "stream_sha256": "76961f150bd84e4e49d1c20ef56ef73f77fe1ae3424dc0793fd94c0e02b09434",
             "terminations": 1,
             "truncations": 0,
             "versions": {
               "gymnasium": "1.4.0",
+              "libc": "glibc 2.41",
               "machine": "x86_64",
               "mujoco": "3.16.0",
-              "numpy": "2.5.3",
-              "python": "3.13.16"
+              "numpy": "2.5.5",
+              "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+              "python": "3.12.16"
             }
           }
         },
@@ -111,15 +119,17 @@
         "interface_sha256": "5f0bef6cc575a054c154513cb9c79867d512ac4ab9e528f141b27dbab40fbfd9",
         "reward_sum": -1.0,
         "steps": 300,
-        "stream_sha256": "324e9a585c175f91853562888fbb64db7455fc945d1c15e371b63d6551110210",
+        "stream_sha256": "60f705fe6e45ae04716aaac78241a9358e93827bbd130cb686f8e21465398751",
         "terminations": 1,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.4",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "paddle_tennis/drill_feed/random": {
@@ -444,16 +454,17 @@
         "interface_sha256": "10d9905582ae3cd83ffbd6319ab56847231218221e61b4af4e2e62bde83e1bae",
         "reward_sum": 76.66553296129214,
         "steps": 3000,
-        "stream_sha256": "77f2bd4935af9a72f7a242818b10a0b538d896e6798832e71c5cad5a1e03adb4",
+        "stream_sha256": "3b261d7849b59961caec44c20dc3d9737d1afbd22e8675a53d6014a80171e111",
         "terminations": 12,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "wall_ball_true_baseline/oracle_seed_once": {
@@ -464,16 +475,17 @@
         "interface_sha256": "74a77fede15753d1dd0f11085ff2051ae5bdcdb69629198025c7f08cccd9a223",
         "reward_sum": 79.01262518164873,
         "steps": 3000,
-        "stream_sha256": "0f0f11fe51852895574c9a5d6a729bab4ada4523d0dca1bc43af6d24ed6e287b",
+        "stream_sha256": "69ddc8dcc7f541fa081ca41e32761251109348e9e6b165373c1bca49dff2f0b5",
         "terminations": 11,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "wall_ball_true_baseline/random": {
@@ -484,96 +496,103 @@
         "interface_sha256": "94f5b62611dc84964f83e9aaf2c037da20a2bb763af06245fe9e738c80d17595",
         "reward_sum": -23.28317087333242,
         "steps": 3000,
-        "stream_sha256": "ff9d600e9e7accf3c59ffb0b83f41fcf8ea5b2b424732140f988ff600f514148",
+        "stream_sha256": "870ea605b8962c2bcb8663338eb224eadacf475602fd776bc4d518da6009f1c8",
         "terminations": 27,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       }
     },
     "full": {
       "ball_balance/random": {
-        "episodes": 127,
+        "episodes": 135,
         "info_key_count": 0,
         "info_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "info_sha256": "be763c8f7707fc9772cbb9e2b08c09fb809d6372d1566efbbaa298ec1b9613a9",
-        "interface_sha256": "f126bd27de17131d9756d93642b28d611dc78c0ff91070a087da8b18f1201815",
+        "info_sha256": "8ca3b446fd8997785ae512e111f43653800d9fb01f951e568d01ec10950ea871",
+        "interface_sha256": "fc00fe308c419350cef0232b0900d5013a88fdd847e1abb75667a205e3928cac",
         "reward_sum": 15000.0,
         "steps": 15000,
-        "stream_sha256": "9aa4e710d4c36a0305a8a48706bffdedbbd3a517e88e84c7beb9c2addc770543",
-        "terminations": 122,
+        "stream_sha256": "85aa1e926c2459c9ad6e95a8846121f8a7e0ac453d15a843ca420a1b7de9cfd7",
+        "terminations": 130,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.4",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "ball_balance/zero": {
         "episodes": 35,
         "info_key_count": 0,
         "info_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "info_sha256": "638ba988e1b5e90e8d16be58c62bde5ca6ce7f0e44d90c1f0e5aee6804919586",
-        "interface_sha256": "f0afd8e4e4323e16dd02d78dd0c23b39a168766f82b9f9623ea1a587766be564",
+        "info_sha256": "b52db12d86e61c4f1ae347f14b1024ed141198dbed6b7230cce2a045d1b816d0",
+        "interface_sha256": "ed36d6890484435f980523368b7912aef4a3bb6f3de8710e9bbb800228e61dc6",
         "reward_sum": 15000.0,
         "steps": 15000,
-        "stream_sha256": "f8a2bcd22c4616af81e21f1124da7c70fbc570238c8eee9cb93e675a7969a104",
+        "stream_sha256": "47193835f4b42b59732d481d18bf3d39b15e2df4bea3a76680951436010570e5",
         "terminations": 30,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.4",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "ball_bounce/oracle": {
         "episodes": 39,
         "info_key_count": 20,
         "info_keys_sha256": "7b5a37567f022b7024ac6e90f6094ef84db9a8cd585ba96b461cfb583e027fee",
-        "info_sha256": "fe99ef3a004ab0754e7973b77759fd87dc4bd4dfcd5f6810ae7f3f7573fdd26a",
-        "interface_sha256": "b4f528268d904a0ea042fd2dde4010c060f664eaea1b30265c2354c5daee5fa0",
-        "reward_sum": 394.0,
+        "info_sha256": "2ce342d50b3424d285457b6e04bb6fa8d56a08f6c2b3326032512bc44b752221",
+        "interface_sha256": "e4a2adfe771e151941d901f7cfce752336adcf3338b0a208fdbffb3bb26fe1eb",
+        "reward_sum": 395.0,
         "steps": 15000,
-        "stream_sha256": "566ffe7ce7764b24daa23d507202378f643ddf98e3653954bfceeb047df15c22",
+        "stream_sha256": "17950adb06ee7fc3be1a0f73fda6b21b067d605ed2442353c76be59e08e4d7c8",
         "terminations": 34,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "ball_bounce/random": {
-        "episodes": 163,
+        "episodes": 159,
         "info_key_count": 20,
         "info_keys_sha256": "7b5a37567f022b7024ac6e90f6094ef84db9a8cd585ba96b461cfb583e027fee",
-        "info_sha256": "5ac12a4f9e3680dd9c94ffc75069438ee6a553011368913d6a95e879b2fc97d6",
-        "interface_sha256": "617b71ee2703f3e20619fdaea1c1683a02dcaf3ba5505b1c9265076cbdbf15e1",
-        "reward_sum": 185.0,
+        "info_sha256": "af36745d12ad9117bf66524865693cd7c4d683a9161559d7f416c0794d8b58f5",
+        "interface_sha256": "7f419a4570d209f05aa6650d69632acf1fd18a2b9d5aa25edbd905c1b010fff8",
+        "reward_sum": 187.0,
         "steps": 15000,
-        "stream_sha256": "1303101358948e48c5590fcccb258514f0278b4aa6e64dd0a58ba21e5baea87e",
-        "terminations": 158,
+        "stream_sha256": "d489c27ab31e015e0cd0a2e8f6a3c5c5201adc462963845e69ddd7ef70e2e6e7",
+        "terminations": 154,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "humanoid_tennis_coop/random": {
@@ -587,15 +606,17 @@
             "reason": "MuJoCo 3.16.0's mj_setConst refreshes body bounding volumes; the racket body's BVH stops culling contacts in the enlarged stringbed's outer strip, so random flailing diverges from 3.15 at step 49. The reason mujoco is capped <3.16; see docs/DECISIONS.md, 'MuJoCo is capped below 3.16'.",
             "reward_sum": -4.0,
             "steps": 1200,
-            "stream_sha256": "fb6a1b87ef914698eed15b0f3f9017285f62fd84a6a95ef577af24013c8de30b",
+            "stream_sha256": "19ec77b199a5e8a081f7a1388312f3836564088e22bc4443a6aa430c3c4c98ab",
             "terminations": 4,
             "truncations": 0,
             "versions": {
               "gymnasium": "1.4.0",
+              "libc": "glibc 2.41",
               "machine": "x86_64",
               "mujoco": "3.16.0",
-              "numpy": "2.5.3",
-              "python": "3.13.16"
+              "numpy": "2.5.5",
+              "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+              "python": "3.12.16"
             }
           }
         },
@@ -606,16 +627,17 @@
         "interface_sha256": "3b9e5acc3a86003eff485ed76235ecff9c1945b0af1b3bbab4f6891f2be64d3b",
         "reward_sum": -4.0,
         "steps": 1200,
-        "stream_sha256": "0e793d24e812579f66aee3935d1e83d7638733a0f184452c9a3ced617a5f70de",
+        "stream_sha256": "b43b93678aeeacc21e7d26009bcb7c64ab165104e11587e2ae9b5baa756ea2d9",
         "terminations": 4,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "paddle_tennis/drill_feed/random": {
@@ -940,16 +962,17 @@
         "interface_sha256": "7b4354499a04685c4c5a896113de10c0cab5f26b9e5032d22fb5057cdbb81d88",
         "reward_sum": 384.6213620622291,
         "steps": 15000,
-        "stream_sha256": "eb2d536c764c8d024d534adc10b89d00771ea810dfca9801f3dfe2c52cd1f4da",
+        "stream_sha256": "a98d1a7d8dce791d963c6610c4df9e16d49db34bf153c429bebe45d5b59b7610",
         "terminations": 60,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "wall_ball_true_baseline/oracle_seed_once": {
@@ -960,16 +983,17 @@
         "interface_sha256": "58bccf360874d0e5aa5c20d1896eb5947223748bd987e9f978ac81f6e3110d45",
         "reward_sum": 387.41630685812066,
         "steps": 15000,
-        "stream_sha256": "e3342656957bb332a9da23c3d5c4a61a16acc1cc7f7a780f71d982f790d6980c",
+        "stream_sha256": "45db2c971438cfeef724470674cf81844973a3d9440f8b835d4325c7377afffe",
         "terminations": 58,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       },
       "wall_ball_true_baseline/random": {
@@ -980,16 +1004,17 @@
         "interface_sha256": "3b981c1c697b68cacbb9240a907f706f14744e07d159bca7113e2817f693c512",
         "reward_sum": -118.20736719496821,
         "steps": 15000,
-        "stream_sha256": "c0cd5b61733ed16ec33a683a1fd9c552eea23356eaa54139acd355144f7ade70",
+        "stream_sha256": "45e12a47db5b8977ae3ec5ea6f55879c03f4de117670bc9c1df44eb622102fbe",
         "terminations": 135,
         "truncations": 0,
         "versions": {
           "gymnasium": "1.4.0",
+          "libc": "glibc 2.41",
           "machine": "x86_64",
           "mujoco": "3.15.0",
-          "numpy": "2.5.3",
-          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL AVX512_SPR",
-          "python": "3.13.16"
+          "numpy": "2.5.5",
+          "numpy_simd": "baseline X86_V2; dispatch X86_V3 X86_V4 AVX512_ICL",
+          "python": "3.12.16"
         }
       }
     }

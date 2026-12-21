@@ -3101,8 +3101,13 @@ without a GPU).
   draw per transition and replay timing from the control interval.
   Expect changed world-spin observations on nonidentity rotations,
   BallBounce rewards at impact and new stage outcome fields. The
-  PaddleTennis control traces should be unchanged. Retain the prior
-  fixtures and trained assets at the preceding merged revision.
+  PaddleTennis control traces stayed unchanged. BallBounce and
+  BallBalance return the same types, with different reset positions
+  in the stream as episode lengths change. Long random runs have 154
+  BallBounce endings (previously 158) and 130 BallBalance endings
+  (previously 122). Both MuJoCo 3.15 and the separate 3.16 Humanoid
+  regression fixture record world spin. Keep the [prior fixtures](https://github.com/kuds/courtside-dynamics/tree/5274f10232325aa24f4c2086ae2ee2676d597065)
+  with the matching environment revisions.
 
 ## Physics reference values
 
