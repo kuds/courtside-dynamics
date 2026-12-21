@@ -305,10 +305,15 @@ class SubprocEvalVecEnv(SubprocVecEnv):
         return dict_to_obs(self.observation_space, buffers)
 
     def reset(self) -> VecEnvObs:
-        return self._as_dummy_obs(super().reset())
+        obs = super().reset()
+        # SB3 assigns a tuple after a full reset or step. Selective resets
+        # need to update only the slots whose episodes have finished.
+        self.reset_infos = list(self.reset_infos)
+        return self._as_dummy_obs(obs)
 
     def step_wait(self) -> VecEnvStepReturn:
         obs, rewards, dones, infos = super().step_wait()
+        self.reset_infos = list(self.reset_infos)
         return (
             self._as_dummy_obs(obs),
             np.asarray(rewards, dtype=np.float32),
@@ -454,6 +459,116 @@ def unwrap_frozen_normalizers(
         current = current.venv
     wrappers.reverse()
     return current, tuple(wrappers)
+
+
+class _StockEvalWorkers:
+    """Selective paired resets and steps for callers passing plain SB3 envs.
+
+    The public per-worker API keeps idle slots untouched, even when the
+    entire batch is smaller than the number of workers. These calls are
+    sequential. Training and offline scoring use the parallel implementation
+    in SubprocEvalVecEnv.
+    """
+
+    def __init__(self, env: DummyVecEnv | SubprocVecEnv) -> None:
+        self.env = env
+        self._spec = obs_space_info(env.observation_space)
+
+    def reset_workers(
+        self,
+        specs: Sequence[tuple[int, int | None, Mapping[str, Any] | None]],
+    ) -> VecEnvObs:
+        observations = []
+        # SubprocVecEnv.reset and step_wait can leave this as a tuple.
+        self.env.reset_infos = list(self.env.reset_infos)
+        for worker, seed, options in specs:
+            assert seed is not None
+            if options is None:
+                options = self.env._options[worker]
+            self.env._options[worker] = {}
+            self.env._seeds[worker] = None
+            kwargs = {"options": dict(options)} if options else {}
+            (obs, reset_info), = self.env.env_method(
+                "reset", indices=worker, seed=seed, **kwargs
+            )
+            self.env.reset_infos[worker] = reset_info
+            observations.append(obs)
+        return _pack_obs_list(self.env.observation_space, *self._spec, observations)
+
+    def step_active(
+        self, worker_indices: Sequence[int], actions: np.ndarray, *, auto_reset: bool
+    ) -> VecEnvStepReturn:
+        assert not auto_reset  # Only paired batches use this adapter.
+        observations = []
+        rewards = np.empty(len(worker_indices), dtype=np.float32)
+        dones = np.empty(len(worker_indices), dtype=bool)
+        infos = []
+        for pos, worker in enumerate(worker_indices):
+            (obs, reward, terminated, truncated, info), = self.env.env_method(
+                "step", actions[pos], indices=worker
+            )
+            rewards[pos] = reward
+            dones[pos] = terminated or truncated
+            info["TimeLimit.truncated"] = truncated and not terminated
+            if dones[pos]:
+                info["terminal_observation"] = obs
+            observations.append(obs)
+            infos.append(info)
+        packed = _pack_obs_list(self.env.observation_space, *self._spec, observations)
+        return packed, rewards, dones, infos
+
+
+def active_worker_count(
+    n_envs: int, *, n_episodes: int, paired: bool, deterministic: bool
+) -> int:
+    """Check both sources of randomness before starting an evaluation."""
+    if isinstance(n_envs, bool) or not isinstance(n_envs, int) or n_envs < 1:
+        raise ValueError(f"n_envs must be a positive integer, got {n_envs!r}")
+    if n_envs > 1 and not paired:
+        raise ValueError(
+            "unpaired evaluation requires one worker to preserve the reset "
+            "RNG stream. Use n_envs=1 or supply a paired evaluation seed."
+        )
+    active = min(n_envs, n_episodes)
+    if active > 1 and not deterministic:
+        raise ValueError(
+            "stochastic evaluation (deterministic=False) requires one active "
+            "worker because parallel episodes interleave policy RNG draws. "
+            "Use n_envs=1 or deterministic=True."
+        )
+    return active
+
+
+def evaluation_workers(
+    eval_env: VecEnv, *, n_episodes: int, paired: bool, deterministic: bool
+) -> tuple[
+    int,
+    DummyEvalVecEnv | SubprocEvalVecEnv | _StockEvalWorkers | None,
+    tuple[VecNormalize, ...],
+]:
+    """Resolve an evaluation backend before any reset or policy prediction.
+
+    A single generic worker uses SB3's regular reset/step API. Parallel
+    batches need per-episode seeds and selective access to worker slots.
+    """
+    num_envs = getattr(eval_env, "num_envs", 1)
+    active = active_worker_count(
+        num_envs, n_episodes=n_episodes, paired=paired, deterministic=deterministic
+    )
+    base, normalizers = unwrap_frozen_normalizers(eval_env)
+    if isinstance(base, (DummyEvalVecEnv, SubprocEvalVecEnv)):
+        return active, base, normalizers
+    # Use identical observation and float32 reward casts at every worker
+    # count. A stock SubprocVecEnv.step can otherwise return float64.
+    if paired and isinstance(base, (DummyVecEnv, SubprocVecEnv)):
+        return active, _StockEvalWorkers(base), normalizers
+    if num_envs == 1:
+        return active, None, ()
+    raise TypeError(
+        "paired multi-worker evaluation requires DummyEvalVecEnv, "
+        "SubprocEvalVecEnv, DummyVecEnv, or SubprocVecEnv "
+        "(optionally wrapped in frozen VecNormalize)"
+    )
 
 
 def normalize_eval_obs(

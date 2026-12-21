@@ -36,6 +36,10 @@ Conventions for these starters:
 - `[train.model_kwargs]` deep-merges onto the recipe's bundle, so
   tweaking one key never discards the rest. `performance_gate`
   replaces wholesale. `[env]` reaches both the training and eval envs.
+- Pass the master seed once via `build_train_config(..., seed=SEED)`.
+  Flat and family-specific tables reject `seed`, including inside
+  `model_kwargs`. Explicit `eval_reset_options` in either active table
+  require paired evaluation through `seed` or `eval_seed`.
 - `[train.algo.sac]` / `[train.algo.ppo]` hold settings for one
   algorithm family only (DemoSAC reads `sac`); the run's family table
   merges after `[train]` and the other is ignored. Family-specific

@@ -28,6 +28,8 @@ from numpy.typing import ArrayLike
 # Single source of truth for the Colab check (also used by colab_setup).
 from courtside_dynamics.colab_setup import _in_colab
 from courtside_dynamics.experiments import records as run_records
+from courtside_dynamics.experiments.seeds import SeedPlan
+from courtside_dynamics.seed_ledger import validate_diagnosis_seeds, validate_seed_range
 
 # Shared run-directory layout registry: writers resolve output paths via
 # ``artifact_path`` (always the new layout), readers via
@@ -1543,45 +1545,12 @@ def _atomic_write_csv(
             os.unlink(tmp_path)
 
 
-def _paired_evaluation_seed_overlap(
+def _audit_seed_overlap(
     config: Mapping[str, Any], seeds: Sequence[int]
 ) -> list[str]:
-    """Audit seeds a paired run's info-dict evaluators already replayed.
-
-    A paired run (``config.json``'s ``evaluation_seeding.paired``)
-    resets episode ``i`` of its selection and confirmation batches with
-    ``<block start> + i``, every evaluation (the final-info-eval stream
-    stays fresh-random; runs recorded before that change may still list
-    a ``final_info_eval_seed_start`` block, which is checked too). An
-    audit drawing from those blocks replays the very episodes the
-    checkpoint was selected on, so it is not held out.
-    Each block is taken as wide as the run's largest evaluation batch
-    (``n_eval_episodes`` / ``final_eval_episodes``), which covers
-    every stream's episode count. Returns one description per
-    overlapping block (empty for an unpaired run).
-    """
-    seeding = config.get("evaluation_seeding")
-    if not isinstance(seeding, Mapping) or not seeding.get("paired"):
-        return []
-    train_config = config.get("train_config") or {}
-    widths = [
-        value
-        for value in (
-            train_config.get("n_eval_episodes"),
-            train_config.get("final_eval_episodes"),
-        )
-        if isinstance(value, int) and not isinstance(value, bool) and value > 0
-    ]
-    width = max(widths) if widths else 30
+    """Identify held-out seeds already allocated to the run."""
     overlaps = []
-    for label in (
-        "selection_batch_seed_start",
-        "confirmation_batch_seed_start",
-        "final_info_eval_seed_start",
-    ):
-        start = seeding.get(label)
-        if isinstance(start, bool) or not isinstance(start, int):
-            continue
+    for label, start, width in SeedPlan.from_config(config).allocations():
         shared = sorted(seed for seed in seeds if start <= seed < start + width)
         if shared:
             overlaps.append(
@@ -1629,6 +1598,9 @@ def evaluate_best_wall_ball(
         raise ValueError("seeds must be unique non-negative integers")
     if len(set(resolved_seeds)) != len(resolved_seeds):
         raise ValueError("seeds must be unique non-negative integers")
+    # Explicit audit seeds may be sparse, so check only the requested resets.
+    for seed in resolved_seeds:
+        validate_seed_range(seed, 1)
 
     checkpoint = run_records.resolve_best_checkpoint(log_dir, allow_legacy=allow_legacy)
     config = checkpoint.config
@@ -1636,14 +1608,11 @@ def evaluate_best_wall_ball(
     best_meta = checkpoint.meta
     if best_meta is None:
         raise ValueError("WallBall task selection requires best_model_meta.json")
-    overlaps = _paired_evaluation_seed_overlap(config, resolved_seeds)
+    overlaps = _audit_seed_overlap(config, resolved_seeds)
     if overlaps:
         raise ValueError(
-            "long-horizon audit seeds are not held out: this paired run's "
-            "evaluators replayed them every evaluation ("
-            + "; ".join(overlaps)
-            + "). Pass seeds disjoint from config.json's evaluation_seeding "
-            "blocks."
+            "long-horizon audit seeds are not held out. Overlap with the run's "
+            "seed_plan: " + "; ".join(overlaps)
         )
     train_config = config.get("train_config") or {}
     training_env_config = config.get("env") or {}
@@ -2717,6 +2686,7 @@ def score_paddle_stage(
     ):
         raise ValueError("episodes must be a positive integer")
 
+    validate_diagnosis_seeds(seed_start, episodes)
     env_kwargs, checkpoint = _paddle_stage_scoring_inputs(
         run_dir, allow_legacy=allow_legacy
     )

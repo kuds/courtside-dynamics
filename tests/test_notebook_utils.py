@@ -903,6 +903,16 @@ def _write_wall_ball_best_artifacts(tmp_path, *, timestep=123):
                         "paddle_x_target_range": [-3.2, -2.2],
                     },
                 },
+                "seed_plan": {
+                    "trainer": 0,
+                    "train_workers": [0],
+                    "reward_and_closing_worker": 1,
+                    "info_workers": [2],
+                    "final_info_worker": None,
+                    "video": None,
+                    "info_episodes": 30,
+                    "streams": {"eval_info": None, "closing_eval": None},
+                },
                 "train_config": {
                     "algo": "SAC",
                     "headline_key": "bounce_count",
@@ -1067,46 +1077,61 @@ def test_evaluate_best_wall_ball_rejects_hash_mismatched_pair(tmp_path):
         raise AssertionError("hash-mismatched model/normalizer pair did not fail")
 
 
+@pytest.mark.parametrize(
+    ("offset", "source"),
+    [
+        (0, "train_workers"), (1, "train_workers"), (2, "reward_and_closing_worker"),
+        (3, "info_workers"), (4, "video"), (5, "final_info_worker"),
+    ],
+)
+def test_wall_ball_audit_refuses_a_worker_seed(tmp_path, offset, source):
+    from dataclasses import asdict
+
+    from courtside_dynamics.training.train import TrainConfig, resolve_seed_plan
+
+    _write_wall_ball_best_artifacts(tmp_path)
+    path = tmp_path / "config.json"
+    config = json.loads(path.read_text())
+    cfg = TrainConfig(
+        env_fn=lambda: None, seed=10_000 - offset, n_envs=2, headline_key="bounce_count",
+        record_video=True, video_freq=10, final_info_eval=True,
+    )
+    config["seed_plan"] = asdict(resolve_seed_plan(cfg))
+    path.write_text(json.dumps(config))
+    with pytest.raises(ValueError, match=source):
+        evaluate_best_wall_ball(tmp_path, lambda: None, seeds=(10_000,))
+
+
 def test_evaluate_best_wall_ball_refuses_seeds_the_paired_selection_replayed(
     tmp_path,
 ):
-    """A paired run resets selection episode i with <block start> + i at
-    every evaluation (likewise its confirmation and final-info-eval
-    blocks). A seed-0 run that derived eval_seed = 10_000 rolled its
-    60-episode selection batch on 10,000-10,059, so the default "held-out"
-    long-horizon seeds 10,000-10,049 replayed the selection episodes.
-    The audit now refuses seeds inside any recorded block, before any
-    policy loads."""
+    """The audit checks the actual selection and confirmation batches."""
     from courtside_dynamics.notebook_utils import (
-        _paired_evaluation_seed_overlap,
+        _audit_seed_overlap,
     )
 
     _write_wall_ball_best_artifacts(tmp_path)
     config = json.loads((tmp_path / "config.json").read_text())
-    config["train_config"]["n_eval_episodes"] = 60
-    config["evaluation_seeding"] = {
-        "paired": True,
-        "eval_seed": 10_000,
-        "derived_from_seed": True,
-        "selection_batch_seed_start": 10_000,
-        "confirmation_batch_seed_start": 110_000,
-        "final_info_eval_seed_start": 210_000,
-    }
+    config["train_config"]["final_eval_episodes"] = 1000
+    plan = config["seed_plan"]
+    plan["info_episodes"] = 60
+    plan["streams"].update(eval_info=10_000, eval_info_confirmation=110_000)
     (tmp_path / "config.json").write_text(json.dumps(config))
 
     with pytest.raises(ValueError, match="not held out"):
         evaluate_best_wall_ball(tmp_path, lambda: None, episode_len=3)
-    with pytest.raises(ValueError, match="confirmation_batch_seed_start"):
+    with pytest.raises(ValueError, match="eval_info_confirmation"):
         evaluate_best_wall_ball(
             tmp_path, lambda: None, episode_len=3, seeds=(110_059,)
         )
     # Seeds past every block, and any unpaired run, pass the guard.
-    assert _paired_evaluation_seed_overlap(config, range(20_000, 20_050)) == []
-    assert _paired_evaluation_seed_overlap(config, (10_060, 110_060)) == []
-    unpaired = {**config, "evaluation_seeding": {"paired": False}}
-    assert _paired_evaluation_seed_overlap(unpaired, range(10_000, 10_050)) == []
-    legacy = {key: value for key, value in config.items() if key != "evaluation_seeding"}
-    assert _paired_evaluation_seed_overlap(legacy, range(10_000, 10_050)) == []
+    assert _audit_seed_overlap(config, range(20_000, 20_050)) == []
+    assert _audit_seed_overlap(config, (10_060, 110_060)) == []
+    plan["streams"].update(eval_info=None, eval_info_confirmation=None)
+    assert _audit_seed_overlap(config, range(10_000, 10_050)) == []
+    del config["seed_plan"]
+    with pytest.raises(ValueError, match="seed_plan"):
+        _audit_seed_overlap(config, range(10_000, 10_050))
 
 
 class TestResolveRunConfigFile:

@@ -33,6 +33,7 @@ from courtside_dynamics.envs.tennis_curriculum import (
     CurriculumStage,
 )
 from courtside_dynamics.envs.tennis_rules import CourtSide
+from courtside_dynamics.seed_ledger import validate_seed_range
 from courtside_dynamics.training.artifacts import _git_sha
 
 
@@ -1158,6 +1159,8 @@ def evaluate_curriculum_stage(
     if max_steps_per_episode < 1:
         raise ValueError("max_steps_per_episode must be at least one")
     resolved_suite = suite or HeldOutSeedSuite()
+    # Mirroring repeats each launch seed on the other side of the court.
+    validate_seed_range(resolved_suite.base_seed, resolved_suite.launch_count)
 
     env = env_fn()
     episode_results: list[CurriculumEpisodeResult] = []

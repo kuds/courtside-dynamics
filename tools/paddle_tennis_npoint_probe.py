@@ -4,7 +4,7 @@ The pre-registered battery from
 ``docs/design_paddle_tennis_npoint.md`` §4, run on the fresh
 calibration block **5400–5499** (the reserved blocks 4100–4199 and
 4300–4399 are never touched; the CLI refuses seed ranges that
-intersect them or any other block in ``tools/_seed_ledger.py``, and
+intersect them or any other block in ``courtside_dynamics.seed_ledger``, and
 exits non-zero on an NP1 or NP3 FAIL).
 
 **NP1 — mechanics witnesses** (scripted, PASS/FAIL rows):
@@ -82,14 +82,14 @@ from courtside_dynamics.envs._paddle_court import (
 )
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide
-
-try:
-    from tools._seed_ledger import refuse_reserved
-except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
-    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
+from courtside_dynamics.seed_ledger import (
+    NPOINT_CALIBRATION,
+    NPOINT_CERTIFICATION,
+    refuse_reserved,
+)
 
 #: Fresh calibration block frozen in the design doc §3.
-PROBE_SEED_START = 5400
+PROBE_SEED_START = NPOINT_CALIBRATION[0]
 NP1_EPISODES = 12
 #: The parker's nudge path is stochastic (redraws usually clear a
 #: single parked paddle); more episodes keep the observed-nudge
@@ -97,22 +97,16 @@ NP1_EPISODES = 12
 PARKER_EPISODES = 16
 NP2_EPISODES = 100
 SHAPING = 0.25
-#: The NP1/NP2 calibration block this probe burned: re-running on it
-#: reproduces the booked band. Every other ledger block (the shared
-#: tools/_seed_ledger.py) is refused.
-_OWN_BLOCK = (5400, 5499)
 
 #: NP3 held-out certification (design doc §4a): floors pre-registered
 #: from NP2's band (11.40 crossings/episode, 113 completed points, 0%
 #: nudges) BEFORE the reserved block was opened. ``--certify`` is the
 #: block's single sanctioned opening.
-NP3_CERT_SEED_START = 4300
+NP3_CERT_SEED_START = NPOINT_CERTIFICATION[0]
 NP3_CERT_EPISODES = 100
 NP3_MEAN_CROSSINGS_FLOOR = 9.0
 NP3_COMPLETED_POINTS_FLOOR = 50
 NP3_NUDGE_RATE_CEILING = 0.02
-#: The ledger block ``--certify`` is sanctioned to open.
-_NP3_CERT_BLOCK = (4300, 4399)
 
 _IDENTITY_TOL = 1e-9
 #: Serve draws are 9 +/- 1 m/s; anything materially faster right at
@@ -681,7 +675,7 @@ def certify() -> int:
     # The opening is sanctioned for the NP3 block alone: the ledger
     # still refuses the certification range spilling into any other.
     refuse_reserved(
-        NP3_CERT_SEED_START, NP3_CERT_EPISODES, allow=(_NP3_CERT_BLOCK,)
+        NP3_CERT_SEED_START, NP3_CERT_EPISODES, allow=(NPOINT_CERTIFICATION,)
     )
     print(
         "NP3 held-out certification (reserved seeds "
@@ -752,7 +746,7 @@ def main(argv: list[str] | None = None) -> int:
         args.parker_episodes,
         0 if args.skip_np2 else args.np2_episodes,
     )
-    refuse_reserved(args.seed_start, episodes_max, allow=(_OWN_BLOCK,))
+    refuse_reserved(args.seed_start, episodes_max, allow=(NPOINT_CALIBRATION,))
 
     passes: dict[str, list[EpisodeRow]] = {}
     for name, policy, shaping, episodes in (

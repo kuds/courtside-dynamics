@@ -64,6 +64,7 @@ import numpy as np
 
 import courtside_dynamics
 from courtside_dynamics.envs._base import invert_piecewise_target
+from courtside_dynamics.seed_ledger import LADDER_CALIBRATION, validate_seed_range
 
 _GRAVITY = 9.81
 
@@ -72,7 +73,7 @@ _GRAVITY = 9.81
 #: (0-199, 1000-1199, 2000-2199, 3000-3199, 5000-5029, 6000-6039,
 #: 10000-10049, 20000-20199) so startup certification never contaminates
 #: a held-out comparison.
-DEFAULT_SEED_START = 30_000
+DEFAULT_SEED_START = LADDER_CALIBRATION[0]
 DEFAULT_EPISODES = 10
 
 #: Oracle feasibility floor and difficulty-inversion ratio, mirrored
@@ -336,7 +337,7 @@ def apply_stage(env: Any, stage: Mapping[str, Any]) -> tuple[dict, list[str]]:
 
     The gate applies stage attributes with
     ``set_wrapper_attr(..., force=False)``, whose contract is "the
-    attribute must already exist". This helper enforces the same
+    setting must support live writes". This helper enforces the same
     contract on the unwrapped env and additionally requires the value to
     round-trip through ``getattr``, which is what the gate can never
     check — a property whose setter feeds a derived quantity (the
@@ -355,7 +356,12 @@ def apply_stage(env: Any, stage: Mapping[str, Any]) -> tuple[dict, list[str]]:
             )
             continue
         try:
-            setattr(target, key, value)
+            if not target.set_wrapper_attr(key, value, force=False):
+                failures.append(
+                    f"stage attribute {key!r} does not support live changes on "
+                    f"{type(target).__name__}"
+                )
+                continue
             read_back = getattr(target, key)
         except Exception as exc:  # A rejecting property
             # setter is a *finding* about this ladder, not a reason to
@@ -621,6 +627,7 @@ def certify_ladder(
         raise ValueError("certification episodes must be a positive integer")
     if seed_start < 0:
         raise ValueError("certification seed_start must be non-negative")
+    validate_seed_range(seed_start, episodes, allow=(LADDER_CALIBRATION,))
     if not (0.0 < feasibility_ge2_floor <= 1.0):
         raise ValueError(
             "feasibility_ge2_floor must be in (0, 1], got "
@@ -942,6 +949,11 @@ def validate_ladder_certification_spec(cfg: Any) -> dict[str, Any]:
             raise ValueError(
                 f"certification seed_start must be non-negative, got {seed_start!r}"
             )
+    validate_seed_range(
+        spec.get("seed_start", DEFAULT_SEED_START),
+        spec.get("episodes", DEFAULT_EPISODES),
+        allow=(LADDER_CALIBRATION,),
+    )
     if "enforce" in spec and not isinstance(spec["enforce"], bool):
         raise TypeError(
             f"ladder_certification enforce must be a bool, got {spec['enforce']!r}"

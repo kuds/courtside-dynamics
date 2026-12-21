@@ -133,11 +133,9 @@ DIVERGENT_SHARED_KWARGS = frozenset(
 )
 
 
-#: Constructor arguments the trainer supplies itself (``train._build_algo``
-#: passes ``policy`` and ``env`` positionally and ``tensorboard_log``
-#: explicitly), so a recipe/config value for them would collide at
-#: construction with a confusing ``TypeError``.
-_RESERVED_MODEL_KWARGS = frozenset({"policy", "env", "tensorboard_log"})
+#: The trainer owns these arguments. A second seed would let SB3 reseed
+#: the policy and workers independently of the run's recorded master seed.
+_RESERVED_MODEL_KWARGS = frozenset({"policy", "env", "tensorboard_log", "seed"})
 
 
 def validate_model_kwargs(
@@ -156,9 +154,10 @@ def validate_model_kwargs(
     cls = resolve_algo(algo_name)
     reserved = sorted(_RESERVED_MODEL_KWARGS & set(model_kwargs))
     if reserved:
+        hint = ". Set the master seed via TrainConfig.seed" if "seed" in reserved else ""
         raise ValueError(
             f"model_kwargs may not set {reserved}: the trainer supplies "
-            f"these to {cls.__name__} itself"
+            f"these to {cls.__name__} itself{hint}"
         )
     accepted, open_ended = _accepted_parameters(cls)
     if not open_ended:

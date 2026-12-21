@@ -112,7 +112,12 @@ from typing import Any
 import numpy as np
 
 from courtside_dynamics.experiments.records import read_json_object
+from courtside_dynamics.experiments.seeds import SeedPlan, info_episode_count
 from courtside_dynamics.experiments.select import SelectionRule
+from courtside_dynamics.seed_ledger import (
+    validate_confirmation_offset,
+    validate_seed_range,
+)
 
 #: ``callbacks.info_dict_eval.CONFIRMATION_SEED_OFFSET`` and
 #: ``training.train.EVAL_SEED_OFFSET``, written as data here: a
@@ -225,8 +230,8 @@ class EvalProtocol:
       cycled), or one fresh unpaired stream from ``seed_start``.
     - ``seed_start``: the standard block's first seed; ``None`` is the
       run's own block (:func:`resolve_seed_block`; a paired run's
-      recorded block, else its ``eval_seed``, else ``seed +
-      run_seed_offset``).
+      recorded block, or ``seed + run_seed_offset`` when applying
+      a paired protocol to a run without a paired block).
     - ``confirm_seed_offset``: where the confirmation block starts,
       relative to the standard one.
     - ``selection_keys`` / ``min_deltas`` / ``confirm``: the
@@ -360,6 +365,8 @@ class EvalProtocol:
             raise TypeError("confirm must be a bool")
         if self.confirm and not keys:
             raise ValueError("a confirmation block needs selection keys")
+        if self.confirm and self.paired:
+            validate_confirmation_offset(self.n_episodes, self.confirm_seed_offset)
         if not isinstance(self.device, str) or not self.device:
             raise ValueError(f"device must be a non-empty string: {self.device!r}")
 
@@ -460,27 +467,29 @@ class SeedBlock:
 
     ``source`` is ``"explicit"`` (the caller's), ``"protocol"`` (a fixed
     block), ``"run_paired_block"`` (the paired block the run recorded),
-    ``"run_eval_seed"`` (its configured ``eval_seed``),
     ``"run_seed_offset"`` (``seed + run_seed_offset``, how today's
     recipe derives a block, for a run that evaluated unpaired) or
-    ``"run_info_eval_env"`` (``seed + n_envs + 1``, the seed ``train()``
-    gives the info evaluator's env, for an unpaired protocol).
+    ``"run_info_eval_env"`` (the info worker's recorded initial seed).
     """
 
     start: int
     source: str
 
     def for_block(self, protocol: EvalProtocol, block: str) -> int:
-        """The first seed of ``block`` (``"standard"`` or ``"confirm"``)."""
+        """Check the actual reset range and return its first seed."""
         if block == "standard":
-            return self.start
-        if block == "confirm":
+            start = self.start
+        elif block == "confirm":
             if not protocol.confirm:
                 raise ValueError(
                     f"protocol {protocol.id} defines no confirmation block"
                 )
-            return self.start + protocol.confirm_seed_offset
-        raise ValueError(f"block must be 'standard' or 'confirm', got {block!r}")
+            start = self.start + protocol.confirm_seed_offset
+        else:
+            raise ValueError(f"block must be 'standard' or 'confirm', got {block!r}")
+        # An unpaired batch seeds only its first reset and continues that RNG.
+        validate_seed_range(start, protocol.n_episodes if protocol.paired else 1)
+        return start
 
 
 def resolve_seed_block(
@@ -488,14 +497,26 @@ def resolve_seed_block(
     *,
     run_config: Mapping[str, Any] | None = None,
     seed_start: int | None = None,
+    blocks: Sequence[str] = ("standard",),
 ) -> SeedBlock:
     """The standard block a scored batch starts at (see :class:`SeedBlock`).
 
     An explicit ``seed_start`` wins, then the protocol's own; otherwise
     the protocol scores on the run's block, read from ``run_config``
-    (the run's ``config.json`` payload). Raises ``ValueError`` when
-    neither says, rather than picking a block.
+    (the run's ``config.json`` payload). Check all requested blocks before
+    drawing the first episode, including each block's own offset.
     """
+    seeds = _seed_source(protocol, run_config, seed_start)
+    for block in blocks:
+        seeds.for_block(protocol, block)
+    return seeds
+
+
+def _seed_source(
+    protocol: EvalProtocol,
+    run_config: Mapping[str, Any] | None,
+    seed_start: int | None,
+) -> SeedBlock:
     if seed_start is not None:
         return SeedBlock(_int(seed_start, "seed_start"), "explicit")
     if protocol.seed_start is not None:
@@ -506,29 +527,26 @@ def resolve_seed_block(
             f"seed_start, or a model inside a run directory (its config.json "
             f"names the block)"
         )
-    train_config = run_config.get("train_config")
-    train_config = train_config if isinstance(train_config, Mapping) else {}
-    seed = train_config.get("seed")
-    seed = seed if isinstance(seed, int) and not isinstance(seed, bool) else None
+    plan = SeedPlan.from_config(run_config) if "seed_plan" in run_config else None
     if protocol.paired:
-        seeding = run_config.get("evaluation_seeding")
-        if isinstance(seeding, Mapping) and seeding.get("paired") is True:
-            start = seeding.get("selection_batch_seed_start")
-            if isinstance(start, int) and not isinstance(start, bool):
+        # A named protocol can also score an unpaired run on a new block.
+        # This is a new measurement, never a reconstruction of its workers.
+        if plan is not None:
+            start = plan.streams.get("eval_info")
+            if start is not None:
                 return SeedBlock(start, "run_paired_block")
-        eval_seed = train_config.get("eval_seed")
-        if isinstance(eval_seed, int) and not isinstance(eval_seed, bool):
-            return SeedBlock(eval_seed, "run_eval_seed")
+            seed = plan.trainer
+        else:
+            settings = run_config.get("train_config")
+            seed = settings.get("seed") if isinstance(settings, Mapping) else None
         if seed is not None:
-            return SeedBlock(seed + protocol.run_seed_offset, "run_seed_offset")
-    else:
-        n_envs = train_config.get("n_envs")
-        if seed is not None and isinstance(n_envs, int) and not isinstance(n_envs, bool):
-            return SeedBlock(seed + n_envs + 1, "run_info_eval_env")
+            return SeedBlock(_int(seed, "seed") + protocol.run_seed_offset, "run_seed_offset")
+    elif plan is not None and plan.info_workers:
+        if plan.info_workers[0] is not None:
+            return SeedBlock(plan.info_workers[0], "run_info_eval_env")
     raise ValueError(
-        f"protocol {protocol.id} scores on the run's own seed block, and the "
-        f"run's config.json records no seed to derive it from (an unseeded "
-        f"run); pass seed_start"
+        f"protocol {protocol.id} has no recorded seed for this stream "
+        "(unseeded or missing seed_plan); pass seed_start"
     )
 
 
@@ -626,7 +644,7 @@ def _inloop_protocol(
         recipe=recipe,
         env_cls=env_cls,
         env_kwargs=env_kwargs,
-        n_episodes=n_eval_episodes if headline_key else max(1, n_eval_episodes // 4),
+        n_episodes=info_episode_count(n_eval_episodes, selecting=bool(headline_key)),
         paired=paired,
         seed_start=None,
         reset_options=(
@@ -800,8 +818,8 @@ def from_run_config(
     The same derivation as :func:`from_train_config`, from the
     recorded ``train_config`` and ``evaluation_env`` blocks (the env's
     class by name, its recorded constructor kwargs with JSON arrays
-    read as tuples). Pairing is the recorded ``evaluation_seeding``,
-    else ``train.resolve_eval_seed``'s rule on the recorded fields. The
+    read as tuples). The recorded ``seed_plan`` determines pairing and
+    must agree with the protocol's batch length and confirmation. The
     device is the one the run's in-loop evaluation ran on
     (:func:`recorded_eval_device`): a run that evaluated on CUDA
     rebuilds a CUDA protocol, which a CPU score is not. A field an
@@ -824,14 +842,8 @@ def from_run_config(
         )
     recipe = config.get("recipe_name")
     recipe = recipe if isinstance(recipe, str) else None
-    seeding = config.get("evaluation_seeding")
-    if isinstance(seeding, Mapping) and isinstance(seeding.get("paired"), bool):
-        paired = bool(seeding["paired"])
-    else:
-        paired = train_config.get("eval_seed") is not None or (
-            train_config.get("seed") is not None
-            and train_config.get("eval_reset_options") is not None
-        )
+    plan = SeedPlan.from_config(config)
+    start = plan.streams.get("eval_info")
     settings = {name_: train_config[name_] for name_ in _INLOOP_FIELDS if name_ in train_config}
     env_cls = _env_class_named(name, recipe)
     rebuilt_kwargs = _restore_enum_kwargs(
@@ -841,16 +853,24 @@ def from_run_config(
             for key, value in kwargs.items()
         },
     )
-    return _inloop_protocol(
+    protocol = _inloop_protocol(
         id=id,
         recipe=recipe,
         env_cls=env_cls,
         env_kwargs=rebuilt_kwargs,
         settings=settings,
-        paired=paired,
+        paired=start is not None,
         description=description,
         device=recorded_eval_device(config),
     )
+    if protocol.n_episodes != plan.info_episodes:
+        raise ValueError("seed_plan episode count differs from the in-loop protocol")
+    if protocol.confirm != ("eval_info_confirmation" in plan.streams):
+        raise ValueError("seed_plan confirmation differs from the in-loop protocol")
+    if protocol.confirm and start is not None:
+        if plan.streams["eval_info_confirmation"] != start + protocol.confirm_seed_offset:
+            raise ValueError("seed_plan confirmation offset differs from the in-loop protocol")
+    return protocol
 
 
 def recorded_eval_device(config: Mapping[str, Any]) -> str:

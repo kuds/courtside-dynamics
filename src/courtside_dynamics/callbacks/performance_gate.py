@@ -179,7 +179,7 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
         separate stage-2 evaluations without ever being promoted. The
         mean of the window estimates the same quantity with the
         variance of a batch ``sustain_evals`` times larger and does not
-        lower the bar. An evaluation that lacks the metric clears the
+        lower the bar. An absent or nonfinite metric clears the
         window under both rules: advancement must be certified by
         evidence, not by absent data.
     info_eval:
@@ -485,8 +485,8 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
             *self.extra_target_envs,
         )
 
-    def _apply_stage(self) -> None:
-        stage = self.stages[self._stage_index]
+    def _apply_stage(self, index: int) -> None:
+        stage = self.stages[index]
         for env in self._target_envs():
             for attr_name, value in stage.items():
                 applied = env.env_method(
@@ -494,10 +494,12 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
                 )
                 if not all(applied):
                     raise AttributeError(
-                        f"no environment exposes attribute '{attr_name}' "
-                        f"(stage {self._stage_index}, applied per worker: "
+                        f"cannot apply live attribute '{attr_name}' "
+                        f"(stage {index}, applied per worker: "
                         f"{applied}); the curriculum would silently stall"
                     )
+
+    def _stamp_stage(self) -> None:
         # Stamp the stage onto the driving evaluator's metrics so every
         # downstream artifact records the geometry it measured.
         self.info_eval.set_context_metric(
@@ -574,7 +576,8 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
             )
         self._rollout_boundaries = isinstance(self.model, OnPolicyAlgorithm)
         self._stage_entry_timestep = int(self.num_timesteps)
-        self._apply_stage()
+        self._apply_stage(self._stage_index)
+        self._stamp_stage()
 
     @property
     def advances_at_rollout_ends(self) -> bool:
@@ -779,13 +782,12 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
     def _promotion_earned(self, metrics: Mapping[str, Any]) -> bool:
         """Update the sustain state with a fresh eval; True when mastered."""
         value = metrics.get(self.metric_key)
-        if value is None:
-            # An evaluation that never produced the metric cannot certify
-            # mastery under either rule: restart the evidence window.
+        resolved = None if value is None else float(value)
+        if resolved is None or not np.isfinite(resolved):
+            # An absent or nonfinite metric cannot certify mastery.
             self._streak = 0
             self._metric_window.clear()
             return False
-        resolved = float(value)
         # The streak is maintained under both rules -- it drives the
         # "consecutive" decision and stays a logged diagnostic under
         # "window_mean". The metric window is likewise kept under both:
@@ -805,6 +807,8 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
 
     def _advance_stage(self, reason: str) -> None:
         """Advance one stage -- shared by gated and budget-forced paths."""
+        # A rejected setter must never leave a promotion in the history.
+        self._apply_stage(self._stage_index + 1)
         # Archive the departing stage's champion and close its
         # history row while the window/streak still describe the
         # promotion evidence and best_model.zip still holds it.
@@ -817,7 +821,7 @@ class PerformanceGatedEnvStagesCallback(BaseCallback):
         self._streak = 0
         self._metric_window.clear()
         self._budget_exhausted = False
-        self._apply_stage()
+        self._stamp_stage()
         # Scores from different stage distributions are not
         # comparable: without this reset, a best banked on an easier
         # stage permanently bars genuinely better later policies

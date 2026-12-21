@@ -76,6 +76,8 @@ from typing import cast
 
 import numpy as np
 
+from courtside_dynamics.seed_ledger import LADDER_CALIBRATION, refuse_reserved
+
 MAPPING = (-4.7, 0.3)
 MAP_HOME = -1.7
 
@@ -1079,6 +1081,7 @@ def _run_release_certification(args) -> int:
     )
     if seed_start < 0:
         raise SystemExit("--seed-start must be a non-negative integer")
+    refuse_reserved(seed_start, args.episodes, allow=(LADDER_CALIBRATION,))
 
     def env_fn():
         # The exact constructor a training run's env_fn uses; stage
@@ -1135,6 +1138,7 @@ def main() -> int:
         raise SystemExit("episodes-per-cell must be a positive integer")
     if seed_start < 0:
         raise SystemExit("--seed-start must be a non-negative integer")
+    refuse_reserved(seed_start, episodes)
     calibration_values = (
         args.calibration_seed_start,
         args.calibration_episodes,

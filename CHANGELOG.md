@@ -18,6 +18,18 @@ Within the unreleased PaddleTennis itself there are two eras: the
 initial volley-rules freeze and the ground-rules amendment that
 supersedes it (see the ground-rules bullet).
 
+- **Training and evaluation seeds.** The caller supplies one master seed.
+  New runs record the trainer, worker and evaluation seeds. Training and
+  scoring check each requested range against the shared seed ledger.
+  Unpaired evaluation uses one worker. Paired workers handle batches
+  smaller than the worker count. Curricula check promotion metrics and
+  live environment settings before a stage can advance.
+- **Breaking change to run records.** Version 2 separates requested
+  and effective seeds. The canonical `config.json` field is `seed_plan`.
+  The duplicate `evaluation_seeding` field and the tools-only ledger
+  have been removed. Old run records require the producing revision.
+  See [training and evaluation seeds](docs/experiments.md#training-and-evaluation-seeds).
+
 - **Checkpoint verification.** Warm starts, offline evaluation, probes,
   replay and best-checkpoint markers share the saved model and normalizer
   checks. Modern runs require the original record and manifest. Historical

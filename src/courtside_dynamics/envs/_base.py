@@ -105,6 +105,16 @@ class CourtsideMujocoEnv(MujocoEnv):
         "render_fps": 100,
     }
 
+    # Gates and schedules use force=False. Only opt in settings the env
+    # reads again or whose setter also updates all derived state.
+    live_settings = frozenset({"episode_len"})
+
+    def set_wrapper_attr(self, name: str, value: Any, *, force: bool = True) -> bool:
+        """Reject unsupported curriculum writes without changing the environment."""
+        if not force and name not in self.live_settings:
+            return False
+        return super().set_wrapper_attr(name, value, force=force)
+
     def __init__(
         self,
         model_path: str,
@@ -113,17 +123,7 @@ class CourtsideMujocoEnv(MujocoEnv):
         frame_skip: int = 5,
         **kwargs: Any,
     ) -> None:
-        if isinstance(episode_len, bool) or not isinstance(
-            episode_len, (int, np.integer)
-        ):
-            raise TypeError(
-                f"episode_len must be a positive integer, got {episode_len!r}"
-            )
-        resolved_episode_len = int(episode_len)
-        if resolved_episode_len < 1:
-            raise ValueError(
-                f"episode_len must be at least 1, got {resolved_episode_len}"
-            )
+        self.episode_len = episode_len
         observation_space = Box(
             low=-np.inf, high=np.inf, shape=(obs_dim,), dtype=np.float64
         )
@@ -134,13 +134,24 @@ class CourtsideMujocoEnv(MujocoEnv):
             observation_space=observation_space,
             **kwargs,
         )
-        self.episode_len = resolved_episode_len
         self.step_number = 0
         # Most recent fully finite observation, echoed back if the
         # simulator ever produces a nonfinite state: a single NaN
         # observation ingested by VecNormalize's running statistics
         # silently corrupts every subsequent normalized step.
         self._last_finite_observation: np.ndarray | None = None
+
+    @property
+    def episode_len(self) -> int:
+        return self._episode_len
+
+    @episode_len.setter
+    def episode_len(self, value: int) -> None:
+        if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+            raise TypeError(f"episode_len must be a positive integer, got {value!r}")
+        if value < 1:
+            raise ValueError(f"episode_len must be at least 1, got {value}")
+        self._episode_len = int(value)
 
     def _physics_state_is_finite(self) -> bool:
         """Whether the core MuJoCo state arrays are fully finite.

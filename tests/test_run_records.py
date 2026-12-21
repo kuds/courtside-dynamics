@@ -104,7 +104,16 @@ _CONFIG: dict[str, Any] = {
         "eval_protocol": None,
         "algo_family": "SAC",
     },
-    "evaluation_seeding": {"paired": True, "eval_seed": 1_000_000},
+    "seed_plan": {
+        "trainer": 0,
+        "train_workers": [0],
+        "reward_and_closing_worker": 1,
+        "info_workers": [2],
+        "final_info_worker": None,
+        "video": None,
+        "info_episodes": 30,
+        "streams": {"eval_info": 77, "closing_eval": None},
+    },
     "env": {
         "class": "PaddleTennisEnv",
         "constructor_kwargs": {"episode_len": 1500, "contact_shaping": 0.25},
@@ -117,6 +126,7 @@ _CONFIG: dict[str, Any] = {
     "train_config": {
         "total_timesteps": 2_000_000,
         "seed": 0,
+        "eval_seed": 77,
         "warm_start": {"source_run_dir": "/mnt/runs/PaddleTennis/sac/20260809_211147"},
     },
     "initialization": {
@@ -152,6 +162,18 @@ def test_run_record_copies_the_eval_protocol_from_the_comparability_key():
     ]
 
 
+@pytest.mark.parametrize("evidence", [{}, {"seed_plan": "invalid"}])
+def test_backfill_cannot_infer_effective_seeds_from_the_request(evidence):
+    config = {"train_config": {"seed": 0, "eval_seed": 77}, **evidence}
+    record = build_run_record(config, run_id="r", created_at="t", status=records.COMPLETED)
+    assert record["seeds"] == {
+        "requested": {"seed": 0, "eval_seed": 77},
+        "effective": None,
+    }
+    if evidence:
+        assert "seed_plan" in records.shape_problems(config)[0]
+
+
 def test_run_record_is_built_from_config_json_and_the_outcome():
     meta = {
         "timestep": 450_000,
@@ -175,7 +197,7 @@ def test_run_record_is_built_from_config_json_and_the_outcome():
         preflight_warnings=("w",),
         artifacts=({"name": "config", "path": "config.json"},),
     )
-    assert record["schema"] == records.RUN_RECORD_SCHEMA == "courtside-run-record/1"
+    assert record["schema"] == records.RUN_RECORD_SCHEMA == "courtside-run-record/2"
     assert record["run_id"] == "20261017_101010"
     assert record["status"] == "early_stop"
     assert record["budget"] == {
@@ -199,8 +221,8 @@ def test_run_record_is_built_from_config_json_and_the_outcome():
     }
     assert record["comparability_key"] == _CONFIG["comparability_key"]
     assert record["seeds"] == {
-        "seed": 0,
-        "evaluation_seeding": _CONFIG["evaluation_seeding"],
+        "requested": {"seed": 0, "eval_seed": 77},
+        "effective": _CONFIG["seed_plan"],
     }
     assert record["git"] == {"sha": "a" * 40, "dirty": False}
     # The source run's directory name (never its full, machine-specific

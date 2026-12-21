@@ -109,15 +109,14 @@ class ScoredModel:
 
 def _resolve_eval_n_envs(protocol: EvalProtocol, n_envs: int) -> int:
     """Validate and cap ``n_envs`` for offline scoring under ``protocol``."""
-    if isinstance(n_envs, bool) or not isinstance(n_envs, int) or n_envs < 1:
-        raise ValueError(f"n_envs must be a positive integer, got {n_envs!r}")
-    if n_envs > 1 and not protocol.paired:
-        raise ValueError(
-            f"protocol {protocol.id} is unpaired: n_envs={n_envs} draws from "
-            f"multiple worker RNG streams instead of the single-worker "
-            f"stream; use n_envs=1"
-        )
-    return min(n_envs, protocol.n_episodes)
+    from courtside_dynamics.callbacks.eval_vec_env import active_worker_count
+
+    return active_worker_count(
+        n_envs,
+        n_episodes=protocol.n_episodes,
+        paired=protocol.paired,
+        deterministic=protocol.deterministic,
+    )
 
 
 def _make_base_eval_env(
@@ -195,9 +194,10 @@ def score_model(
     The seed block is :func:`~courtside_dynamics.experiments.protocols.resolve_seed_block`'s:
     ``seed_start``, the protocol's own, or the block of the run the
     model belongs to. ``device`` must be the protocol's. ``n_envs > 1``
-    runs paired protocols across parallel subprocess workers
-    (``SubprocEvalVecEnv``), matching ``n_envs=1`` bit for bit; unpaired
-    protocols require ``n_envs=1``. A policy scored on raw observations
+    runs paired, deterministic protocols across subprocess workers
+    (``SubprocEvalVecEnv``), matching ``n_envs=1`` bit for bit. Unpaired
+    protocols require ``n_envs=1``, and stochastic policies require one
+    active worker. A policy scored on raw observations
     is not that policy, so without a normalizer: a model whose run
     recorded observation normalization is refused, and one outside any
     run (no ``config.json`` to say) is refused unless
@@ -249,7 +249,9 @@ def score_model(
         )
     check_checkpoint_environment(checkpoint.config, protocol.env_cls)
     model_path = str(checkpoint.model)
-    seeds = resolve_seed_block(protocol, run_config=run_config, seed_start=seed_start)
+    seeds = resolve_seed_block(
+        protocol, run_config=run_config, seed_start=seed_start, blocks=blocks
+    )
     model = load_run_model(model_path, algo=algo, device=device)
     # The class name config.json's algorithm.name records ("DemoSAC",
     # not "DEMOSAC"), so a score row joins its run record on it.
@@ -455,6 +457,15 @@ def snapshot_gaps(run_dir: str | os.PathLike[str]) -> list[str]:
     return notes
 
 
+def _run_config(root: Path) -> dict[str, Any]:
+    from courtside_dynamics.training.artifacts import locate_artifact
+
+    config_path = locate_artifact(root, "config")
+    if config_path is None:
+        raise ValueError(f"{root.name}: no config.json")
+    return read_json_object(config_path, label=f"{root.name}/config.json")
+
+
 def run_artifacts(
     run_dir: str | os.PathLike[str],
     which: Iterable[str] = ARTIFACT_KINDS,
@@ -505,11 +516,8 @@ def run_artifacts(
 
     root = Path(os.path.abspath(run_dir))
     if config is None:
-        config_path = locate_artifact(root, "config")
-        if config_path is None:
-            return [], [f"{root.name}: no config.json"]
         try:
-            config = read_json_object(config_path, label=f"{root.name}/config.json")
+            config = _run_config(root)
         except ValueError as error:
             return [], [str(error)]
     recorded = config.get("train_config")
@@ -785,9 +793,11 @@ def rescore(
     blocks when the protocol confirms, so ``select()`` can confirm
     within block. ``steps`` scores only the snapshots and checkpoints
     saved at those env steps, besides the best model (a quick look; see
-    :func:`run_artifacts`). ``n_envs > 1`` scores paired protocols across
-    reused parallel subprocess workers (``SubprocEvalVecEnv``), matching
-    ``n_envs=1`` bit for bit; unpaired protocols require ``n_envs=1``.
+    :func:`run_artifacts`). ``n_envs > 1`` scores paired, deterministic
+    protocols across reused parallel subprocess workers
+    (``SubprocEvalVecEnv``), matching ``n_envs=1`` bit for bit. Unpaired
+    protocols require ``n_envs=1``, and stochastic policies require one
+    active worker.
     Every run's artifacts are enumerated and checked against their digests
     before anything is scored, and any problem (including an in-place
     partial rescore that would overwrite a fuller
@@ -809,7 +819,7 @@ def rescore(
     if isinstance(n_envs, bool) or not isinstance(n_envs, int) or n_envs < 1:
         raise ValueError(f"n_envs must be a positive integer, got {n_envs!r}")
     kinds = tuple(which)
-    planned: list[tuple[Path, EvalProtocol, list[RunArtifact]]] = []
+    planned: list[tuple[Path, EvalProtocol, tuple[str, ...], list[RunArtifact]]] = []
     problems: list[str] = []
     for root in roots:
         try:
@@ -839,20 +849,29 @@ def rescore(
                 f"only blocks of protocol {resolved.id} "
                 f"({'standard, confirm' if resolved.confirm else 'standard'})"
             )
-        artifacts, found = run_artifacts(root, kinds, steps=steps, allow_legacy=allow_legacy)
+            continue
+        run_blocks = tuple(
+            blocks if blocks is not None else (BLOCKS if resolved.confirm else ("standard",))
+        )
+        try:
+            config = _run_config(root)
+            resolve_seed_block(
+                resolved, run_config=config, seed_start=seed_start, blocks=run_blocks
+            )
+        except (OSError, ValueError) as error:
+            problems.append(f"{root.name}: {error}")
+            continue
+        artifacts, found = run_artifacts(
+            root, kinds, config=config, steps=steps, allow_legacy=allow_legacy
+        )
         problems.extend(found)
         if out_dir is None and not found:
-            run_blocks = tuple(
-                blocks
-                if blocks is not None
-                else (BLOCKS if resolved.confirm else ("standard",))
-            )
             overwrite_problem = _partial_overwrite_problem(
                 root, resolved, artifacts, run_blocks
             )
             if overwrite_problem is not None:
                 problems.append(overwrite_problem)
-        planned.append((root, resolved, artifacts))
+        planned.append((root, resolved, run_blocks, artifacts))
     if problems:
         raise ValueError(
             "rescore refused before scoring anything:\n  " + "\n  ".join(problems)
@@ -861,12 +880,7 @@ def rescore(
     written: list[Path] = []
     combined: list[dict[str, Any]] = []
     combined_protocol: EvalProtocol | None = None
-    for root, resolved, artifacts in planned:
-        run_blocks = tuple(
-            blocks
-            if blocks is not None
-            else (BLOCKS if resolved.confirm else ("standard",))
-        )
+    for root, resolved, run_blocks, artifacts in planned:
         run_id = artifacts[0].run_id or root.resolve().name
         eff_n_envs = _resolve_eval_n_envs(resolved, n_envs)
         shared_venv = (

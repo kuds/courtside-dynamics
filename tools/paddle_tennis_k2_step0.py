@@ -48,6 +48,7 @@ from courtside_dynamics.envs._paddle_court import (
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide, RallyStateMachine
 from courtside_dynamics.experiments.records import sha256_file
+from courtside_dynamics.seed_ledger import K2_REPLAY_RESET, refuse_reserved
 from courtside_dynamics.training.paddle_diagnosis import native_checkpoint_policy
 
 try:
@@ -299,9 +300,10 @@ def main() -> None:
         "--policy", choices=("checkpoint", "oracle"), default="checkpoint"
     )
     parser.add_argument("--max-steps", type=int, default=400)
-    parser.add_argument("--reset-seed", type=int, default=9147)
+    parser.add_argument("--reset-seed", type=int, default=K2_REPLAY_RESET[0])
     parser.add_argument("--json", default=None)
     args = parser.parse_args()
+    refuse_reserved(args.reset_seed, 1, allow=(K2_REPLAY_RESET,))
 
     with open(args.library, "rb") as f:
         library = pickle.load(f)

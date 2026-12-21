@@ -59,7 +59,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 #: ``run_record.json``'s schema tag; bump it with any incompatible change.
-RUN_RECORD_SCHEMA = "courtside-run-record/1"
+RUN_RECORD_SCHEMA = "courtside-run-record/2"
 
 #: ``sync_manifest.json``'s schema tag.
 SYNC_MANIFEST_SCHEMA = "courtside-sync-manifest/1"
@@ -545,6 +545,7 @@ def unbound_selection(
 _CONFIG_OBJECTS = (
     "train_config",
     "train_config.warm_start",
+    "seed_plan",
     "env",
     "env.constructor_kwargs",
     "evaluation_env",
@@ -670,6 +671,7 @@ def build_run_record(
     algorithm = _mapping(config.get("algorithm"))
     eval_protocol = _mapping(config.get("comparability_key")).get("eval_protocol")
     versions = config.get("versions")
+    seed_plan = config.get("seed_plan")
     selection = selection_from_best_model_meta(
         best_model_meta, directory=best_model_dir
     )
@@ -714,8 +716,12 @@ def build_run_record(
         },
         "comparability_key": config.get("comparability_key"),
         "seeds": {
-            "seed": train_config.get("seed"),
-            "evaluation_seeding": config.get("evaluation_seeding"),
+            "requested": {
+                "seed": train_config.get("seed"),
+                "eval_seed": train_config.get("eval_seed"),
+            },
+            # A backfill without a recorded plan cannot establish the actual seeds.
+            "effective": dict(seed_plan) if isinstance(seed_plan, Mapping) else None,
         },
         "git": {"sha": config.get("git_sha"), "dirty": git_dirty},
         "versions": dict(versions) if isinstance(versions, Mapping) else None,

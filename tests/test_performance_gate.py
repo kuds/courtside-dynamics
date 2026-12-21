@@ -215,7 +215,8 @@ def test_gate_ignores_steps_without_a_fresh_evaluation():
         eval_env.close()
 
 
-def test_gate_missing_metric_resets_streak():
+@pytest.mark.parametrize("invalid", [{}, {"bounce_count_ep_mean": np.inf}])
+def test_gate_missing_or_nonfinite_metric_resets_streak(invalid):
     train_env = make_vec_env(_StagedEnv, n_envs=1)
     eval_env = make_vec_env(_StagedEnv, n_envs=1)
     try:
@@ -225,11 +226,39 @@ def test_gate_missing_metric_resets_streak():
 
         info_eval.finish_eval({"bounce_count_ep_mean": 2.0})
         gate._on_step()
-        info_eval.finish_eval({})  # metric absent: cannot certify mastery
+        info_eval.finish_eval(invalid)
         gate._on_step()
         info_eval.finish_eval({"bounce_count_ep_mean": 2.0})
         gate._on_step()
         assert gate.stage_index == 0
+    finally:
+        train_env.close()
+        eval_env.close()
+
+
+def test_refused_stage_never_records_a_promotion(tmp_path):
+    """Standalone callbacks must also handle setters that refuse a write."""
+    train_env = make_vec_env(_StagedEnv, n_envs=1)
+    eval_env = make_vec_env(_StagedEnv, n_envs=1)
+    try:
+        info_eval = _FakeInfoEval(eval_env)
+        history = tmp_path / "stages.json"
+        gate = _gate(
+            train_env,
+            info_eval,
+            stages=(STAGES[0], {"unknown": 3}),
+            sustain_evals=1,
+            stage_history_path=str(history),
+        )
+        gate._on_training_start()
+        info_eval.finish_eval({"bounce_count_ep_mean": 2.0})
+        with pytest.raises(AttributeError, match="unknown"):
+            gate._on_step()
+        assert gate.stage_index == 0
+        assert info_eval.context_metrics == {"curriculum_stage_index": 0.0}
+        gate.finalize(salvage=True)
+        rows = json.loads(history.read_text())["stages"]
+        assert len(rows) == 1 and not rows[0]["promoted"]
     finally:
         train_env.close()
         eval_env.close()
@@ -362,7 +391,8 @@ def test_gate_window_mean_promotes_on_the_average_not_each_eval():
         eval_env.close()
 
 
-def test_gate_window_mean_missing_metric_clears_the_window():
+@pytest.mark.parametrize("invalid", [{}, {"bounce_count_ep_mean": np.inf}])
+def test_gate_window_mean_missing_or_nonfinite_metric_clears_the_window(invalid):
     train_env = make_vec_env(_StagedEnv, n_envs=1)
     eval_env = make_vec_env(_StagedEnv, n_envs=1)
     try:
@@ -377,7 +407,7 @@ def test_gate_window_mean_missing_metric_clears_the_window():
         gate._on_training_start()
         info_eval.finish_eval({"bounce_count_ep_mean": 9.0})
         gate._on_step()
-        info_eval.finish_eval({})  # absent metric: evidence window resets
+        info_eval.finish_eval(invalid)
         gate._on_step()
         info_eval.finish_eval({"bounce_count_ep_mean": 9.0})
         gate._on_step()

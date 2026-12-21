@@ -223,6 +223,12 @@ OpponentController = Callable[[np.ndarray], np.ndarray]
 class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Cooperative 1v1 paddle rally on the probe-frozen court."""
 
+    # volley_rule is compiled into the rules machine at construction.
+    live_settings = CourtsideMujocoEnv.live_settings | {
+        "court_style",
+        "points_per_episode",
+    }
+
     #: Rally-rule profiles: "fault" (the ground-rules era default;
     #: striking the incoming ball pre-bounce is a VOLLEY_RETURN fault)
     #: and "legal" (the original freeze; volleys confirm returns --
@@ -288,7 +294,6 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             raise ValueError(
                 f"volley_rule must be one of {self._VOLLEY_RULES}, got {volley_rule!r}"
             )
-        self.volley_rule = volley_rule
         self.return_reward = finite_nonnegative("return_reward", return_reward)
         self.fault_penalty = finite_nonnegative("fault_penalty", fault_penalty)
         self.unsafe_physics_penalty = finite_nonnegative(
@@ -343,16 +348,6 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         # for probes. Rally faults inside a multi-point episode pay
         # their penalty and relaunch the next point with both paddles
         # where play left them.
-        if points_per_episode is not None:
-            if (
-                isinstance(points_per_episode, bool)
-                or not isinstance(points_per_episode, int)
-                or points_per_episode < 1
-            ):
-                raise ValueError(
-                    "points_per_episode must be None or an int >= 1, "
-                    f"got {points_per_episode!r}"
-                )
         self.points_per_episode = points_per_episode
         self._points_played = 0
         self._crossings_base = 0
@@ -561,6 +556,25 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             name: float(self.model.site(name).rgba[3]) for name in court_sites
         }
         self._refresh_court_markers()
+
+    @property
+    def volley_rule(self) -> str:
+        """Read the rule the rally machine and default opponent were built for."""
+        return "fault" if self._rally_rules.require_bounce_before_return else "legal"
+
+    @property
+    def points_per_episode(self) -> int | None:
+        return self._points_per_episode
+
+    @points_per_episode.setter
+    def points_per_episode(self, value: int | None) -> None:
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 1
+        ):
+            raise ValueError(
+                f"points_per_episode must be None or an int >= 1, got {value!r}"
+            )
+        self._points_per_episode = value
 
     # -- court style (render-only) ----------------------------------------
 

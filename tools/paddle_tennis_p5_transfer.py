@@ -65,14 +65,13 @@ from courtside_dynamics.envs.paddle_tennis import (
     PADDLE_TENNIS_OBSERVATION_NAMES,
     PaddleTennisEnv,
 )
+from courtside_dynamics.seed_ledger import P5_TRANSFER_CALIBRATION, refuse_reserved
 from courtside_dynamics.training.ladder_certification import _oracle_action
 
 try:
     from tools._checkpoint import add_checkpoint_arguments
-    from tools._seed_ledger import refuse_reserved
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
     from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
-    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
 
 #: Index of every paddle-court observation, by its frozen name.
 _IDX = {
@@ -114,12 +113,8 @@ WB_ORACLE_LEAD_CHARGE = 2.6
 
 #: Default calibration seed block for this probe (see the P5 snapshot
 #: ledger). Never the reserved held-out blocks.
-P5_SEED_START = 5000
+P5_SEED_START = P5_TRANSFER_CALIBRATION[0]
 P5_EPISODES = 100
-#: The P5 transfer calibration block this probe burned: re-running on
-#: it reproduces the booked rows. Every other ledger block (the shared
-#: tools/_seed_ledger.py) is refused.
-_OWN_BLOCK = (5000, 5099)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -462,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.vec_normalize and not args.model:
         parser.error("--vec-normalize requires --model")
-    refuse_reserved(args.seed_start, args.episodes, allow=(_OWN_BLOCK,))
+    refuse_reserved(args.seed_start, args.episodes, allow=(P5_TRANSFER_CALIBRATION,))
 
     if args.model:
         policy = champion_policy(

@@ -66,6 +66,7 @@ import numpy as np
 
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide
+from courtside_dynamics.seed_ledger import DIAGNOSIS_CALIBRATION, refuse_reserved
 from courtside_dynamics.training.paddle_diagnosis import (
     FOLLOW_THROUGH_STEPS,
     native_checkpoint_policy,
@@ -73,17 +74,12 @@ from courtside_dynamics.training.paddle_diagnosis import (
 
 try:
     from tools._checkpoint import add_checkpoint_arguments
-    from tools._seed_ledger import refuse_reserved
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
     from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
-    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
 
-PROBE_SEED_START = 5200
+PROBE_SEED_START = DIAGNOSIS_CALIBRATION[0]
 PROBE_EPISODES = 30
 WINDOW_CAP_STEPS = 300
-#: Diagnosis-side tools read the shared diagnosis calibration block;
-#: every other ledger block (tools/_seed_ledger.py) is refused.
-_DIAGNOSIS_BLOCK = (5200, 5299)
 
 
 @dataclasses.dataclass(slots=True)
@@ -331,7 +327,7 @@ def main() -> None:
         raise SystemExit("pass exactly one of --oracle or --model")
     if args.vec_normalize and not args.model:
         raise SystemExit("--vec-normalize requires --model")
-    refuse_reserved(args.seed_start, args.episodes, allow=(_DIAGNOSIS_BLOCK,))
+    refuse_reserved(args.seed_start, args.episodes, allow=(DIAGNOSIS_CALIBRATION,))
 
     windows = run_probe(
         args.model,

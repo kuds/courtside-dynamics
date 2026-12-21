@@ -63,11 +63,7 @@ from courtside_dynamics.envs.tennis_rules import (
     RallyPhase,
     TerminationReason,
 )
-
-try:
-    from tools._seed_ledger import refuse_reserved
-except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
-    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
+from courtside_dynamics.seed_ledger import GROUND_CERTIFICATION, refuse_reserved
 
 #: Default control-frame budget per point: 12 s of simulated time at
 #: the 100 Hz control rate. A point that exhausts it shows up honestly
@@ -293,7 +289,6 @@ def sweep_serve_rules(
     from three origin depths; each primary (side A) cell has a
     side-B alternation twin sharing its seed block.
     """
-    scene = PaddleCourtScene()
     depths: tuple[float, ...] = (2.0, 3.25, 4.5)
     speeds: tuple[float, ...] = (8.0, 9.0, 10.0, 11.0)
     elevations: tuple[float, ...] = (18.0, 21.0, 24.0)
@@ -301,6 +296,9 @@ def sweep_serve_rules(
         depths, speeds, elevations = (3.25,), (11.0,), (21.0,)
         points = min(points, 4)
 
+    # A mirrored pair shares one block. Each new serve advances by points.
+    refuse_reserved(seed_start, points * len(depths) * len(speeds) * len(elevations))
+    scene = PaddleCourtScene()
     cells: list[CellResult] = []
     seed = seed_start
     for depth in depths:
@@ -334,11 +332,8 @@ def sweep_serve_rules(
 #: CALIBRATION data only (the ground-rules probe's ground/fault cell
 #: on seeds 5100-5199: mean crossings 7.04, per-episode std 3.96,
 #: >=1-crossing rate 0.97), before any reserved seed was drawn.
-CERTIFICATION_SEED_START = 4200
+CERTIFICATION_SEED_START = GROUND_CERTIFICATION[0]
 CERTIFICATION_EPISODES = 100
-#: The ledger block ``--certify`` is sanctioned to open (the ground-era
-#: certification's reserved block); every other ledger block is refused.
-_CERT_BLOCK = (4200, 4299)
 #: Probe mean (7.04, same instrument as this certification) minus two
 #: combined sampling standard errors of two 100-episode means
 #: (2 x sqrt(2) x 0.396), rounded down.
@@ -403,6 +398,7 @@ def certify_frozen_env(
     scripted player is the era's reference controller (the ground
     oracle under ground rules).
     """
+    refuse_reserved(seed_start, episodes, allow=(GROUND_CERTIFICATION,))
     env = PaddleTennisEnv()
     crossings: list[int] = []
     valid_returns: list[float] = []
@@ -505,11 +501,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.certify:
-        refuse_reserved(
-            args.certify_seed_start,
-            args.certify_episodes,
-            allow=(_CERT_BLOCK,),
-        )
         result = certify_frozen_env(
             episodes=args.certify_episodes,
             seed_start=args.certify_seed_start,

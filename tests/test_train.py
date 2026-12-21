@@ -43,6 +43,7 @@ from courtside_dynamics.training.train import (
     _load_warm_start_normalizer,
     _offset_seed,
     _prepare_warm_start,
+    resolve_seed_plan,
     train,
 )
 
@@ -130,6 +131,22 @@ def test_train_rejects_unknown_algo_before_any_setup(tmp_path):
     )
 
 
+def test_promotion_requires_an_emitted_phase_label():
+    from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
+    from courtside_dynamics.training.train import _validate_eval_metric_keys
+
+    callback = InfoDictEvalCallback(
+        eval_env=object(), phase_key="rally_phase", phase_labels={0: "initial_feed"}
+    )
+    gate = {"metric_key": "phase_frac_initial_feed"}
+    cfg = TrainConfig(env_fn=_unbuildable_env, performance_gate=gate)
+    _validate_eval_metric_keys(cfg, callback, {"rally_phase"})
+    for key in ("phase_frac_0", "phase_frac_999"):
+        gate["metric_key"] = key
+        with pytest.raises(ValueError, match="phase_labels"):
+            _validate_eval_metric_keys(cfg, callback, {"rally_phase"})
+
+
 def test_offset_seed_passes_through_none():
     assert _offset_seed(None, 1) is None
 
@@ -139,6 +156,97 @@ def test_offset_seed_is_distinct_per_offset():
     assert _offset_seed(base, 0) == 100
     assert _offset_seed(base, 1) == 101
     assert _offset_seed(base, 2) == 102
+
+
+@pytest.mark.parametrize("seed", [10, 20])
+def test_direct_train_refuses_a_second_seed_before_setup(tmp_path, seed):
+    log_dir = tmp_path / "run"
+    cfg = TrainConfig(
+        env_fn=_unbuildable_env, log_dir=str(log_dir),
+        seed=seed, model_kwargs={"seed": 777},
+    )
+    with pytest.raises(ValueError, match="model_kwargs.*seed"):
+        train(cfg)
+    assert not log_dir.exists()
+
+
+@pytest.mark.parametrize(
+    "settings,block",
+    [
+        ({"seed": 2999, "n_envs": 2}, "3000-3099"),  # last training worker
+        ({"seed": 2999}, "3000-3099"),  # closing evaluation
+        ({"seed": 2998}, "3000-3099"),  # info worker
+        ({"seed": 2997, "record_video": True, "video_freq": 10}, "3000-3099"),
+        ({"seed": 2996}, "3000-3099"),  # final info evaluation
+        ({"eval_seed": 2999, "n_eval_episodes": 2}, "3000-3099"),
+        ({"eval_seed": 4100}, "4100-4199"),
+        ({"eval_seed": 1_000_000, "n_eval_episodes": 100_001,
+          "confirm_best_eval": True}, "confirmation seed ranges overlap"),
+        ({"checkpoint_freq": 10, "checkpoint_diagnosis": {
+            "seed_start": 5299, "episodes": 2,
+        }}, "5300-5399"),
+    ],
+)
+def test_seed_ranges_fail_before_environment_or_artifact_creation(tmp_path, settings, block):
+    log_dir = tmp_path / "run"
+    cfg = _merged_eval_cfg(log_dir, env_fn=_unbuildable_env, **settings)
+    with pytest.raises(ValueError, match=block):
+        train(cfg)
+    assert not log_dir.exists()
+
+
+def test_seed_plan_tracks_only_active_workers_and_draws(tmp_path):
+    cfg = _merged_eval_cfg(
+        tmp_path, seed=10, n_envs=2, eval_n_envs=8, eval_seed=100,
+        n_eval_episodes=3, confirm_best_eval=True, record_video=True, video_freq=10,
+    )
+    plan = resolve_seed_plan(cfg)
+    assert plan.train_workers == (10, 11)
+    assert plan.reward_and_closing_worker == 12
+    assert plan.info_workers == (13, 14, 15)
+    assert plan.video == 16
+    assert plan.final_info_worker == 17
+    assert plan.streams["eval_info"] == 100
+    assert plan.streams["eval_info_confirmation"] == 100_100
+    cfg.eval_seed = None
+    cfg.seed = None
+    plan = resolve_seed_plan(cfg)
+    assert plan.train_workers == (None, None)
+    assert plan.info_workers == (None,)
+    assert all(start is None for start in plan.streams.values())
+
+
+def test_trainer_and_worker_seeds_reproduce_learned_policy(tmp_path):
+    """Exercise the real record writer, SB3 and paired confirmation."""
+    policies = []
+    for run, seed in enumerate((10, 20, 10)):
+        path = tmp_path / str(run)
+        cfg = _merged_eval_cfg(
+            path, seed=seed, n_envs=2, total_timesteps=16, eval_freq=16,
+            eval_reset_options=({},), confirm_best_eval=True,
+            model_kwargs={
+                "learning_starts": 8, "buffer_size": 32, "batch_size": 4,
+                "policy_kwargs": {"net_arch": [8, 8]}, "device": "cpu",
+            },
+        )
+        model = train(cfg)
+        assert model._n_updates > 0
+        policies.append(model.policy.state_dict())
+        config = json.loads((path / "config.json").read_text())
+        record = json.loads((path / "run_record.json").read_text())
+        effective = record["seeds"]["effective"]
+        assert record["seeds"]["requested"] == {"seed": seed, "eval_seed": None}
+        assert "evaluation_seeding" not in config
+        assert config["seed_plan"] == effective
+        assert config["resolved_model"]["hyperparameters"]["seed"] == seed
+        assert model.seed == effective["trainer"] == seed
+        assert effective["train_workers"] == [seed, seed + 1]
+        assert effective["info_workers"] == [seed + 3]
+        assert effective["info_episodes"] == 2
+        assert effective["streams"]["eval_info"] == seed + 1_000_000
+        assert effective["streams"]["eval_info_confirmation"] == seed + 1_100_000
+    assert any(not torch.equal(v, policies[1][k]) for k, v in policies[0].items())
+    assert all(torch.equal(v, policies[2][k]) for k, v in policies[0].items())
 
 
 def test_env_steps_to_calls_scales_with_n_envs():
@@ -2119,6 +2227,9 @@ def test_unreadable_best_model_meta_is_reported(tmp_path, capsys):
             "at least one",
         ),
         ({"eval_seed": True}, TypeError, "eval_seed must be an integer"),
+        ({"seed": True}, TypeError, "seed must be an integer"),
+        ({"seed": -1}, ValueError, "seed must be between"),
+        ({"seed": 2**32}, ValueError, "seed must be between"),
         ({"eval_seed": 2.0}, TypeError, "eval_seed must be an integer"),
         ({"eval_seed": -3}, ValueError, "eval_seed must be nonnegative"),
         (
@@ -2159,9 +2270,8 @@ def test_train_rejects_bad_evaluation_settings_before_any_setup(
 
 def test_train_wires_selection_and_paired_evaluation(tmp_path, monkeypatch):
     """The per-key delta, the flatness subset and the paired seeds reach
-    the evaluators train() builds, and config.json records them: the
-    configured values in ``train_config``, the resolved seeds in
-    ``evaluation_seeding``."""
+    the evaluators. config.json records the configured values in
+    ``train_config`` and the resolved seeds in ``seed_plan``."""
     from courtside_dynamics.callbacks.info_dict_eval import (
         CONFIRMATION_SEED_OFFSET,
         InfoDictEvalCallback,
@@ -2226,16 +2336,10 @@ def test_train_wires_selection_and_paired_evaluation(tmp_path, monkeypatch):
     assert recorded["eval_reset_options"] == [dict(o) for o in options]
     # Exactly the streams that ran: confirm_best is off (no confirmation
     # block) and the reward stream was merged into the final stream.
-    assert config["evaluation_seeding"] == {
-        "paired": True,
-        "eval_seed": 1_000_000,
-        "derived_from_seed": True,
-        "selection_batch_seed_start": 1_000_000,
-        "streams": {
-            "eval_info": "paired",
-            "eval_info_final": "unpaired",
-            "closing_eval": "unpaired",
-        },
+    assert config["seed_plan"]["streams"] == {
+        "eval_info": selection.eval_seed,
+        "eval_info_final": None,
+        "closing_eval": None,
     }
     assert selection.confirm_best is False
     meta = json.loads((tmp_path / "model" / "best_model_meta.json").read_text())
@@ -2265,14 +2369,10 @@ def test_seeded_run_without_reset_options_stays_unpaired(tmp_path, monkeypatch):
     assert len(built) == 2
     assert [callback.eval_seed for callback in built] == [None, None]
     config = json.loads((tmp_path / "config.json").read_text())
-    assert config["evaluation_seeding"] == {
-        "paired": False,
-        "eval_seed": None,
-        "streams": {
-            "eval_info": "unpaired",
-            "eval_info_final": "unpaired",
-            "closing_eval": "unpaired",
-        },
+    assert config["seed_plan"]["streams"] == {
+        "eval_info": None,
+        "eval_info_final": None,
+        "closing_eval": None,
     }
 
 
@@ -2316,7 +2416,7 @@ def test_paired_evaluation_repeats_identical_metrics_end_to_end(tmp_path):
         model_kwargs={"learning_starts": 10_000, "buffer_size": 500},
         # Pairing is opt-in (an explicit seed, or reset options to
         # derive one for); this env takes no reset options.
-        eval_seed=4_321,
+        eval_seed=14_321,
     )
     train(cfg)
     by_step = _eval_rows_by_step(tmp_path / "metrics" / "eval_info.csv")
@@ -2339,7 +2439,7 @@ def test_final_info_eval_stream_stays_fresh_random_under_pairing(tmp_path):
         total_timesteps=400,
         n_eval_episodes=3,
         model_kwargs={"learning_starts": 10_000, "buffer_size": 500},
-        eval_seed=4_321,
+        eval_seed=14_321,
     )
     train(cfg)
     selection = _eval_rows_by_step(tmp_path / "metrics" / "eval_info.csv")
@@ -2353,7 +2453,6 @@ def test_resolve_eval_seed_derivation():
     """Explicit wins; a seeded run with reset options derives
     seed + 1_000_000; a seeded run without them, and an unseeded run,
     stay unpaired (the legacy stream)."""
-    from courtside_dynamics.training.artifacts import _evaluation_seeding
     from courtside_dynamics.training.train import resolve_eval_seed
 
     options = ({"serve_side": "a"}, {"serve_side": "b"})
@@ -2369,50 +2468,32 @@ def test_resolve_eval_seed_derivation():
     assert resolve_eval_seed(cfg(eval_reset_options=options)) is None
     assert resolve_eval_seed(cfg()) is None
     for unpaired in (cfg(), cfg(seed=3)):
-        seeding = _evaluation_seeding(unpaired)
-        assert (seeding["paired"], seeding["eval_seed"]) == (False, None)
-    assert _evaluation_seeding(cfg(eval_seed=5))["derived_from_seed"] is False
+        assert resolve_seed_plan(unpaired).streams["eval_info"] is None
+    assert resolve_seed_plan(cfg(eval_seed=5)).streams["eval_info"] == 5
 
 
-_ALL_UNPAIRED_SB3 = {"reward_eval": "unpaired", "closing_eval": "unpaired"}
+_ALL_UNPAIRED_SB3 = {"reward_eval": None, "closing_eval": None}
 
 
 @pytest.mark.parametrize(
     "overrides, expected",
     [
         (
-            # An eval_seed no stream applies: no info-dict evaluator runs.
+            # No info-dict evaluator uses the requested seed.
             {"info_dict_eval": False, "eval_seed": 7},
-            {"paired": False, "eval_seed": None, "streams": _ALL_UNPAIRED_SB3},
+            _ALL_UNPAIRED_SB3,
         ),
         (
-            # confirm_best is only wired under headline selection.
+            # Only headline selection uses confirmation.
             {"eval_seed": 7, "confirm_best_eval": True},
-            {
-                "paired": True,
-                "eval_seed": 7,
-                "derived_from_seed": False,
-                "selection_batch_seed_start": 7,
-                "streams": {"eval_info": "paired", **_ALL_UNPAIRED_SB3},
-            },
+            {"eval_info": 7, **_ALL_UNPAIRED_SB3},
         ),
         (
-            # Headline selection without confirm_best or final_info_eval:
-            # reward_eval is retired into eval_info.
+            # Headline selection retires reward_eval into eval_info.
             {"eval_seed": 7, "headline_key": "steps_alive"},
-            {
-                "paired": True,
-                "eval_seed": 7,
-                "derived_from_seed": False,
-                "selection_batch_seed_start": 7,
-                "streams": {
-                    "eval_info": "paired",
-                    "closing_eval": "unpaired",
-                },
-            },
+            {"eval_info": 7, "closing_eval": None},
         ),
         (
-            # Every info-dict stream on; the reward stream merged away.
             {
                 "seed": 3,
                 "eval_reset_options": ({"serve_side": "a"},),
@@ -2421,50 +2502,31 @@ _ALL_UNPAIRED_SB3 = {"reward_eval": "unpaired", "closing_eval": "unpaired"}
                 "final_info_eval": True,
             },
             {
-                "paired": True,
-                "eval_seed": 1_000_003,
-                "derived_from_seed": True,
-                "selection_batch_seed_start": 1_000_003,
-                "confirmation_batch_seed_start": 1_100_003,
-                "streams": {
-                    "eval_info": "paired",
-                    "eval_info_confirmation": "paired",
-                    "eval_info_final": "unpaired",
-                    "closing_eval": "unpaired",
-                },
+                "eval_info": 1_000_003,
+                "eval_info_confirmation": 1_100_003,
+                "eval_info_final": None,
+                "closing_eval": None,
             },
         ),
         (
-            # Unpaired run: the confirmation stream runs, unpaired.
             {
                 "headline_key": "steps_alive",
                 "confirm_best_eval": True,
                 "final_info_eval": True,
             },
             {
-                "paired": False,
-                "eval_seed": None,
-                "streams": {
-                    "eval_info": "unpaired",
-                    "eval_info_confirmation": "unpaired",
-                    "eval_info_final": "unpaired",
-                    "closing_eval": "unpaired",
-                },
+                "eval_info": None,
+                "eval_info_confirmation": None,
+                "eval_info_final": None,
+                "closing_eval": None,
             },
         ),
     ],
 )
-def test_evaluation_seeding_records_only_the_streams_that_run(overrides, expected):
-    """config.json's evaluation_seeding used to claim the selection,
-    confirmation and final-stream seed blocks for every paired config,
-    including streams train() never wires (info_dict_eval off, no
-    headline selection or confirm_best, final_info_eval off). It now
-    lists exactly the streams that run, and a seed block only for a
-    paired stream among them."""
-    from courtside_dynamics.training.artifacts import _evaluation_seeding
-
+def test_seed_plan_records_only_the_streams_that_run(overrides, expected):
+    """An active unpaired stream has a null seed. Inactive streams are absent."""
     cfg = TrainConfig(env_fn=_unbuildable_env, **overrides)
-    assert _evaluation_seeding(cfg) == expected
+    assert resolve_seed_plan(cfg).streams == expected
 
 
 def test_monitor_info_keywords_reach_the_training_monitor(tmp_path):
@@ -5317,7 +5379,7 @@ def _family_e2e_cfg(log_dir, algo: str, **overrides) -> TrainConfig:
         "info_dict_eval": True,
         "headline_key": "steps_alive",
         "confirm_best_eval": True,
-        "eval_seed": 4_000,
+        "eval_seed": 14_000,
         "final_info_eval": True,
         "early_stop_patience": 2,
         "performance_gate": {
@@ -5387,7 +5449,7 @@ def test_train_runs_each_family_end_to_end(tmp_path, algo):
 
     meta = json.loads((tmp_path / "model" / "best_model_meta.json").read_text())
     assert meta["selection_keys"][0] == "steps_alive_ep_mean"
-    assert meta["eval_seed"] == 4_000
+    assert meta["eval_seed"] == 14_000
     eval_rows = (tmp_path / "metrics" / "eval_info.csv").read_text()
     assert (",n_updates," in eval_rows) is on_policy
     # The update count behind the selected policy (on-policy only):
@@ -5539,7 +5601,7 @@ def test_ppo_learns_a_one_dimensional_reach_through_train(tmp_path):
     from courtside_dynamics.training.algos import load_run_model
     from courtside_dynamics.training.artifacts import _read_training_health_series
 
-    eval_seed = 9_000
+    eval_seed = 19_000
     cfg = TrainConfig(
         env_fn=_Reach1D,
         algo="PPO",
@@ -5791,7 +5853,7 @@ def test_paired_subproc_eval_matches_single_worker_end_to_end(tmp_path):
         )
         model = train(cfg)
         config = json.loads((run_dir / "config.json").read_text())
-        assert "reward_eval" not in config["evaluation_seeding"]["streams"]
+        assert "reward_eval" not in config["seed_plan"]["streams"]
         assert config["train_config"]["eval_n_envs"] == overrides["eval_n_envs"]
         with np.load(run_dir / "metrics" / "evaluations.npz") as npz:
             npz_data = {k: npz[k].copy() for k in npz.files}

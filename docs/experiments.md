@@ -17,7 +17,7 @@ wrong).
 
 | File | Written | Says |
 |---|---|---|
-| `run_record.json` | By `train()` at start (`running`), rewritten on every terminal path | What ran and how it ended (`courtside-run-record/1`): status `completed`, `early_stop`, `interrupted` or `crashed` with a `stop_reason`; budget; algorithm; task fingerprints; comparability key (its `eval_protocol` with the device the in-loop evaluation ran on); seeds; git; versions; warm start; selection (on both selection paths), checked against `best_model_meta.json`'s sha256 bindings and the saves `train()` committed; the evaluation `snapshots`, unindexed files named; wall clock |
+| `run_record.json` | By `train()` at start (`running`), rewritten on every terminal path | What ran and how it ended (`courtside-run-record/2`): status `completed`, `early_stop`, `interrupted` or `crashed` with a `stop_reason`; budget; algorithm; task fingerprints; comparability key (its `eval_protocol` with the device the in-loop evaluation ran on); seeds; git; versions; warm start; selection (on both selection paths), checked against `best_model_meta.json`'s sha256 bindings and the saves `train()` committed; the evaluation `snapshots`, unindexed files named; wall clock |
 | `sync_manifest.json` | Last, after the final record | Path, size and sha256 of every other file (`courtside-sync-manifest/1`) |
 
 A directory is **complete** when its manifest verifies, the record it
@@ -86,6 +86,11 @@ model's own counter. Unrelated output such as videos can be absent.
 For a partial sync, restore the original files from the producer before
 retrying. Creating a replacement manifest from the damaged copy would
 erase evidence of the mismatch.
+
+The checkpoint reader requires `courtside-run-record/2` for runs with a
+record. Use the producing revision to inspect a version 1 run. Changing
+the schema tag cannot restore the missing worker history. The explicit
+legacy option applies only to runs without a record.
 
 Some historical runs have binding best metadata but no run record.
 Those digests are still checked. For trusted historical files that
@@ -257,17 +262,51 @@ that failed to save is a gap the rescore names, not a problem (below). The manif
 Saving reads the model only: the trainer digest's training components
 are unchanged. A PaddleTennis SAC snapshot is about 3.5 MB.
 
+### Training and evaluation seeds
+
+`config.json` keeps the requested `seed`, `eval_seed` and worker counts
+under `train_config`. Its `seed_plan` is the same allocation used to build
+the model and environments. Version 2 of the run record places the two
+seed inputs under `seeds.requested` and copies the plan into
+`seeds.effective`. An unseeded RNG has a null seed. A backfilled index
+entry without a plan has a null `effective` field.
+
+Read `seed_plan.streams` in place of the retired `evaluation_seeding`
+object. A missing stream means that evaluator was disabled. A null value
+means it ran unpaired. The recorded episode count gives the exact
+width of each paired block, even when the closing evaluation is longer.
+Both the WallBall audit and in-loop reconstruction require this plan.
+The audit also excludes every recorded training and helper seed.
+Each worker has one initialization seed, including unpaired workers.
+
+- The trainer and the first training worker use the master seed. Each
+  additional training worker increments it by one. Helper environments
+  follow that block. The reward and closing evaluations share one worker.
+- For paired evaluation, `streams.eval_info` gives the first reset seed
+  and `info_episodes` gives the count. Each episode adds its index to
+  that seed, regardless of which worker runs it. If confirmation is enabled,
+  `streams.eval_info_confirmation` gives the first seed of its own batch.
+  The initial seeds in `info_workers` describe worker construction.
+- An unpaired evaluation uses one worker and continues its RNG between
+  episodes. Increasing `eval_n_envs` only affects paired evaluations.
+  The final task evaluation stays unpaired. A stochastic policy also
+  needs one active worker so its random draws stay in episode order.
+  Standard and confirmation batches must have disjoint paired seeds.
+  The WallBall startup certification reserves seeds 30000–30029.
+
 **Protocols.** A protocol (`experiments.protocols.EvalProtocol`) fixes
 everything an evaluation batch measures besides the policy: the eval
 env (class and every constructor argument), episodes, the paired seed
 block and reset options, the info keys and aggregates, the selection
 keys and per-key deltas, the confirmation block, and the device (every
 registered protocol pins CPU; float32 kernels differ by device). Its
-fingerprint is the sha256 of that content. Registered protocols
-score on the run's own seed block (its recorded paired block, else its
-`eval_seed`, else `seed + 1,000,000`); a score row records the block it
-used. `inloop` stands for each run's own in-loop evaluation, rebuilt
-from its `config.json`.
+fingerprint is the sha256 of that content. A paired protocol uses the
+recorded paired block when available. Applying a paired protocol to an
+unpaired run creates a fresh measurement on `seed + run_seed_offset`,
+normally `seed + 1,000,000`. The score row records the source of the
+block. Unpaired replay requires the recorded worker seed or an explicit
+`seed_start`. `inloop` rebuilds the run's own evaluation from `config.json`
+and checks the batch length and confirmation settings against its plan.
 
 **A performance-gated run has no protocol.** The gate writes each
 stage's env attributes into its in-loop evaluator's env (stage 0 at
@@ -430,14 +469,20 @@ PaddleTennis --policy zero|random|oracle|camper|<model.zip>
 [--env KEY=VALUE ...]` prints a policy's metrics under a protocol. The
 witnesses are the golden digests' definitions; `--env` and `--episodes`
 derive an unregistered protocol whose fingerprint is printed with the
-result. Example, the RS1 witnesses of
-`design_paddle_tennis_reach_shaping.md` section 3a (one-point play,
-reach only, seeds 5500-5599):
+result. The installed [seed ledger](../src/courtside_dynamics/seed_ledger.py)
+protects reserved and previously consumed seeds. Training, probes and
+rescoring check every requested range after applying offsets, including
+confirmation. A paired batch uses one seed per episode. An unpaired
+batch seeds one stream at its first reset. Only the named instruments
+can reproduce their own calibration blocks, such as diagnosis on
+5200–5299. The registered-result gate at 4100–4199 stays sealed.
+
+This example uses the RS1 one-point, reach-only settings on free seeds.
 
 ```bash
 python -m courtside_dynamics.experiments.probe --recipe PaddleTennis --policy oracle \
   --protocol paddle-npoint@v2 --env points_per_episode=1 --env contact_shaping=0.0 \
-  --episodes 100 --seed-start 5500
+  --episodes 100 --seed-start 6500
 ```
 
 The same witness under `--protocol paddle-npoint@v3` scores the bare

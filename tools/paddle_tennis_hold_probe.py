@@ -51,21 +51,14 @@ from courtside_dynamics.envs._paddle_court import (
     scripted_statue_witness,
 )
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
-
-try:
-    from tools._seed_ledger import refuse_reserved
-except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
-    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
+from courtside_dynamics.seed_ledger import HOLD_CALIBRATION, refuse_reserved
 
 #: Fresh block burned by this probe
 #: (docs/design_paddle_tennis_postswing_hold.md §3/§5).
-PROBE_SEED_START = 6200
+PROBE_SEED_START = HOLD_CALIBRATION[0]
 PROBE_EPISODES = 100
 HOLD = 0.25
 TRAVEL_BUDGET = 4.0
-#: The PH1 block this probe burned: re-running on it reproduces the
-#: booked battery. The §4b re-battery block 6300-6399 stays refused.
-_OWN_BLOCK = (6200, 6299)
 
 _IDENTITY_TOL = 1e-9
 
@@ -187,7 +180,7 @@ def main() -> None:
     parser.add_argument("--hold-shaping", type=float, default=HOLD)
     parser.add_argument("--travel-budget", type=float, default=TRAVEL_BUDGET)
     args = parser.parse_args()
-    refuse_reserved(args.seed_start, args.episodes, allow=(_OWN_BLOCK,))
+    refuse_reserved(args.seed_start, args.episodes, allow=(HOLD_CALIBRATION,))
     HOLD = args.hold_shaping
     TRAVEL_BUDGET = args.travel_budget
 

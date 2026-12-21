@@ -515,6 +515,36 @@ def test_unseeded_paddle_tennis_build_drops_the_recipe_reset_options(tmp_path):
         _validate_evaluation_config(from_file)
 
 
+@pytest.mark.parametrize(
+    "algo, family", [("SAC", "sac"), ("DemoSAC", "sac"), ("PPO", "ppo")]
+)
+def test_unseeded_explicit_family_reset_options_reach_validation(
+    tmp_path, algo, family
+):
+    from courtside_dynamics.training.train import _validate_evaluation_config
+
+    path = tmp_path / "options.toml"
+    path.write_text(
+        f'[train.algo.{family}]\neval_reset_options = [{{serve_side = "b"}}]\n'
+    )
+    cfg = build_train_config(
+        "PaddleTennis", algo=algo, log_dir=str(tmp_path), config_file=path
+    )
+    assert cfg.eval_reset_options == [{"serve_side": "b"}]
+    with pytest.raises(ValueError, match="requires paired evaluation"):
+        _validate_evaluation_config(cfg)
+
+
+def test_unselected_family_does_not_make_recipe_reset_options_explicit(tmp_path):
+    path = tmp_path / "options.toml"
+    path.write_text('[train.algo.ppo]\neval_reset_options = [{serve_side = "b"}]\n')
+    with pytest.warns(UserWarning, match="unpaired"):
+        cfg = build_train_config(
+            "PaddleTennis", algo="SAC", log_dir=str(tmp_path), config_file=path
+        )
+    assert cfg.eval_reset_options is None
+
+
 def test_paddle_tennis_paired_evaluation_replays_identical_metrics(tmp_path):
     """End to end on the real env (C2 + C3 through the recipe's
     wiring): two evaluations of a fixed policy under the recipe's
@@ -821,6 +851,26 @@ def test_sac_bundle_stays_out_of_a_ppo_build(tmp_path):
             "learning_starts": 10_000,
             "buffer_size": 500_000,
         }
+
+
+@pytest.mark.parametrize("caller_seed", [10, 20])
+def test_algo_model_seed_cannot_override_caller_seed(tmp_path, caller_seed):
+    path = tmp_path / "seed.toml"
+    path.write_text("[train.algo.sac.model_kwargs]\nseed = 777\n")
+    with pytest.raises(ValueError, match="model_kwargs.*seed"):
+        build_train_config(
+            "PaddleTennis", log_dir=str(tmp_path), seed=caller_seed, config_file=path
+        )
+
+
+@pytest.mark.parametrize("algo", ["SAC", "DemoSAC", "PPO"])
+@pytest.mark.parametrize("value", [777, None])
+def test_python_model_seed_is_reserved(tmp_path, algo, value):
+    with pytest.raises(ValueError, match="model_kwargs.*seed"):
+        build_train_config(
+            "PaddleTennis", algo=algo, log_dir=str(tmp_path), seed=10,
+            model_kwargs={"seed": value},
+        )
 
 
 def test_build_train_config_rejects_cross_algo_model_kwargs(tmp_path):
