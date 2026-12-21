@@ -57,6 +57,9 @@ LADDER_CALIBRATION = (30_000, 30_029)
 # docs/paddle_ppo_pilot.md. Each selected policy gets an independent block.
 PPO_FRESH_BLOCKS = tuple((s, s + 29) for s in range(60_000_000, 60_000_600, 100))
 
+# experiments.serve_training. Each matched pair shares one fresh block.
+SERVE_FRESH_BLOCKS = ((61_000_000, 61_000_029), (61_000_100, 61_000_129))
+
 
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
@@ -136,6 +139,7 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     SeedBlock(9200, 9269, "LD1' demo harvest (consumed scratch)"),
     SeedBlock(*LADDER_CALIBRATION, "WallBall startup ladder certification"),
     *(SeedBlock(*bounds, "PaddleTennis PPO fresh evaluation") for bounds in PPO_FRESH_BLOCKS),
+    *(SeedBlock(*bounds, "PaddleTennis matched serve comparison") for bounds in SERVE_FRESH_BLOCKS),
 )
 
 

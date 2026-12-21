@@ -63,7 +63,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import pickle
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import asdict
 from typing import Any
 
 import mujoco
@@ -266,7 +267,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     def __init__(
         self,
         episode_len: int = 1500,
-        serve_config: PaddleCourtServe | None = None,
+        serve_config: PaddleCourtServe | Mapping[str, Any] | None = None,
         opponent_controller: OpponentController | None = None,
         court_style: str = "diagnostic",
         volley_rule: str = "fault",
@@ -285,10 +286,17 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         deep_contact_depth: float = 5.5,
         **kwargs: Any,
     ) -> None:
+        # Persist the full custom feed as constructor data. A dataclass repr
+        # in config.json would lose the ability to replay a training task.
+        if isinstance(serve_config, Mapping):
+            fields = dict(serve_config)
+            if "position_noise" in fields:
+                fields["position_noise"] = tuple(fields["position_noise"])
+            serve_config = PaddleCourtServe(**fields)
         utils.EzPickle.__init__(
             self,
             episode_len=episode_len,
-            serve_config=serve_config,
+            serve_config=asdict(serve_config) if serve_config is not None else None,
             opponent_controller=opponent_controller,
             court_style=court_style,
             volley_rule=volley_rule,
