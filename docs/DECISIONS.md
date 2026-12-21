@@ -3082,6 +3082,22 @@ without a GPU).
 
 ---
 
+## Use one set of calibrated paddle controls
+
+WallBall delegates target calibration, fence handling and damping to
+`PaddleInterface`. The two-sided probe and PaddleTennis share action
+application, court transforms and physical observation construction.
+Each game still owns its rules and reward settlement.
+
+The refactor [66738e8](https://github.com/kuds/courtside-dynamics/tree/66738e89cde294a9d11d448ee449e9bb2da9754b)
+passed `tools/verify_refactor.py` against the
+[post-correction baseline](https://github.com/kuds/courtside-dynamics/tree/e31c075f43dd15fb358d0c745a7781edc02d0f06).
+All 2,331 tests passed. Both 22-case environment suites, 96 resolved
+recipes and 92 components across four trainer jobs matched. The expected
+difference list was empty. The verifier rejects missing, extra and
+incorrectly declared differences. Retain the original revision alongside
+the report when repeating this check.
+
 ## Simulation corrections across the other four environments
 
 - **BallBalance** now samples legal coordinates at reset. This changes
