@@ -61,6 +61,10 @@ PPO_FRESH_BLOCKS = tuple((s, s + 29) for s in range(60_000_000, 60_000_600, 100)
 SERVE_FRESH_BLOCKS = ((61_000_000, 61_000_029), (61_000_100, 61_000_129))
 
 
+# docs/paddle_selection.md. Two selection rules share each archived job's block.
+SELECTION_FRESH_BLOCKS = tuple((s, s + 29) for s in range(62_000_000, 62_000_400, 100))
+
+
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
 #: Each entry cites the booking or the measurement that consumed it.
@@ -140,6 +144,7 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     SeedBlock(*LADDER_CALIBRATION, "WallBall startup ladder certification"),
     *(SeedBlock(*bounds, "PaddleTennis PPO fresh evaluation") for bounds in PPO_FRESH_BLOCKS),
     *(SeedBlock(*bounds, "PaddleTennis matched serve comparison") for bounds in SERVE_FRESH_BLOCKS),
+    *(SeedBlock(*bounds, "PaddleTennis checkpoint selection") for bounds in SELECTION_FRESH_BLOCKS),
 )
 
 

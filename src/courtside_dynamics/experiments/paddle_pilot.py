@@ -160,6 +160,16 @@ def _fresh(checkpoint: records.VerifiedCheckpoint, name: str) -> dict[str, Any]:
     """Open only the selected job's dedicated fresh evaluation block."""
     start, _ = _block(name)
     allowed = SERVE_FRESH_BLOCKS if name in serve_analysis.JOBS else PPO_FRESH_BLOCKS
+    return fresh_evaluation(checkpoint, start, allowed=allowed)
+
+
+def fresh_evaluation(
+    checkpoint: records.VerifiedCheckpoint,
+    start: int,
+    *,
+    allowed: tuple[tuple[int, int], ...],
+) -> dict[str, Any]:
+    """Measure the same full-variation task and record both A return counters."""
     validate_seed_range(start, EPISODES, allow=allowed)
     policy = CheckpointPolicy(checkpoint, PaddleTennisEnv, algo="PPO")
     env = PaddleTennisEnv(**evaluation_kwargs(checkpoint.config))
@@ -169,7 +179,12 @@ def _fresh(checkpoint: records.VerifiedCheckpoint, name: str) -> dict[str, Any]:
             batch, distances = run_episode(
                 env, policy, start + i, first_server="ab"[i % 2]
             )
-            headline.append(batch[-1].episode_rally_returns_a)
+            headline.append(
+                (
+                    batch[-1].episode_rally_returns_a,
+                    batch[-1].episode_valid_return_count_a,
+                )
+            )
             points.extend(batch)
             travels.extend(distances)
     finally:
@@ -182,7 +197,7 @@ def _fresh(checkpoint: records.VerifiedCheckpoint, name: str) -> dict[str, Any]:
         interpoint_travels=travels,
     )
     for episode, value in zip(raw["episode_records"], headline, strict=True):
-        episode["rally_returns_a"] = value
+        episode["rally_returns_a"], episode["valid_return_count_a"] = value
     return {
         "policy": checkpoint.model_sha256,
         "normalizer": checkpoint.normalizer_sha256,

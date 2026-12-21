@@ -1,4 +1,4 @@
-"""Recount the matched PaddleTennis serve comparison from saved episodes."""
+"""Recount matched PaddleTennis serve and checkpoint comparisons from episodes."""
 
 from __future__ import annotations
 
@@ -25,12 +25,16 @@ _Episodes = Sequence[Mapping[str, Any]]
 
 def analyze_job(name: str, episodes: _Episodes) -> dict[str, Any]:
     """Verify the fresh block, including first-shot evidence on partial points."""
-    from courtside_dynamics.training.return_summary import summarize_returns
-
     start, last = FRESH[name]
     if last - start + 1 != pilot_analysis.EPISODES:
         raise ValueError("invalid fresh block size")
-    job = pilot_analysis.analyze(name, episodes, seed_start=start)
+    return _analyze(name, episodes, start)
+
+
+def _analyze(name: str, episodes: _Episodes, seed_start: int) -> dict[str, Any]:
+    from courtside_dynamics.training.return_summary import summarize_returns
+
+    job = pilot_analysis.analyze(name, episodes, seed_start=seed_start)
     first = summarize_returns(episodes)
     if first is None:
         raise ValueError("missing first-return evidence")
@@ -61,42 +65,100 @@ def _resample(episodes: _Episodes, server: str, draws: np.ndarray) -> np.ndarray
     return counts[draws].sum(axis=1)
 
 
-def compare(episodes: Mapping[str, _Episodes]) -> dict[str, Any]:
-    """Compare pooled point rates on the original and resampled episode pairs.
+def _differences(
+    baseline: _Episodes,
+    variant: _Episodes,
+    baseline_job: Mapping[str, Any],
+    variant_job: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Subtract pooled point rates on matched whole-episode draws.
 
     The arms share episode seeds but play different numbers of points. Each
     resample therefore has two denominators. Only draws with both positive
     contribute to the interval for a given role.
     """
+    draws = pilot_analysis.episode_draws()
+    pair = {}
+    for role, server in _ROLES.items():
+        before = _resample(baseline, server, draws)
+        after = _resample(variant, server, draws)
+        valid = (before[:, 0] > 0) & (after[:, 0] > 0)
+        if not valid.any():
+            raise ValueError(f"no paired draws with {role} points")
+        differences = {}
+        for col, key in enumerate(_METRICS, start=1):
+            delta = (
+                after[valid, col] / after[valid, 0]
+                - before[valid, col] / before[valid, 0]
+            )
+            differences[key] = {
+                "difference": variant_job[role][key]["rate"]
+                - baseline_job[role][key]["rate"],
+                "ci95": pilot_analysis.interval95(delta),
+                "valid_draws": int(valid.sum()),
+            }
+        pair[role] = differences
+    return pair
+
+
+def compare_checkpoints(
+    baseline: _Episodes, challenger: _Episodes, *, seed_start: int
+) -> dict[str, Any]:
+    """Compare first-shot landings and other rates for two selected policies.
+
+    Under the ground rule, each first shot landing in bounds accounts for
+    exactly one confirmation. Later confirmations count toward the rally
+    metric. Check these against the independent episode counter before
+    computing the returns-selected minus reward-selected differences.
+    """
+    jobs = {}
+    for name, episodes in (("reward", baseline), ("returns", challenger)):
+        job = _analyze(name, episodes, seed_start)
+        total = 0
+        for episode in episodes:
+            points = episode["points"]
+            first = sum(p["first_return"]["landed_in"] for p in points)
+            later = episode["rally_returns_a"]
+            confirmed = episode.get("valid_return_count_a")
+            # Only the last hit on a point can remain unconfirmed. Of k
+            # legal hits, at least k - 2 must be confirmed after the first.
+            if (
+                type(confirmed) is not int
+                or confirmed != first + later
+                or any(
+                    p["legal_hits_a"] > 1 and not p["first_return"]["landed_in"]
+                    for p in points
+                )
+                or later < sum(max(p["legal_hits_a"] - 2, 0) for p in points)
+            ):
+                raise ValueError(f"{name} first shots disagree with confirmed returns")
+            total += confirmed
+        job["episode_valid_return_count_a_ep_mean"] = total / len(episodes)
+        jobs[name] = job
+    return {
+        **jobs,
+        "differences": _differences(
+            baseline, challenger, jobs["reward"], jobs["returns"]
+        ),
+    }
+
+
+def compare(episodes: Mapping[str, _Episodes]) -> dict[str, Any]:
+    """Compare registered straight-serve runs against their full-variation peers."""
     if set(episodes) != set(JOBS):
         raise ValueError("expected both arms for each registered pair")
     jobs = {name: analyze_job(name, episodes[name]) for name in JOBS}
-    draws = pilot_analysis.episode_draws()
     pairs = {}
     for i, (full, straight) in enumerate(PAIRS, start=1):
         if FRESH[full] != FRESH[straight]:
             raise ValueError("fresh episode blocks differ within a pair")
-        pair: dict[str, Any] = {"full": full, "straight": straight}
-        for role, server in _ROLES.items():
-            baseline = _resample(episodes[full], server, draws)
-            variant = _resample(episodes[straight], server, draws)
-            valid = (baseline[:, 0] > 0) & (variant[:, 0] > 0)
-            if not valid.any():
-                raise ValueError(f"no paired draws with {role} points")
-            differences = {}
-            for col, key in enumerate(_METRICS, start=1):
-                delta = (
-                    variant[valid, col] / variant[valid, 0]
-                    - baseline[valid, col] / baseline[valid, 0]
-                )
-                differences[key] = {
-                    "difference": jobs[straight][role][key]["rate"]
-                    - jobs[full][role][key]["rate"],
-                    "ci95": pilot_analysis.interval95(delta),
-                    "valid_draws": int(valid.sum()),
-                }
-            pair[role] = differences
-        pairs[str(i)] = pair
+        pairs[str(i)] = {
+            "full": full,
+            "straight": straight,
+            **_differences(
+                episodes[full], episodes[straight], jobs[full], jobs[straight]
+            ),
+        }
     return {"jobs": jobs, "pairs": pairs}
 
 
