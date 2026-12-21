@@ -64,8 +64,10 @@ from courtside_dynamics.training.paddle_diagnosis import (
 )
 
 try:
+    from tools._checkpoint import add_checkpoint_arguments
     from tools._seed_ledger import refuse_reserved
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
+    from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
     from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
 
 #: The shared diagnosis calibration block (diagnosis-side tools only).
@@ -89,31 +91,20 @@ def main(argv: list[str] | None = None) -> int:
         help="instrument the ground oracle (reference row; the "
         "default when no --model is given)",
     )
-    parser.add_argument(
-        "--model", help="SB3 checkpoint (SAC, DemoSAC or PPO)"
-    )
-    parser.add_argument(
-        "--vec-normalize", help="frozen normalizer (.pkl)"
-    )
-    parser.add_argument(
-        "--algo",
-        default=None,
-        help="algorithm that trained --model (default: the one its run's "
-        "config.json records; required for a checkpoint outside its run)",
-    )
+    add_checkpoint_arguments(parser)
     args = parser.parse_args(argv)
-    if args.model and not args.vec_normalize:
-        parser.error("--model requires --vec-normalize")
+    if args.vec_normalize and not args.model:
+        parser.error("--vec-normalize requires --model")
     refuse_reserved(args.seed_start, args.episodes, allow=(_DIAGNOSIS_BLOCK,))
 
-    if args.model:
-        policy = native_checkpoint_policy(
-            args.model, args.vec_normalize, algo=args.algo
-        )
-        label = f"checkpoint:{args.model}"
-    else:
+    if not args.model:
         policy = scripted_ground_opponent
         label = "ground oracle (reference)"
+    else:
+        policy = native_checkpoint_policy(
+            args.model, args.vec_normalize, algo=args.algo, allow_legacy=args.allow_legacy
+        )
+        label = f"checkpoint:{args.model}"
 
     traces, travels = run_player(
         policy, episodes=args.episodes, seed_start=args.seed_start

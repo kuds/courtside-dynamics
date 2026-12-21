@@ -68,8 +68,10 @@ from courtside_dynamics.envs.paddle_tennis import (
 from courtside_dynamics.training.ladder_certification import _oracle_action
 
 try:
+    from tools._checkpoint import add_checkpoint_arguments
     from tools._seed_ledger import refuse_reserved
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
+    from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
     from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
 
 #: Index of every paddle-court observation, by its frozen name.
@@ -313,32 +315,21 @@ def stub_oracle_policy() -> WallBallPolicy:
 
 
 def champion_policy(
-    model_path: str, vec_normalize_path: str, *, algo: str | None = None
+    model_path: str,
+    vec_normalize_path: str | None = None,
+    *,
+    algo: str | None = None,
+    allow_legacy: bool = False,
 ) -> WallBallPolicy:
-    """A saved SB3 champion behind its frozen normalizer.
+    """Validate against the WallBall observation produced by the shim."""
+    from courtside_dynamics.envs.wall_ball import WallBallEnv
+    from courtside_dynamics.experiments.records import resolve_checkpoint
+    from courtside_dynamics.training.algos import CheckpointPolicy
 
-    The model loads through the algorithm its run recorded
-    (``algos.load_run_model``: ``SAC.load`` for SAC and DemoSAC,
-    ``PPO.load`` for PPO); ``algo`` must agree with that record, and
-    is required for a champion outside any run directory.
-    """
-    import pickle
-
-    from courtside_dynamics.training.algos import load_run_model
-
-    model = load_run_model(model_path, algo, device="cpu")
-    with open(vec_normalize_path, "rb") as handle:
-        normalizer = pickle.load(handle)
-    normalizer.training = False
-
-    def act(wall_obs: np.ndarray) -> np.ndarray:
-        normalized = normalizer.normalize_obs(
-            wall_obs[None, :].astype(np.float64)
-        )[0]
-        action, _ = model.predict(normalized, deterministic=True)
-        return np.asarray(action, dtype=np.float64)
-
-    return act
+    checkpoint = resolve_checkpoint(
+        model_path, normalizer_path=vec_normalize_path, allow_legacy=allow_legacy
+    )
+    return CheckpointPolicy(checkpoint, WallBallEnv, algo=algo)
 
 
 @dataclasses.dataclass(slots=True)
@@ -453,19 +444,7 @@ def main(argv: list[str] | None = None) -> int:
             "--model is given)"
         ),
     )
-    parser.add_argument(
-        "--model", help="SB3 checkpoint (best_model.zip)"
-    )
-    parser.add_argument(
-        "--vec-normalize",
-        help="frozen normalizer (best_vec_normalize.pkl)",
-    )
-    parser.add_argument(
-        "--algo",
-        default=None,
-        help="algorithm that trained --model (default: the one its run's "
-        "config.json records; required for a checkpoint outside its run)",
-    )
+    add_checkpoint_arguments(parser)
     parser.add_argument(
         "--baseline",
         action="store_true",
@@ -481,13 +460,13 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
-    if args.model and not args.vec_normalize:
-        parser.error("--model requires --vec-normalize")
+    if args.vec_normalize and not args.model:
+        parser.error("--vec-normalize requires --model")
     refuse_reserved(args.seed_start, args.episodes, allow=(_OWN_BLOCK,))
 
     if args.model:
         policy = champion_policy(
-            args.model, args.vec_normalize, algo=args.algo
+            args.model, args.vec_normalize, algo=args.algo, allow_legacy=args.allow_legacy
         )
         player_name = f"champion:{args.model}"
     else:

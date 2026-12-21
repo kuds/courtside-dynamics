@@ -171,6 +171,10 @@ def main(argv: list[str] | None = None) -> int:
         "--block", choices=("standard", "confirm"), default="standard"
     )
     parser.add_argument("--json", action="store_true", help="print one JSON object")
+    parser.add_argument(
+        "--allow-legacy", action="store_true",
+        help="permit historical artifacts without producer bindings, never invalid modern saves",
+    )
     args = parser.parse_args(argv)
 
     from courtside_dynamics.recipes import RECIPES
@@ -212,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
                 blocks=(args.block,),
                 seed_start=args.seed_start,
                 raw_observations=args.raw_observations,
+                allow_legacy=args.allow_legacy,
             )
             metrics = dict(scored.metrics[args.block])
             seed_start = scored.seed_block.for_block(protocol, args.block)
@@ -228,6 +233,10 @@ def main(argv: list[str] | None = None) -> int:
         "seed_start": seed_start,
         "metrics": metrics,
     }
+    if args.policy not in SCRIPTED_POLICIES:
+        report["bindings_verified"] = scored.bindings_verified
+        if not scored.bindings_verified:
+            print("probe: unverified legacy checkpoint", file=sys.stderr)
     if args.json:
         print(json.dumps(report, sort_keys=True))
         return 0

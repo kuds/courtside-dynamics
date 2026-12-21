@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import difflib
 import functools
-import hashlib
 import inspect
 import json
 import math
@@ -118,10 +117,8 @@ from courtside_dynamics.training.artifacts import (
     RUN_LAYOUT,
     _git_dirty,
     artifact_path,
-    env_observation_names,
     is_empty_directory,
     locate_artifact,
-    observation_fingerprint_mismatch,
     update_run_config_with_initialization,
     update_run_config_with_model,
     write_run_config,
@@ -878,6 +875,10 @@ class WarmStartConfig:
     std is a network output, not a parameter, and its exploration
     restart is ``transfer_log_ent_coef=False``.
 
+    ``allow_legacy=True`` permits a historical run that predates checkpoint
+    bindings. Use this only for a trusted source, ideally with artifact
+    pins. It never overrides an invalid or interrupted save.
+
     ``expected_artifact_sha256`` pins source artifacts by content: a mapping
     from artifact name (``best_model.zip``, ``best_vec_normalize.pkl``,
     ``config.json``) to the expected sha256 -- the full 64-char digest or a
@@ -892,6 +893,7 @@ class WarmStartConfig:
     transfer_log_ent_coef: bool = True
     expected_artifact_sha256: Mapping[str, str] | None = None
     reset_log_std: bool = False
+    allow_legacy: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_run_dir, (str, os.PathLike)):
@@ -912,6 +914,8 @@ class WarmStartConfig:
             raise TypeError("transfer_log_ent_coef must be a bool")
         if not isinstance(self.reset_log_std, bool):
             raise TypeError("reset_log_std must be a bool")
+        if not isinstance(self.allow_legacy, bool):
+            raise TypeError("allow_legacy must be a bool")
         if self.expected_artifact_sha256 is not None:
             if not isinstance(self.expected_artifact_sha256, Mapping):
                 raise TypeError(
@@ -947,12 +951,14 @@ class _WarmStartArtifacts:
     config_path: Path
     source_config: dict[str, Any]
     source_hashes: dict[str, str]
+    checkpoint_verified: bool
+    source_run_id: str | None
     target_env_class: str
     target_curriculum: dict[str, Any] | None
     reset_observation_values: tuple[float, ...]
     # How the observation fingerprint check resolved: "verified",
     # "source_lacks_fingerprint" (a pre-fingerprint source config: the
-    # shape check alone stands), or "target_exposes_no_names".
+    # shape check alone stands).
     observation_fingerprint: str = "verified"
 
 
@@ -3308,14 +3314,6 @@ def _salvage_interrupted_run(
             print(f"  could not salvage {label}: {salvage_error!r}")
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _config_norm_reward(train_config: dict[str, Any]) -> bool:
     """A recorded ``train_config``'s resolved reward normalization.
 
@@ -3382,74 +3380,18 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
     if not source_dir.is_dir():
         raise ValueError(f"warm-start source run does not exist: {source_dir}")
 
-    # ``locate_artifact`` resolves the 0.14.0 layout (``model/best_model.zip``)
-    # with a fallback to the legacy flat root, so a warm start can source
-    # both old and new run directories. When neither location exists, fall
-    # back to the canonical new path so the error names a concrete file.
-    def _source_artifact(name: str) -> Path:
-        located = locate_artifact(source_dir, name)
-        return Path(located) if located else source_dir / RUN_LAYOUT[name]
-
-    model_path = _source_artifact("best_model")
-    normalizer_path = _source_artifact("best_vec_normalize")
-    config_path = _source_artifact("config")
-    for label, path in (
-        ("best model", model_path),
-        ("best VecNormalize", normalizer_path),
-        ("run config", config_path),
-    ):
-        if not path.is_file():
-            raise ValueError(f"warm-start {label} is missing: {path}")
-
-    # Refuse a torn or overwritten best-model pair before loading it
-    # (train-4): when best_model_meta.json exists, verify its sha256
-    # bindings against the files beside it; also refuse if run_record.json
-    # recorded an unbound selection (e.g. a first save interrupted before
-    # best_model_meta.json was renamed into place).
-    located_meta = locate_artifact(source_dir, "best_model_meta")
-    if located_meta is not None:
-        meta_path = Path(located_meta)
-        try:
-            meta_value = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise ValueError(
-                f"warm-start best_model_meta is not valid JSON: {meta_path}"
-            ) from error
-        if not isinstance(meta_value, dict):
-            raise ValueError(
-                f"warm-start best_model_meta must contain a JSON object: {meta_path}"
-            )
-        unbound_reason = run_records.best_model_meta_unbound(
-            meta_value, meta_path.parent
-        )
-        if unbound_reason is not None:
-            raise ValueError(
-                f"warm-start best checkpoint pair is unbound ({unbound_reason}): "
-                f"{source_dir}"
-            )
-    located_record = locate_artifact(source_dir, "run_record")
-    if located_record is not None:
-        try:
-            record_value = json.loads(Path(located_record).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            record_value = None
-        if isinstance(record_value, dict):
-            selection = record_value.get("selection")
-            if isinstance(selection, Mapping) and selection.get("unbound"):
-                raise ValueError(
-                    "warm-start source run_record marks best checkpoint "
-                    f"selection as unbound ({selection['unbound']}): {source_dir}"
-                )
-
+    # Use the same evidence as replay and rescoring, including the record
+    # writer's verdict when a first best save never published its metadata.
     try:
-        source_config_value = json.loads(config_path.read_text())
-    except (OSError, json.JSONDecodeError) as error:
-        raise ValueError(
-            f"warm-start config is not valid JSON: {config_path}"
-        ) from error
-    if not isinstance(source_config_value, dict):
-        raise ValueError("warm-start config must contain a JSON object")
-    source_config: dict[str, Any] = source_config_value
+        checkpoint = run_records.resolve_best_checkpoint(
+            source_dir, allow_legacy=warm_start.allow_legacy
+        )
+    except (FileNotFoundError, ValueError) as error:
+        raise ValueError(f"warm-start source {source_dir}: {error}") from error
+    model_path = checkpoint.model
+    normalizer_path = checkpoint.normalizer
+    config_path = source_dir / RUN_LAYOUT["config"]
+    source_config = checkpoint.config
     source_train = source_config.get("train_config")
     source_env = source_config.get("env")
     if not isinstance(source_train, dict) or not isinstance(source_env, dict):
@@ -3471,6 +3413,8 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
         )
     if source_train.get("normalize_obs") is not True:
         raise ValueError("warm-start source must have normalize_obs=True")
+    if normalizer_path is None or checkpoint.normalizer_sha256 is None:
+        raise ValueError("warm-start source needs best_vec_normalize.pkl")
     try:
         source_exclusions = _validate_observation_indices(
             source_train.get("normalize_obs_excluded_indices", ()),
@@ -3507,7 +3451,9 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
                 f"Gaussian policy carries a log_std; the target's is "
                 f"{target_env.action_space}"
             )
-        target_observation_names = env_observation_names(target_env)
+        if not source_env.get("class"):
+            raise ValueError("warm-start config lacks the source environment class")
+        run_records.check_checkpoint_environment(source_config, target_env)
         target_curriculum_value = getattr(target_env, "curriculum_metadata", None)
         target_curriculum = (
             dict(target_curriculum_value)
@@ -3537,51 +3483,23 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
     finally:
         target_env.close()
 
-    if source_env.get("class") != target_class:
-        raise ValueError("source and target environment classes differ")
     if source_env.get("observation_shape") != target_observation_shape:
         raise ValueError("source and target observation spaces differ")
     if source_env.get("action_shape") != target_action_shape:
         raise ValueError("source and target action spaces differ")
-    # Observation fingerprint: equal shapes do not mean equal meaning (a
-    # world-frame spin or a scaled counter keeps the width), so compare
-    # the recorded layout by name whenever both sides have one.
-    source_names_sha = source_env.get("observation_names_sha256")
-    if not isinstance(source_names_sha, str):
+    observation_fingerprint = "verified"
+    if source_env.get("observation_names_sha256") is None:
         observation_fingerprint = "source_lacks_fingerprint"
         print(
             "[train] warm-start source config.json predates the observation "
             "fingerprint (no env.observation_names_sha256); only the "
             "observation shape was checked"
         )
-    elif target_observation_names is None:
-        observation_fingerprint = "target_exposes_no_names"
-        print(
-            "[train] warm-start target env exposes no observation_names; "
-            "the source's observation fingerprint could not be checked, "
-            "only the observation shape"
-        )
-    else:
-        source_names = source_env.get("observation_names")
-        mismatch = observation_fingerprint_mismatch(
-            recorded_sha256=source_names_sha,
-            recorded_names=(
-                source_names if isinstance(source_names, list) else None
-            ),
-            actual_names=target_observation_names,
-        )
-        if mismatch is not None:
-            raise ValueError(
-                f"warm-start source and target observation layouts differ: "
-                f"{mismatch}. The shapes match, so the transfer would load "
-                f"silently onto a different task"
-            )
-        observation_fingerprint = "verified"
 
     source_hashes = {
-        "best_model.zip": _sha256_file(model_path),
-        "best_vec_normalize.pkl": _sha256_file(normalizer_path),
-        "config.json": _sha256_file(config_path),
+        "best_model.zip": checkpoint.model_sha256,
+        "best_vec_normalize.pkl": checkpoint.normalizer_sha256,
+        "config.json": run_records.sha256_file(config_path),
     }
     # Enforce the pre-registration pins before any output is written: a
     # pinned artifact whose content moved voids the pairing, so fail the
@@ -3604,6 +3522,8 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
         config_path=config_path,
         source_config=source_config,
         source_hashes=source_hashes,
+        checkpoint_verified=checkpoint.verified,
+        source_run_id=checkpoint.run_id,
         target_env_class=target_class,
         target_curriculum=target_curriculum,
         reset_observation_values=reset_values,
@@ -4581,6 +4501,8 @@ def _train_in_log_dir(
                     "algo": str(
                         warm_start_artifacts.source_config["train_config"]["algo"]
                     ).upper(),
+                    "checkpoint_verified": warm_start_artifacts.checkpoint_verified,
+                    "run_id": warm_start_artifacts.source_run_id,
                     "environment_class": source_env.get("class"),
                     "curriculum": source_curriculum,
                     "model_num_timesteps": int(source_model.num_timesteps),

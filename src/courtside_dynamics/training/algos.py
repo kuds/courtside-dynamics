@@ -11,11 +11,13 @@ import difflib
 import inspect
 import json
 import os
+import pickle
 import warnings
 import zipfile
 from collections.abc import Mapping
 from typing import Any
 
+import numpy as np
 from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.off_policy_algorithm import OffPolicyAlgorithm
@@ -24,6 +26,7 @@ from stable_baselines3.common.policies import ActorCriticPolicy
 from stable_baselines3.common.save_util import json_to_data
 from stable_baselines3.sac.policies import SACPolicy
 
+from courtside_dynamics.experiments import records
 from courtside_dynamics.training.artifacts import RUN_LAYOUT, locate_artifact
 from courtside_dynamics.training.demo_sac import DemoSAC
 
@@ -626,3 +629,43 @@ def load_run_model(
             path, name, load_kwargs.get("custom_objects"), recorded=True
         )
     return resolve_algo(algo_family(name)).load(os.fspath(path), **load_kwargs)
+
+
+class CheckpointPolicy:
+    """Deterministic CPU policy for single-observation probes.
+
+    Resolve the checkpoint first. Keep its provenance with the loaded
+    policy so that reports use the hashes checked at load time, even if
+    the run saves a different best while the probe is running.
+    """
+
+    def __init__(
+        self,
+        checkpoint: records.VerifiedCheckpoint,
+        env_class: type,
+        *,
+        algo: str | None = None,
+    ) -> None:
+        records.check_checkpoint_environment(checkpoint.config, env_class)
+        if not checkpoint.verified:
+            warnings.warn(
+                f"Loading an unverified legacy checkpoint from {checkpoint.model}. "
+                "Its original save has no binding evidence.",
+                stacklevel=2,
+            )
+        self.checkpoint = checkpoint
+        self._model = load_run_model(checkpoint.model, algo, device="cpu")
+        self._normalizer = None
+        if checkpoint.normalizer is not None:
+            with checkpoint.normalizer.open("rb") as handle:
+                self._normalizer = pickle.load(handle)
+            self._normalizer.training = False
+
+    def __call__(self, observation: np.ndarray) -> np.ndarray:
+        if self._normalizer is not None:
+            batch = self._normalizer.normalize_obs(
+                observation[None, :].astype(np.float64)
+            )
+            observation = batch[0]
+        action, _ = self._model.predict(observation, deterministic=True)
+        return np.asarray(action, dtype=np.float64)

@@ -514,8 +514,8 @@ def _landing_statistics(landing_x, paddle_start_x, target_offset=0.0):
         offset_p05=float(p05),
         offset_median=float(median),
         offset_p95=float(p95),
-        offset_min=float(offsets.min()),
-        offset_max=float(offsets.max()),
+        offset_min=float(np.min(offsets)),
+        offset_max=float(np.max(offsets)),
         offset_abs_max=float(np.abs(offsets).max()),
         within_window=float((np.abs(offsets) <= LANDING_WINDOW).mean()),
     )

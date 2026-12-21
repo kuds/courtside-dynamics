@@ -41,6 +41,8 @@ from courtside_dynamics.envs.tennis_rules import (
     RallyEventKind,
     TerminationReason,
 )
+from courtside_dynamics.experiments import records
+from courtside_dynamics.training.algos import CheckpointPolicy
 
 P_DIAG_SEED_START = 5200
 P_DIAG_EPISODES = 100
@@ -53,38 +55,22 @@ FOLLOW_THROUGH_STEPS = 30
 
 
 def native_checkpoint_policy(
-    model_path: str, vec_normalize_path: str, *, algo: str | None = None
-) -> Callable[[np.ndarray], np.ndarray]:
-    """A saved PaddleTennis SB3 checkpoint behind its normalizer.
+    model_path: str | os.PathLike[str],
+    vec_normalize_path: str | os.PathLike[str] | None = None,
+    *,
+    algo: str | None = None,
+    allow_legacy: bool = False,
+) -> CheckpointPolicy:
+    """Load a PaddleTennis policy with its own frozen observation statistics.
 
-    Unlike the P5 tool's champion loader there is no shim: the
-    checkpoint was trained on this env's own 48-value observation.
-    The saved ``SelectiveVecNormalize`` carries the recipe's excluded
-    tail (indices 24-47), so ``normalize_obs`` reproduces training
-    normalization exactly.
-
-    The model loads through the algorithm its run recorded
-    (``algos.load_run_model``): SAC and DemoSAC through ``SAC.load``,
-    PPO through ``PPO.load``. ``algo`` must agree with that record, and
-    is required for a checkpoint outside any run directory.
+    A supplied normalizer must match the bound file. With no path the
+    run determines which statistics to use, including raw observations
+    for policies trained without normalization.
     """
-    import pickle
-
-    from courtside_dynamics.training.algos import load_run_model
-
-    model = load_run_model(model_path, algo, device="cpu")
-    with open(vec_normalize_path, "rb") as handle:
-        normalizer = pickle.load(handle)
-    normalizer.training = False
-
-    def act(observation: np.ndarray) -> np.ndarray:
-        normalized = normalizer.normalize_obs(observation[None, :].astype(np.float64))[
-            0
-        ]
-        action, _ = model.predict(normalized, deterministic=True)
-        return np.asarray(action, dtype=np.float64)
-
-    return act
+    checkpoint = records.resolve_checkpoint(
+        model_path, normalizer_path=vec_normalize_path, allow_legacy=allow_legacy
+    )
+    return CheckpointPolicy(checkpoint, PaddleTennisEnv, algo=algo)
 
 
 @dataclasses.dataclass(slots=True)

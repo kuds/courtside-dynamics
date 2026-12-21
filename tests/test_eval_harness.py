@@ -229,6 +229,7 @@ def _legacy_run(tmp_path: Path, source: Path) -> Path:
     # Bind the fixture's meta to the files now beside it.
     meta_path = run_dir / "model" / "best_model_meta.json"
     meta = json.loads(meta_path.read_text())
+    meta["timestep"] = json.loads((source / "model/best_model_meta.json").read_text())["timestep"]
     meta["artifacts"] = {
         name: {"sha256": records.sha256_file(run_dir / "model" / name)}
         for name in ("best_model.zip", "best_vec_normalize.pkl")
@@ -254,11 +255,13 @@ def test_rescore_reads_the_august_runs_legacy_layout(tmp_path, tiny_runs):
     assert config["train_config"].get("eval_seed") is None
     assert "evaluation_seeding" not in config
     protocol = _legacy_protocol()
-    [path] = harness.rescore([run_dir], protocol, blocks=("standard",))
+    with pytest.raises(ValueError, match="allow_legacy"):
+        harness.rescore([run_dir], protocol, blocks=("standard",))
+    [path] = harness.rescore([run_dir], protocol, blocks=("standard",), allow_legacy=True)
     assert path == run_dir / "scores" / "paddle-npoint-short@v1.jsonl"
     rows = harness.read_scores(path)
     assert [(row["artifact"], row["step"]) for row in rows] == [
-        ("best", 25_000),
+        ("best", records.resolve_best_checkpoint(run_dir).step),
         ("checkpoint", 512),
     ]
     for row in rows:
@@ -268,6 +271,7 @@ def test_rescore_reads_the_august_runs_legacy_layout(tmp_path, tiny_runs):
         assert (row["seed_start"], row["seed_source"]) == (1_000_000, "run_seed_offset")
         assert row["confirm_metrics"] is None
         assert row["model"]["sha256"] == records.sha256_file(run_dir / row["model"]["path"])
+    assert [row["bindings_verified"] for row in rows] == [True, False]
     checkpoint = rows[1]
     assert checkpoint["model"]["path"] == "checkpoints/paddle_tennis_sac_512_steps.zip"
     assert (
@@ -279,10 +283,11 @@ def test_rescore_reads_the_august_runs_legacy_layout(tmp_path, tiny_runs):
         run_dir / checkpoint["normalizer"]["path"],
         protocol,
         seed_start=1_000_000,
+        allow_legacy=True,
     )
     # One combined file under out_dir, every run's rows in it.
     [combined] = harness.rescore(
-        [run_dir], protocol, which=("checkpoints",), out_dir=tmp_path / "out"
+        [run_dir], protocol, which=("checkpoints",), out_dir=tmp_path / "out", allow_legacy=True
     )
     assert combined == tmp_path / "out" / "scores" / "paddle-npoint-short@v1.jsonl"
     assert [row["metrics"] for row in harness.read_scores(combined)] == [
@@ -308,8 +313,8 @@ def test_an_unreadable_model_zip_is_refused_before_scoring(tmp_path, tiny_runs):
             checkpoints / "paddle_tennis_sac_vecnormalize_512_steps.pkl",
             checkpoints / f"paddle_tennis_sac_vecnormalize_{step}_steps.pkl",
         )
-    artifacts, problems = harness.run_artifacts(run_dir, ("best", "checkpoints"))
-    assert [(a.kind, a.step) for a in artifacts] == [("best", 25_000), ("checkpoint", 512)]
+    artifacts, problems = harness.run_artifacts(run_dir, ("best", "checkpoints"), allow_legacy=True)
+    assert [(a.kind, a.step) for a in artifacts] == [("best", records.resolve_best_checkpoint(run_dir).step), ("checkpoint", 512)]
     assert len(problems) == 2
     for problem, step in zip(problems, (768, 1024), strict=True):
         assert problem.startswith(
@@ -318,7 +323,7 @@ def test_an_unreadable_model_zip_is_refused_before_scoring(tmp_path, tiny_runs):
         ), problem
         assert problem.endswith("torn or truncated")
     with pytest.raises(ValueError, match="refused before scoring anything"):
-        harness.rescore([run_dir], _legacy_protocol(), blocks=("standard",))
+        harness.rescore([run_dir], _legacy_protocol(), blocks=("standard",), allow_legacy=True)
     assert not (run_dir / "scores").exists()
     from courtside_dynamics.training.algos import checkpoint_zip_problem
 
@@ -336,7 +341,7 @@ def test_score_rows_name_the_algorithm_as_the_run_records_it(tmp_path, tiny_runs
     config["train_config"]["algo"] = "DemoSAC"
     config_path.write_text(json.dumps(config, indent=2))
     [path] = harness.rescore(
-        [run_dir], _legacy_protocol(), which=("checkpoints",), blocks=("standard",)
+        [run_dir], _legacy_protocol(), which=("checkpoints",), blocks=("standard",), allow_legacy=True
     )
     assert [row["algo"] for row in harness.read_scores(path)] == ["DemoSAC"]
 
@@ -481,6 +486,8 @@ def test_a_run_recording_the_wrong_algorithm_is_refused_before_scoring(
     config = json.loads((run_dir / "config.json").read_text())
     config["train_config"]["algo"] = "PPO"
     (run_dir / "config.json").write_text(json.dumps(config))
+    # Model a producer recording the wrong algorithm, not post-save tampering.
+    records.write_sync_manifest(run_dir, run_id=harness.run_id_of(run_dir))
     artifacts, problems = harness.run_artifacts(run_dir, ("best", "snapshots"))
     assert artifacts == []
     assert len(problems) == 5
@@ -584,6 +591,11 @@ def test_a_failed_snapshot_is_a_gap_the_rescore_names(tiny_runs, capsys, tmp_pat
     index_path.write_text(json.dumps(index, indent=2))
     for entry in (failed["model"], failed["normalizer"]):
         (run_dir / "snapshots" / entry["path"]).unlink()
+    # Reproduce the record and seal a failed write would have produced.
+    record = records.read_json_object(run_dir / "run_record.json")
+    record["snapshots"] = snapshots.snapshot_summary(run_dir)
+    records.write_run_record(run_dir, record)
+    records.write_sync_manifest(run_dir, run_id=record["run_id"])
     gap = (
         "run: the snapshot at 512 steps failed during training (OSError: No "
         "space left on device); the snapshot series has a gap there that the "
@@ -1544,6 +1556,11 @@ def test_rescore_combined_out_separates_same_basename_legs(
         rec = json.loads(rec_path.read_text())
         rec["run_id"] = f"attempt_01-{suffix}"
         rec_path.write_text(json.dumps(rec, indent=2) + "\n")
+        index_path = leg / "snapshots/index.json"
+        index = records.read_json_object(index_path)
+        index["run_id"] = rec["run_id"]
+        records.write_json_atomic(index_path, index)
+        records.write_sync_manifest(leg, run_id=rec["run_id"])
 
     out_dir = tmp_path / "combined"
     assert (
@@ -1700,3 +1717,150 @@ def test_from_run_config_preserves_int_enum_kwargs_fingerprint(tmp_path):
     assert rebuilt.env_kwargs["initial_serve_side"] is CourtSide.A
     assert rebuilt.fingerprint == registered.fingerprint
 
+
+
+@pytest.mark.parametrize(
+    ("damage", "reason"),
+    [
+        ("interrupted", "first save interrupted"),
+        ("unbound", "writer rejected the pair"),
+        ("swapped", "sha256 differs"),
+        ("unlisted", "does not bind best_vec_normalize.pkl"),
+        ("wrong_step", "timestep"),
+        ("wrong_run", "run_id"),
+        ("missing_record", "run_record.json"),
+        ("missing_manifest", "sync_manifest.json"),
+        ("missing_meta", "best_model_meta.json"),
+        ("bad_record", "run_record.json"),
+        ("wrong_task", "task.env_class"),
+        ("wrong_layout", "observation_names_sha256"),
+        ("changed_config", "config.json"),
+    ],
+)
+def test_direct_and_batch_scoring_reject_the_same_damaged_best(
+    tiny_runs, tmp_path, monkeypatch, damage, reason
+):
+    from courtside_dynamics.training import algos
+
+    run = shutil.copytree(tiny_runs["SAC"], tmp_path / "run", ignore=shutil.ignore_patterns("scores"))
+    model = run / "model/best_model.zip"
+    norm = model.with_name("best_vec_normalize.pkl")
+    meta_path = model.with_name("best_model_meta.json")
+    rec_path = run / "run_record.json"
+    record = records.read_json_object(rec_path)
+    meta = records.read_json_object(meta_path)
+    if damage in ("interrupted", "unbound"):
+        record["selection"] = records.unbound_selection(None, reason)
+        if damage == "interrupted":
+            meta_path.unlink()
+        records.write_run_record(run, record)
+    elif damage == "swapped":
+        shutil.copyfile(tiny_runs["PPO"] / "model" / norm.name, norm)
+    elif damage == "unlisted":
+        del meta["artifacts"][norm.name]
+        records.write_json_atomic(meta_path, meta)
+    elif damage == "wrong_step":
+        # Even matching record + metadata cannot relabel a different model.
+        meta["timestep"] += 1
+        record["selection"]["timestep"] = meta["timestep"]
+        records.write_json_atomic(meta_path, meta)
+        records.write_run_record(run, record)
+        records.write_sync_manifest(run, run_id=record["run_id"])
+    elif damage == "wrong_run":
+        record["run_id"] = "different-run"
+        records.write_run_record(run, record)
+    elif damage == "missing_record":
+        rec_path.unlink()
+    elif damage == "missing_manifest":
+        (run / "sync_manifest.json").unlink()
+    elif damage == "missing_meta":
+        meta_path.unlink()
+    elif damage == "bad_record":
+        rec_path.write_text("[]")
+    elif damage in ("wrong_task", "wrong_layout"):
+        key = "env_class" if damage == "wrong_task" else "observation_names_sha256"
+        record["task"][key] = "different"
+        records.write_run_record(run, record)
+    elif damage == "changed_config":
+        config = records.read_json_object(run / "config.json")
+        config["train_config"]["seed"] = 777
+        records.write_json_atomic(run / "config.json", config)
+
+    def must_not_load(*args, **kwargs):
+        pytest.fail("invalid save reached SB3")
+
+    monkeypatch.setattr(algos, "load_run_model", must_not_load)
+    with pytest.raises(ValueError, match=reason):
+        harness.evaluate(model, norm, _legacy_protocol(), allow_legacy=True)
+    with pytest.raises(ValueError, match=reason):
+        harness.rescore([run], _legacy_protocol(), which=("best",), allow_legacy=True)
+    assert not (run / "scores").exists()
+
+
+@pytest.mark.parametrize("kind", ["best", "snapshot", "checkpoint"])
+def test_direct_score_and_probe_refuse_a_different_normalizer(tiny_runs, kind, capsys):
+    from courtside_dynamics.experiments.probe import main
+
+    run = tiny_runs["SAC"]
+    artifacts, problems = harness.run_artifacts(run)
+    assert not problems
+    artifact = next(a for a in artifacts if a.kind == kind)
+    model = run / artifact.model
+    wrong = run / "model/vec_normalize.pkl"
+    with pytest.raises(ValueError, match="not the bound normalizer"):
+        harness.evaluate(model, wrong, _legacy_protocol())
+    assert main([
+        "--recipe", "PaddleTennis", "--policy", str(model), "--normalizer", str(wrong),
+        "--protocol", "paddle-npoint@v3",
+    ]) == 2
+    assert "not the bound normalizer" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("damage", "reason"),
+    [
+        ("foreign", "run_id"),
+        ("wrong_step", "disagrees with timestep"),
+        ("swapped", "disagrees with timestep"),
+        ("absent", "not bound by snapshots/index.json"),
+        ("unlisted", "has no normalizer"),
+    ],
+)
+def test_direct_snapshot_requires_its_own_index_entry(tiny_runs, tmp_path, damage, reason):
+    run = shutil.copytree(tiny_runs["PPO"], tmp_path / "copy")
+    folder = run / "snapshots"
+    index = records.read_json_object(folder / "index.json")
+    first, second = index["snapshots"][:2]
+    model = folder / first["model"]["path"]
+    norm = folder / first["normalizer"]["path"]
+    if damage == "foreign":
+        index["run_id"] = "foreign"
+    elif damage == "wrong_step":
+        first["timestep"] += 1
+    elif damage == "swapped":
+        first["normalizer"] = second["normalizer"]
+    elif damage == "absent":
+        index["snapshots"].pop(0)
+    else:
+        first["normalizer"] = None
+    records.write_json_atomic(folder / "index.json", index)
+    with pytest.raises((ValueError, FileNotFoundError), match=reason):
+        harness.evaluate(model, norm, _legacy_protocol(), allow_legacy=True)
+    assert harness.run_artifacts(run, ("snapshots",))[1]
+
+
+@pytest.mark.parametrize("reward_only", [False, True])
+def test_raw_run_does_not_require_observation_statistics(tmp_path, reward_only):
+    cfg = _tiny_paddle_config("PPO", tmp_path)
+    cfg.total_timesteps = cfg.eval_freq = 128
+    cfg.normalize_obs = False
+    cfg.normalize_reward = reward_only
+    cfg.normalize_obs_excluded_indices = ()
+    train(cfg)
+    checkpoint = records.resolve_best_checkpoint(tmp_path)
+    assert checkpoint.verified
+    assert (checkpoint.normalizer is not None) == reward_only
+    actual = harness.evaluate(checkpoint.model, None, protocol_for_run(tmp_path))
+    expected = _eval_info_rows(tmp_path)[128]
+    expected.pop("n_updates")
+    assert actual == expected

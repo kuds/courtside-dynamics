@@ -30,7 +30,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pickle
 import statistics
 import sys
 import tempfile
@@ -93,20 +92,12 @@ def score_best_model(
     the ``best_vec_normalize.pkl`` saved with it, on the recipe's
     evaluation environment.
     """
+    from courtside_dynamics.envs.ball_balance import BallBalanceEnv
+    from courtside_dynamics.experiments.records import resolve_best_checkpoint
     from courtside_dynamics.recipes import make_eval_env_fn
-    from courtside_dynamics.training.algos import load_run_model
-    from courtside_dynamics.training.artifacts import locate_artifact
+    from courtside_dynamics.training.algos import CheckpointPolicy
 
-    model_path = locate_artifact(log_dir, "best_model")
-    normalizer_path = locate_artifact(log_dir, "best_vec_normalize")
-    if model_path is None or normalizer_path is None:
-        raise FileNotFoundError(
-            f"{log_dir} holds no best_model.zip / best_vec_normalize.pkl pair"
-        )
-    model = load_run_model(model_path, "PPO", device="cpu")
-    with open(normalizer_path, "rb") as handle:
-        normalizer = pickle.load(handle)
-    normalizer.training = False
+    policy = CheckpointPolicy(resolve_best_checkpoint(log_dir), BallBalanceEnv, algo="PPO")
     env_fn = make_eval_env_fn(RECIPE)
     returns = []
     for seed in range(seed_start, seed_start + episodes):
@@ -115,10 +106,7 @@ def score_best_model(
             obs, _ = env.reset(seed=seed)
             total, done = 0.0, False
             while not done:
-                action, _ = model.predict(
-                    normalizer.normalize_obs(obs[None]), deterministic=True
-                )
-                obs, reward, terminated, truncated, _ = env.step(action[0])
+                obs, reward, terminated, truncated, _ = env.step(policy(obs))
                 total += float(reward)
                 done = bool(terminated or truncated)
         finally:

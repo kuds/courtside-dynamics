@@ -119,19 +119,15 @@ def test_humanoid_notebook_warm_starts_only_after_canonical_promotion() -> None:
         _source(cell) for cell in _load_humanoid_notebook()["cells"]
     )
     assert "for stage in STAGES_TO_RUN:" in notebook_source
-    # Best-model artifacts resolve through the shared layout registry so
-    # both new (model/best_model.zip) and legacy flat stage dirs work.
-    assert (
-        'located_model = locate_artifact(stage_dir, "best_model")'
-        in notebook_source
+    # Each stage must verify the saved pair before loading it for promotion.
+    verify = notebook_source.index("pair = verify_best_checkpoint_pair(stage_dir, env_class=RECIPES[STAGE_RECIPES[stage]].env_cls)")
+    load = notebook_source.index("best_policy = load_run_model(best_model_path, cfg.algo")
+    assert verify < load
+    assert 'pair["pair_verification"] != "verified_by_best_model_meta_sha256"' in (
+        notebook_source[verify:load]
     )
-    assert (
-        'located_normalizer = locate_artifact(stage_dir, "best_vec_normalize")'
-        in notebook_source
-    )
-    assert "best_model_path = Path(located_model)" in notebook_source
-    assert "best_normalizer_path = Path(located_normalizer)" in notebook_source
-    assert "resolve_algo(cfg.algo).load" in notebook_source
+    assert 'best_model_path = Path(pair["model_path"])' in notebook_source
+    assert 'best_normalizer_path = Path(pair["normalizer_path"])' in notebook_source
     assert "for eval_stage in range(stage + 1)" in notebook_source
     assert "evaluate_curriculum_stage(" in notebook_source
     assert "policy_artifact_path=best_model_path" in notebook_source
@@ -1275,14 +1271,17 @@ def _make_finished_attempt(attempt_dir: Path, status: str) -> Path:
     -- everything score_paddle_stage checks before a policy load (the
     resume point runs the same check)."""
     import hashlib
+    import zipfile
 
     (attempt_dir / "model").mkdir(parents=True)
-    (attempt_dir / "model" / "best_model.zip").write_bytes(b"zip")
+    model = attempt_dir / "model" / "best_model.zip"
+    with zipfile.ZipFile(model, "w") as archive:
+        archive.writestr("data", json.dumps({"num_timesteps": 1}))
     (attempt_dir / "model" / "best_vec_normalize.pkl").write_bytes(b"pkl")
     digests = {
         name: {"sha256": hashlib.sha256(payload).hexdigest()}
         for name, payload in (
-            ("best_model.zip", b"zip"),
+            ("best_model.zip", model.read_bytes()),
             ("best_vec_normalize.pkl", b"pkl"),
         )
     }
@@ -1292,6 +1291,7 @@ def _make_finished_attempt(attempt_dir: Path, status: str) -> Path:
     (attempt_dir / "config.json").write_text(
         json.dumps(
             {
+                "train_config": {"algo": "SAC", "normalize_obs": True},
                 "evaluation_env": {
                     "class": "PaddleTennisEnv",
                     "constructor_kwargs": {},
@@ -1829,6 +1829,7 @@ def test_rescore_notebook_defaults_score_the_august_runs_beside_their_folder() -
         'REGISTERED_RUN = "20260816_235141"',
         'SERIES = "checkpoints"',
         "QUICK = False",
+        "ALLOW_LEGACY = False",
         "QUICK_CHECKPOINTS = 3",
         "FORCE = False",
         "USE_DRIVE = True",
@@ -1914,6 +1915,8 @@ def _exec_rescore_notebook(
         source = sources[cell_id]
         if cell_id == "rs-settings":
             source = f"\n{source}\n".replace("\nUSE_DRIVE = True\n", "\nUSE_DRIVE = False\n")
+            # This fixture explicitly exercises unsealed August checkpoints.
+            source = source.replace("ALLOW_LEGACY = False", "ALLOW_LEGACY = True")
             for old, new in settings:
                 assert source.count(f"\n{old}\n") == 1, old
                 source = source.replace(f"\n{old}\n", f"\n{new}\n")
@@ -2037,6 +2040,15 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     assert verdict["best_model"]["step"] == best_step
     assert set(verdict["select"]["metrics"]) == set(protocol.selection_keys)
     assert f"{registered}: select() over 4 checkpoints picks step" in out
+
+    # A later strict session must drop the prior verdict even when it
+    # reads the historical run as a sibling rather than scoring it again.
+    assert verdict["bindings_verified"] is False
+    strict = dict(ns, ALLOW_LEGACY=False, SCORED={}, REFUSED={})
+    _exec_rescore_notebook(strict, cells=("rs-read", "rs-verdict"))
+    assert registered not in strict["ALL_SCORES"]
+    assert registered not in json.loads((out_root / "verdicts.json").read_text())["runs"]
+    (out_root / "verdicts.json").write_text(json.dumps(verdicts))
 
     # Re-running resumes: the scored run is not scored again.
     written = scores.read_bytes()

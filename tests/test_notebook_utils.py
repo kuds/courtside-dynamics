@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import zipfile
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -359,23 +360,18 @@ def test_write_run_summary_records_the_stop_reason(tmp_path):
     assert "early_stop_patience" in text
 
 
-def test_plot_learning_curve_marks_best_checkpoint(tmp_path):
-    """The eval panels carry a best-checkpoint marker so post-best
-    collapse is visible at a glance."""
+def test_plot_learning_curve_never_marks_a_series_peak_as_a_save(tmp_path):
+    """Even a clear peak in evaluations.npz cannot prove that a save landed."""
     import matplotlib
 
     matplotlib.use("Agg")
 
     from courtside_dynamics.notebook_utils import plot_learning_curve
 
-    best_step = _write_synthetic_evaluations(tmp_path)
+    _write_synthetic_evaluations(tmp_path)
     fig = plot_learning_curve(tmp_path, show=False)
     try:
-        eval_ax = fig.axes[2]  # bottom-left: evaluation rewards
-        labels = [line.get_label() for line in eval_ax.get_lines()]
-        assert "best checkpoint" in labels
-        marker = eval_ax.get_lines()[labels.index("best checkpoint")]
-        assert marker.get_xdata()[0] == best_step
+        assert _best_marker_lines(fig) == []
     finally:
         import matplotlib.pyplot as plt
 
@@ -405,11 +401,9 @@ def test_plot_learning_curve_marks_the_headline_selected_checkpoint(tmp_path):
     from courtside_dynamics.notebook_utils import plot_learning_curve
 
     reward_best = _write_synthetic_evaluations(tmp_path)
-    (tmp_path / "best_model_meta.json").write_text(
-        json.dumps(
-            {"timestep": 900_000, "selection_keys": ["bounce_count_ep_mean"]}
-        )
-    )
+    _write_wall_ball_best_artifacts(tmp_path, timestep=900_000)
+    path = tmp_path / "best_model_meta.json"
+    meta = json.loads(path.read_text())
     fig = plot_learning_curve(tmp_path, show=False)
     try:
         markers = _best_marker_lines(fig)
@@ -422,7 +416,8 @@ def test_plot_learning_curve_marks_the_headline_selected_checkpoint(tmp_path):
 
     # A record without a usable timestep marks nothing rather than fall
     # back to the reward argmax it is known not to be.
-    (tmp_path / "best_model_meta.json").write_text(json.dumps({"timestep": -1}))
+    meta["timestep"] = -1
+    path.write_text(json.dumps(meta))
     fig = plot_learning_curve(tmp_path, show=False)
     try:
         assert _best_marker_lines(fig) == []
@@ -896,7 +891,7 @@ def test_rollout_counts_post_floor_bounce_recovery_and_return():
     assert row["one_bounce_return_count"] == 1
 
 
-def _write_wall_ball_best_artifacts(tmp_path):
+def _write_wall_ball_best_artifacts(tmp_path, *, timestep=123):
     (tmp_path / "config.json").write_text(
         json.dumps(
             {
@@ -918,14 +913,16 @@ def _write_wall_ball_best_artifacts(tmp_path):
             }
         )
     )
-    model_bytes = b"model"
+    model = tmp_path / "best_model.zip"
+    with zipfile.ZipFile(model, "w") as archive:
+        archive.writestr("data", json.dumps({"num_timesteps": timestep}))
+    model_bytes = model.read_bytes()
     normalizer_bytes = b"normalizer"
-    (tmp_path / "best_model.zip").write_bytes(model_bytes)
     (tmp_path / "best_vec_normalize.pkl").write_bytes(normalizer_bytes)
     (tmp_path / "best_model_meta.json").write_text(
         json.dumps(
             {
-                "timestep": 123,
+                "timestep": timestep,
                 "selection_keys": [
                     "bounce_count_ep_mean",
                     "success_rate",
@@ -952,6 +949,9 @@ def test_evaluate_best_wall_ball_writes_drive_ready_metrics(tmp_path, monkeypatc
     _write_wall_ball_best_artifacts(tmp_path)
     instances: list[_FakeWallBallEnv] = []
     model = _FakeModel()
+
+    class WallBallEnv(_FakeWallBallEnv):
+        """Retain the recorded task name in this lightweight test double."""
 
     class FakeAlgo:
         @staticmethod
@@ -980,7 +980,7 @@ def test_evaluate_best_wall_ball_writes_drive_ready_metrics(tmp_path, monkeypatc
 
     payload = evaluate_best_wall_ball(
         tmp_path,
-        lambda: _FakeWallBallEnv(3, instances),
+        lambda: WallBallEnv(3, instances),
         episode_len=3,
         seeds=(101, 102),
     )
@@ -1044,7 +1044,7 @@ def test_evaluate_best_wall_ball_requires_task_selected_artifacts(tmp_path):
             episode_len=3,
             seeds=(1,),
         )
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         assert "best_vec_normalize.pkl" in str(exc)
     else:
         raise AssertionError("missing paired normalizer did not fail")
@@ -1062,7 +1062,7 @@ def test_evaluate_best_wall_ball_rejects_hash_mismatched_pair(tmp_path):
             seeds=(1,),
         )
     except ValueError as exc:
-        assert "SHA-256" in str(exc)
+        assert "best_vec_normalize.pkl" in str(exc)
     else:
         raise AssertionError("hash-mismatched model/normalizer pair did not fail")
 
@@ -1816,14 +1816,12 @@ def test_campaign_leg_resume_point_scores_only_what_the_scorer_accepts(
     reaches the policy load, and otherwise retrains with the reason
     printed, leaving the unscoreable attempt on disk as evidence."""
     from courtside_dynamics.notebook_utils import campaign_leg_resume_point
-    from courtside_dynamics.training import paddle_diagnosis
+    from courtside_dynamics.training import algos
 
     def reached_loader(*args, **kwargs):
         raise _ReachedPolicyLoader
 
-    monkeypatch.setattr(
-        paddle_diagnosis, "native_checkpoint_policy", reached_loader
-    )
+    monkeypatch.setattr(algos, "CheckpointPolicy", reached_loader)
 
     def leg(name, *, normalizer_bytes=b"pkl", meta=True, meta_text=None, config=None):
         """A finished, validated leg, then one artifact broken."""
@@ -1844,30 +1842,36 @@ def test_campaign_leg_resume_point_scores_only_what_the_scorer_accepts(
     cases = {
         # (run dir, expected action, reason the retrain prints)
         "verified": (leg("verified"), "score", None),
-        # A meta from before the digests were bound: the scorer accepts it.
+        # A pre-digest selection requires explicit legacy mode.
         "legacy meta": (
-            leg("legacy", meta_text=json.dumps({"timestep": 1})),
-            "score",
-            None,
+            leg("legacy", meta_text=json.dumps({"timestep": 750_000})),
+            "train",
+            "allow_legacy",
         ),
-        "no meta": (leg("no_meta", meta=False), "train", "best_model_meta.json"),
+        "no meta": (leg("no_meta", meta=False), "train", "allow_legacy"),
         "swapped normalizer": (
             leg("swapped", normalizer_bytes=b"stale-normalizer"),
             "train",
-            "best_vec_normalize.pkl does not match",
+            "best_vec_normalize.pkl (sha256 differs)",
         ),
         "malformed meta": (leg("malformed", meta_text="[]"), "train", "JSON object"),
         "unparseable meta": (leg("truncated", meta_text="{"), "train", "Expecting"),
         "wrong env": (
-            leg("wrong_env", config={"evaluation_env": {"class": "WallBallEnv"}}),
+            leg(
+                "wrong_env",
+                config={
+                    "train_config": {"algo": "SAC", "normalize_obs": True},
+                    "evaluation_env": {"class": "WallBallEnv"},
+                },
+            ),
             "train",
             "PaddleTennisEnv",
         ),
-        "no config": (leg("no_config", config="missing"), "train", "config.json"),
+        "no config": (leg("no_config", config="missing"), "train", "outside any run"),
         "config not an object": (
             leg("list_config", config=[]),
             "train",
-            "config.json must be a JSON object",
+            "JSON object",
         ),
     }
     for name, (run_dir, action, reason) in cases.items():
@@ -1906,13 +1910,19 @@ def test_campaign_leg_resume_point_propagates_other_io_errors(
     """Only the scorer's refusals (FileNotFoundError, ValueError) send a
     leg back to training; any other I/O failure -- a flaky Drive mount
     -- propagates instead of silently costing a 1M-3M-step retrain."""
+    import builtins
+
     import courtside_dynamics.notebook_utils as notebook_utils
 
-    def flaky_mount(run_dir):
-        raise PermissionError("transport endpoint is not connected")
-
-    monkeypatch.setattr(notebook_utils, "verify_best_checkpoint_pair", flaky_mount)
     run_dir = _finished_leg(tmp_path / "leg")
+    real_open = builtins.open
+
+    def flaky_mount(path, *args, **kwargs):
+        if str(path) == str(Path(run_dir) / "config.json"):
+            raise PermissionError("transport endpoint is not connected")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", flaky_mount)
     record = {
         "status": "trained",
         "run_dir": run_dir,
@@ -1935,11 +1945,82 @@ def _sealed_leg(run_dir, **kwargs):
     write_run_record(
         run_dir,
         build_run_record(
-            {}, run_id=run_dir.name, created_at="t", status="completed"
+            json.loads((run_dir / "config.json").read_text()),
+            run_id=run_dir.name,
+            created_at="t",
+            status="completed",
+            best_model_dir=run_dir / "model",
+            best_model_meta=json.loads(
+                (run_dir / "model" / "best_model_meta.json").read_text()
+            ),
         ),
     )
     write_sync_manifest(run_dir)
     return str(run_dir)
+
+
+@pytest.mark.parametrize(
+    "damage, reason",
+    [
+        ("first_save", "unbound"),
+        ("unbound", "unbound"),
+        ("swapped", "sha256 differs"),
+        ("step", "timestep"),
+        ("unlisted", "does not bind best_vec_normalize.pkl"),
+    ],
+)
+def test_notebook_consumers_refuse_the_same_broken_save(
+    tmp_path, monkeypatch, capsys, damage, reason
+):
+    """Exercise the record writer and reject a broken pair before any load."""
+    from courtside_dynamics import notebook_utils as nu
+    from courtside_dynamics.callbacks import video_record
+    from courtside_dynamics.experiments import records
+    from courtside_dynamics.training import algos
+
+    _sealed_leg(tmp_path)
+    assert nu._best_checkpoint_marker(str(tmp_path), None)[0] == 750_000
+    meta_path = tmp_path / "model" / "best_model_meta.json"
+    meta = json.loads(meta_path.read_text())
+    if damage in ("first_save", "unbound"):
+        if damage == "first_save":
+            meta_path.unlink()
+        records.write_run_record(
+            tmp_path,
+            records.build_run_record(
+                json.loads((tmp_path / "config.json").read_text()),
+                run_id=tmp_path.name,
+                created_at="t",
+                status=records.INTERRUPTED,
+                best_model_meta=meta if meta_path.exists() else None,
+                best_model_dir=meta_path.parent,
+                best_unbound="interrupted save",
+            ),
+        )
+        records.write_sync_manifest(tmp_path)
+    elif damage == "swapped":
+        (meta_path.parent / "best_vec_normalize.pkl").write_bytes(b"other run")
+    else:
+        if damage == "step":
+            meta["timestep"] += 1
+        else:
+            del meta["artifacts"]["best_vec_normalize.pkl"]
+        meta_path.write_text(json.dumps(meta))
+
+    def must_not_load(*args, **kwargs):
+        pytest.fail("invalid checkpoint reached a policy loader")
+
+    monkeypatch.setattr(video_record, "rendering_unavailable_reason", lambda: None)
+    monkeypatch.setattr(algos, "load_run_model", must_not_load)
+    monkeypatch.setattr(algos, "CheckpointPolicy", must_not_load)
+    with pytest.raises(ValueError, match=reason):
+        nu.record_best_model_video(tmp_path, must_not_load, allow_legacy=True)
+    with pytest.raises(ValueError, match=reason):
+        nu.score_paddle_stage(tmp_path, bars=_LS_C_BARS, allow_legacy=True)
+    with pytest.raises(ValueError, match=reason):
+        nu.verify_best_checkpoint_pair(tmp_path, allow_legacy=True)
+    assert nu._best_checkpoint_marker(str(tmp_path), None) == (None, "")
+    assert reason in capsys.readouterr().out
 
 
 def test_finish_leg_mirror_retries_until_the_drive_copy_verifies(
@@ -2180,29 +2261,21 @@ def test_score_paddle_stage_requires_finished_paddle_run(tmp_path):
             "gating": True,
         }
     }
-    with pytest.raises(FileNotFoundError, match="best checkpoint"):
+    with pytest.raises(FileNotFoundError, match="best model"):
         score_paddle_stage(tmp_path, bars=bars)
 
-    # Legacy flat-layout artifacts satisfy location; the recorded env
-    # class is validated before any model bytes are read.
-    (tmp_path / "best_model.zip").write_bytes(b"zip")
-    (tmp_path / "best_vec_normalize.pkl").write_bytes(b"pkl")
-    (tmp_path / "config.json").write_text(
-        json.dumps({"evaluation_env": {"class": "WallBallEnv"}})
-    )
-    # The selection record is part of the protected checkpoint: without
-    # it nothing vouches that the model and normalizer are one pair.
-    with pytest.raises(FileNotFoundError, match="best_model_meta.json"):
-        score_paddle_stage(tmp_path, bars=bars)
-    (tmp_path / "best_model_meta.json").write_text(json.dumps({"timestep": 1}))
+    _write_wall_ball_best_artifacts(tmp_path)
     with pytest.raises(ValueError, match="PaddleTennisEnv"):
         score_paddle_stage(tmp_path, bars=bars)
-
-    (tmp_path / "config.json").write_text(
-        json.dumps({"evaluation_env": {"class": "PaddleTennisEnv"}})
-    )
+    config_file = tmp_path / "config.json"
+    config = json.loads(config_file.read_text())
+    config["env"] = {"class": "PaddleTennisEnv"}
+    config_file.write_text(json.dumps(config))
     with pytest.raises(ValueError, match="constructor kwargs"):
         score_paddle_stage(tmp_path, bars=bars)
+    (tmp_path / "best_model_meta.json").unlink()
+    with pytest.raises(FileNotFoundError, match="best_model_meta.json"):
+        score_paddle_stage(tmp_path, bars=bars, allow_legacy=True)
 
     with pytest.raises(ValueError, match="episodes"):
         score_paddle_stage(tmp_path, bars=bars, episodes=0)
@@ -2225,7 +2298,9 @@ def _write_paddle_best_pair(run_dir, *, normalizer_bytes=b"pkl", meta=True):
     ``normalizer_bytes`` models a normalizer swapped in after the save."""
     model_dir = run_dir / "model"
     model_dir.mkdir(parents=True)
-    (model_dir / "best_model.zip").write_bytes(b"zip")
+    model = model_dir / "best_model.zip"
+    with zipfile.ZipFile(model, "w") as archive:
+        archive.writestr("data", json.dumps({"num_timesteps": 750_000}))
     (model_dir / "best_vec_normalize.pkl").write_bytes(normalizer_bytes)
     if meta:
         (model_dir / "best_model_meta.json").write_text(
@@ -2235,7 +2310,7 @@ def _write_paddle_best_pair(run_dir, *, normalizer_bytes=b"pkl", meta=True):
                     "selection_keys": ["crossings_ep_mean"],
                     "artifacts": {
                         "best_model.zip": {
-                            "sha256": hashlib.sha256(b"zip").hexdigest()
+                            "sha256": hashlib.sha256(model.read_bytes()).hexdigest()
                         },
                         "best_vec_normalize.pkl": {
                             "sha256": hashlib.sha256(b"pkl").hexdigest()
@@ -2247,7 +2322,8 @@ def _write_paddle_best_pair(run_dir, *, normalizer_bytes=b"pkl", meta=True):
     (run_dir / "config.json").write_text(
         json.dumps(
             {
-                "train_config": {"algo": "SAC"},
+                "train_config": {"algo": "SAC", "normalize_obs": True},
+                "env": {"class": "PaddleTennisEnv"},
                 "evaluation_env": {
                     "class": "PaddleTennisEnv",
                     "constructor_kwargs": {"episode_len": 1500},
@@ -2262,32 +2338,34 @@ def test_score_paddle_stage_refuses_a_mismatched_pair(tmp_path, monkeypatch):
     without the sha256 pairing check evaluate_best_wall_ball performs.
     A normalizer the selection record does not vouch for is refused
     before any policy loads or any report is written."""
-    from courtside_dynamics.training import paddle_diagnosis
+    from courtside_dynamics.training import algos
 
     def must_not_load(*args, **kwargs):
         raise AssertionError("a mismatched pair reached the policy loader")
 
-    monkeypatch.setattr(paddle_diagnosis, "native_checkpoint_policy", must_not_load)
+    monkeypatch.setattr(algos, "CheckpointPolicy", must_not_load)
     _write_paddle_best_pair(tmp_path, normalizer_bytes=b"stale-normalizer")
-    with pytest.raises(ValueError, match="best_vec_normalize.pkl does not match"):
+    with pytest.raises(ValueError, match="best_vec_normalize.pkl.*sha256 differs"):
         score_paddle_stage(tmp_path, bars=_LS_C_BARS, episodes=1)
     assert not (tmp_path / "reports").exists()
 
 
 def test_score_paddle_stage_records_the_verified_pair(tmp_path, monkeypatch):
-    from courtside_dynamics.training import paddle_diagnosis
+    from courtside_dynamics.training import algos, paddle_diagnosis
 
     loaded = []
 
-    def fake_policy(model_path, normalizer_path):
-        loaded.append((model_path, normalizer_path))
+    def fake_policy(checkpoint, env_class):
+        assert env_class.__name__ == "PaddleTennisEnv"
+        assert checkpoint.verified
+        loaded.append((str(checkpoint.model), str(checkpoint.normalizer)))
         return "policy"
 
     def fake_run_player(policy, *, episodes, seed_start, env_fn):
         assert policy == "policy"
         return [_trace(serving=False, hits=1, touched=[True])], [2.0]
 
-    monkeypatch.setattr(paddle_diagnosis, "native_checkpoint_policy", fake_policy)
+    monkeypatch.setattr(algos, "CheckpointPolicy", fake_policy)
     monkeypatch.setattr(paddle_diagnosis, "run_player", fake_run_player)
     _write_paddle_best_pair(tmp_path)
     payload = score_paddle_stage(tmp_path, bars=_LS_C_BARS, episodes=1)
@@ -2304,7 +2382,8 @@ def test_score_paddle_stage_records_the_verified_pair(tmp_path, monkeypatch):
     # A config.json from before the comparability key records none.
     assert payload["comparability_key"] is None
     assert payload["policy"]["selected_timestep"] == 750_000
-    assert payload["policy"]["sha256"] == hashlib.sha256(b"zip").hexdigest()
+    model_bytes = (tmp_path / "model" / "best_model.zip").read_bytes()
+    assert payload["policy"]["sha256"] == hashlib.sha256(model_bytes).hexdigest()
     assert payload["normalization"]["sha256"] == hashlib.sha256(b"pkl").hexdigest()
     assert payload["verdict"] == "PASS"
     report = json.loads((tmp_path / "reports" / "campaign_gate.json").read_text())
@@ -2395,29 +2474,37 @@ def test_verify_best_checkpoint_pair_outcomes(tmp_path):
     (legacy / "model" / "best_model_meta.json").write_text(
         json.dumps({"timestep": 1})
     )
-    assert verify_best_checkpoint_pair(legacy)["pair_verification"] == (
-        "same_run_directory_legacy_metadata"
+    with pytest.raises(ValueError, match="allow_legacy"):
+        verify_best_checkpoint_pair(legacy)
+    with pytest.raises(ValueError, match="num_timesteps"):
+        verify_best_checkpoint_pair(legacy, allow_legacy=True)
+    (legacy / "model" / "best_model_meta.json").write_text(
+        json.dumps({"timestep": 750_000})
     )
+    result = verify_best_checkpoint_pair(legacy, allow_legacy=True)
+    assert result["pair_verification"] == "same_run_directory_legacy_metadata"
 
-    # Reward-selected runs write no record: reported, not refused.
+    # Pre-metadata reward-selected runs also require an explicit opt-in.
     unrecorded = tmp_path / "unrecorded"
     _write_paddle_best_pair(unrecorded, meta=False)
-    result = verify_best_checkpoint_pair(unrecorded)
+    with pytest.raises(ValueError, match="allow_legacy"):
+        verify_best_checkpoint_pair(unrecorded)
+    result = verify_best_checkpoint_pair(unrecorded, allow_legacy=True)
     assert result["pair_verification"] == "unverified_no_best_model_meta"
     assert result["best_model_meta"] is None
 
     swapped = tmp_path / "swapped"
     _write_paddle_best_pair(swapped, normalizer_bytes=b"other")
-    with pytest.raises(ValueError, match="SHA-256"):
-        verify_best_checkpoint_pair(swapped)
+    with pytest.raises(ValueError, match="sha256 differs"):
+        verify_best_checkpoint_pair(swapped, allow_legacy=True)
 
     (verified / "model" / "best_model_meta.json").write_text("[]")
     with pytest.raises(ValueError, match="JSON object"):
         verify_best_checkpoint_pair(verified)
 
     (unrecorded / "model" / "best_vec_normalize.pkl").unlink()
-    with pytest.raises(FileNotFoundError, match="best_vec_normalize.pkl"):
-        verify_best_checkpoint_pair(unrecorded)
+    with pytest.raises(FileNotFoundError, match="normalize_obs=True"):
+        verify_best_checkpoint_pair(unrecorded, allow_legacy=True)
 
 
 def _plan_run_config(*, transfer_log_ent_coef=False, algo="sac"):
@@ -3070,17 +3157,41 @@ def _ball_balance_env():
     return BallBalanceEnv(episode_len=8)
 
 
+def _bind_replay_model(run_dir, *, normalize_obs):
+    """A pre-record save binding the model and any paired snapshot."""
+    model_dir = run_dir / "model"
+    model_dir.mkdir(exist_ok=True)
+    model = model_dir / "best_model.zip"
+    with zipfile.ZipFile(model, "w") as archive:
+        archive.writestr("data", json.dumps({"num_timesteps": 50}))
+    (run_dir / "config.json").write_text(
+        json.dumps({"train_config": {"algo": "SAC", "normalize_obs": normalize_obs}})
+    )
+    artifacts = {
+        path.name: {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        for path in (model, model_dir / "best_vec_normalize.pkl")
+        if path.is_file()
+    }
+    (model_dir / "best_model_meta.json").write_text(
+        json.dumps({"timestep": 50, "artifacts": artifacts})
+    )
+
+
 def test_obs_normalizer_is_identity_only_when_none_was_expected(tmp_path):
-    from courtside_dynamics.notebook_utils import _load_obs_normalizer
+    from courtside_dynamics.notebook_utils import (
+        _load_obs_normalizer,
+        verify_best_checkpoint_pair,
+    )
 
     obs = np.arange(3, dtype=np.float32)
-    # No snapshot and no config.json (a pre-provenance run): identity.
+    with pytest.raises(FileNotFoundError, match="best_model.zip"):
+        _load_obs_normalizer(str(tmp_path), _ball_balance_env)
+    _bind_replay_model(tmp_path, normalize_obs=False)
+    (tmp_path / "model" / "vec_normalize.pkl").write_bytes(b"unused final stats")
     assert _load_obs_normalizer(str(tmp_path), _ball_balance_env)(obs) is obs
-    # A run that recorded normalize_obs=False: identity too.
-    (tmp_path / "config.json").write_text(
-        json.dumps({"train_config": {"normalize_obs": False}})
-    )
-    assert _load_obs_normalizer(str(tmp_path), _ball_balance_env)(obs) is obs
+    result = verify_best_checkpoint_pair(tmp_path)
+    assert result["normalizer_path"] is None
+    assert result["normalizer_sha256"] is None
 
 
 def test_obs_normalizer_refuses_a_snapshot_that_fails_to_load(tmp_path):
@@ -3092,18 +3203,22 @@ def test_obs_normalizer_refuses_a_snapshot_that_fails_to_load(tmp_path):
     snapshot = tmp_path / "model" / "best_vec_normalize.pkl"
     snapshot.parent.mkdir()
     snapshot.write_bytes(b"truncated pickle")
+    _bind_replay_model(tmp_path, normalize_obs=True)
     with pytest.raises(RuntimeError, match="could not load the observation"):
         _load_obs_normalizer(str(tmp_path), _ball_balance_env)
 
 
-def test_obs_normalizer_refuses_a_missing_snapshot_the_run_recorded(tmp_path):
+def test_obs_normalizer_refuses_unlisted_stats_and_final_fallback(tmp_path):
     from courtside_dynamics.notebook_utils import _load_obs_normalizer
 
-    (tmp_path / "config.json").write_text(
-        json.dumps({"train_config": {"normalize_obs": True}})
-    )
-    with pytest.raises(FileNotFoundError, match="normalize_obs=True"):
-        _load_obs_normalizer(str(tmp_path), _ball_balance_env)
+    _bind_replay_model(tmp_path, normalize_obs=True)
+    model_dir = tmp_path / "model"
+    (model_dir / "vec_normalize.pkl").write_bytes(b"final stats")
+    for adjacent in (False, True):
+        if adjacent:
+            (model_dir / "best_vec_normalize.pkl").write_bytes(b"unlisted stats")
+        with pytest.raises(ValueError, match="does not bind best_vec_normalize.pkl"):
+            _load_obs_normalizer(str(tmp_path), _ball_balance_env, allow_legacy=True)
 
 
 def test_obs_normalizer_loads_a_valid_snapshot(tmp_path):
@@ -3118,6 +3233,7 @@ def test_obs_normalizer_loads_a_valid_snapshot(tmp_path):
     snapshot.parent.mkdir()
     venv.save(str(snapshot))
     venv.close()
+    _bind_replay_model(tmp_path, normalize_obs=True)
     normalize = _load_obs_normalizer(str(tmp_path), _ball_balance_env)
     obs = np.full(venv.observation_space.shape, 5.0, dtype=np.float32)
     assert np.allclose(normalize(obs), 0.0, atol=1e-3)

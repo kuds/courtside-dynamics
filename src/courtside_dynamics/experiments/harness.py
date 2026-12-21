@@ -28,10 +28,9 @@ and M3; ``docs/design_campaign_structure_20261016.md`` step L2.
   scored, the best and snapshot pairs are checked against the sha256s
   that bind them (and the best model against the run record's
   verdict), every model's zip is opened whole and checked against the
-  run's recorded algorithm, and checkpoints are hashed and recorded:
-  nothing binds a checkpoint. ``train()`` writes each one atomically
-  now; one torn by an interrupt before it did (or truncated by a sync)
-  is refused by name before anything is scored. A snapshot the run
+  run's recorded algorithm, and modern checkpoints are checked against
+  the run manifest. Historical checkpoints without producer bindings
+  require explicit legacy mode. A torn or truncated zip is refused. A snapshot the run
   failed to save is a gap in the series (:func:`snapshot_gaps`), which
   the rescore CLI and the notebook print beside a ``select()`` pick.
 - ``experiments.select.select`` picks a best from those rows.
@@ -66,20 +65,17 @@ from courtside_dynamics.experiments.protocols import (
     resolve_seed_block,
 )
 from courtside_dynamics.experiments.records import (
-    BINDINGS_UNBOUND,
     RUN_RECORD_NAME,
-    best_model_meta_unbound,
+    check_checkpoint_environment,
     read_json_object,
-    sha256_file,
+    resolve_checkpoint,
     temporary_path,
 )
 from courtside_dynamics.experiments.snapshots import (
     MODEL_FILE_PATTERN,
     SNAPSHOT_INDEX_NAME,
     SNAPSHOTS_DIR_NAME,
-    normalizer_file_name,
     read_snapshot_index,
-    snapshot_unbound,
     unindexed_files,
 )
 
@@ -108,49 +104,7 @@ class ScoredModel:
     metrics: Mapping[str, Mapping[str, float]]
     seed_block: SeedBlock
     algo: str
-
-
-def _run_config_for(path: str | os.PathLike[str]) -> dict[str, Any] | None:
-    """The ``config.json`` of the run ``path`` (a model file) belongs to."""
-    from courtside_dynamics.training.algos import locate_run_config
-
-    config_path = locate_run_config(path)
-    if config_path is None:
-        return None
-    return read_json_object(config_path, label="config.json")
-
-
-def _check_observation_layout(
-    protocol: EvalProtocol, run_config: Mapping[str, Any] | None, venv: Any
-) -> None:
-    """Refuse a protocol env whose observation layout the run did not train on.
-
-    Same width is not the same layout (``artifacts.observation_names_sha256``);
-    a run that recorded no fingerprint (before 0.25) is checked by shape only.
-    """
-    from courtside_dynamics.training.artifacts import (
-        observation_fingerprint_mismatch,
-        vec_env_observation_names,
-    )
-
-    recorded = (run_config or {}).get("env")
-    if not isinstance(recorded, Mapping):
-        return
-    digest = recorded.get("observation_names_sha256")
-    names = vec_env_observation_names(venv)
-    if not isinstance(digest, str) or names is None:
-        return
-    recorded_names = recorded.get("observation_names")
-    problem = observation_fingerprint_mismatch(
-        recorded_sha256=digest,
-        recorded_names=recorded_names if isinstance(recorded_names, list) else None,
-        actual_names=names,
-    )
-    if problem is not None:
-        raise ValueError(
-            f"protocol {protocol.id}'s env has another observation layout than "
-            f"the run trained on: {problem}"
-        )
+    bindings_verified: bool
 
 
 def _resolve_eval_n_envs(protocol: EvalProtocol, n_envs: int) -> int:
@@ -231,8 +185,10 @@ def score_model(
     blocks: Sequence[str] = ("standard",),
     seed_start: int | None = None,
     raw_observations: bool = False,
+    allow_legacy: bool = False,
     n_envs: int = 1,
     _shared_venv: Any | None = None,
+    _planned: RunArtifact | None = None,
 ) -> ScoredModel:
     """Load ``model_path`` once and score it on each of ``blocks``.
 
@@ -245,6 +201,7 @@ def score_model(
     is not that policy, so without a normalizer: a model whose run
     recorded observation normalization is refused, and one outside any
     run (no ``config.json`` to say) is refused unless
+    ``allow_legacy=True`` acknowledges the missing run bindings and
     ``raw_observations=True`` vouches that it trained without
     ``VecNormalize`` (the zip cannot say).
     """
@@ -265,33 +222,40 @@ def score_model(
     if "confirm" in blocks and not protocol.confirm:
         raise ValueError(f"protocol {protocol.id} defines no confirmation block")
     model_path = os.fspath(model_path)
-    run_config = _run_config_for(model_path)
     if normalizer_path is not None and raw_observations:
         raise ValueError(
             "raw_observations=True scores without a normalizer: drop one or "
             "the other"
         )
-    if normalizer_path is None and run_config is not None:
-        train_config = run_config.get("train_config")
-        if isinstance(train_config, Mapping) and train_config.get("normalize_obs"):
-            raise ValueError(
-                f"{model_path}'s run recorded normalize_obs=True: pass its "
-                f"normalizer, or the policy is scored on raw observations"
-            )
-    elif normalizer_path is None and not raw_observations:
+    checkpoint = resolve_checkpoint(
+        model_path,
+        normalizer_path=normalizer_path,
+        allow_legacy=allow_legacy,
+        raw_observations=raw_observations,
+    )
+    if _planned is not None and (
+        checkpoint.run_id != _planned.run_id
+        or checkpoint.step != _planned.step
+        or checkpoint.model_sha256 != _planned.model_sha256
+        or checkpoint.normalizer_sha256 != _planned.normalizer_sha256
+        or checkpoint.verified != _planned.verified
+    ):
+        raise ValueError(f"{model_path}: checkpoint changed since rescore preflight")
+    run_config = checkpoint.config or None
+    if normalizer_path is None and checkpoint.config.get("train_config", {}).get("normalize_obs"):
         raise ValueError(
-            f"{model_path} is outside any run directory (no config.json says "
-            f"whether it trained on normalized observations): pass its "
-            f"normalizer, or raw_observations=True (--raw-observations) for "
-            f"a model trained without VecNormalize"
+            f"{model_path}'s run recorded normalize_obs=True: pass its "
+            f"normalizer {checkpoint.normalizer}"
         )
+    check_checkpoint_environment(checkpoint.config, protocol.env_cls)
+    model_path = str(checkpoint.model)
     seeds = resolve_seed_block(protocol, run_config=run_config, seed_start=seed_start)
     model = load_run_model(model_path, algo=algo, device=device)
     # The class name config.json's algorithm.name records ("DemoSAC",
     # not "DEMOSAC"), so a score row joins its run record on it.
     named = recorded_run_algo(model_path) or algo
     resolved_algo = resolve_algo(named).__name__ if named else ""
-    norm_str = None if normalizer_path is None else os.fspath(normalizer_path)
+    norm_str = str(checkpoint.normalizer) if normalizer_path is not None else None
     metrics: dict[str, dict[str, float]] = {}
 
     # Reuse one SubprocEvalVecEnv across blocks (and across artifacts when
@@ -318,7 +282,6 @@ def score_model(
                 check_for_correct_spaces(
                     venv, model.observation_space, model.action_space
                 )
-                _check_observation_layout(protocol, run_config, venv)
                 batch = collect_episode_metrics(
                     model,
                     venv,
@@ -332,7 +295,10 @@ def score_model(
     finally:
         if owned_shared is not None:
             owned_shared.close()
-    return ScoredModel(metrics=metrics, seed_block=seeds, algo=resolved_algo)
+    return ScoredModel(
+        metrics=metrics, seed_block=seeds, algo=resolved_algo,
+        bindings_verified=checkpoint.verified,
+    )
 
 
 def _device_problem(protocol: EvalProtocol, device: str) -> str | None:
@@ -378,6 +344,7 @@ def evaluate(
     block: str = "standard",
     seed_start: int | None = None,
     raw_observations: bool = False,
+    allow_legacy: bool = False,
     n_envs: int = 1,
 ) -> dict[str, float]:
     """One model's metrics row under ``protocol`` on ``block``.
@@ -400,6 +367,7 @@ def evaluate(
         blocks=(block,),
         seed_start=seed_start,
         raw_observations=raw_observations,
+        allow_legacy=allow_legacy,
         n_envs=n_envs,
     )
     return dict(scored.metrics[block])
@@ -425,6 +393,8 @@ class RunArtifact:
     normalizer: str | None
     normalizer_sha256: str | None
     n_updates: int | None = None
+    verified: bool = True
+    run_id: str | None = None
 
 
 def series_steps(run_dir: str | os.PathLike[str], kind: str) -> list[int]:
@@ -485,17 +455,13 @@ def snapshot_gaps(run_dir: str | os.PathLike[str]) -> list[str]:
     return notes
 
 
-def _needs_normalizer(config: Mapping[str, Any]) -> bool:
-    train_config = config.get("train_config")
-    return isinstance(train_config, Mapping) and bool(train_config.get("normalize_obs"))
-
-
 def run_artifacts(
     run_dir: str | os.PathLike[str],
     which: Iterable[str] = ARTIFACT_KINDS,
     *,
     config: Mapping[str, Any] | None = None,
     steps: Collection[int] | None = None,
+    allow_legacy: bool = False,
 ) -> tuple[list[RunArtifact], list[str]]:
     """The run's scorable artifacts of the kinds in ``which``, and problems.
 
@@ -518,7 +484,8 @@ def run_artifacts(
     - ``checkpoints``: ``checkpoints/<prefix>_<N>_steps.zip`` with
       ``<prefix>_vecnormalize_<N>_steps.pkl`` (SB3's naming; the August
       runs' ``paddle_tennis_sac_<N>_steps.zip`` are these), hashed and
-      recorded; nothing binds them.
+      checked against the run manifest. Historical periodic checkpoints
+      without a manifest require explicit ``allow_legacy=True``.
 
     A kind the run does not have yields nothing (the August runs have
     no snapshots); a pair whose normalizer is missing although the run
@@ -536,13 +503,15 @@ def run_artifacts(
     )
     from courtside_dynamics.training.artifacts import locate_artifact
 
-    root = Path(run_dir)
+    root = Path(os.path.abspath(run_dir))
     if config is None:
         config_path = locate_artifact(root, "config")
         if config_path is None:
             return [], [f"{root.name}: no config.json"]
-        config = read_json_object(config_path, label=f"{root.name}/config.json")
-    needs_normalizer = _needs_normalizer(config)
+        try:
+            config = read_json_object(config_path, label=f"{root.name}/config.json")
+        except ValueError as error:
+            return [], [str(error)]
     recorded = config.get("train_config")
     recorded_algo = (
         recorded.get("algo") if isinstance(recorded, Mapping) else None
@@ -570,18 +539,15 @@ def run_artifacts(
     def relative(path: str | Path) -> str:
         return Path(path).relative_to(root).as_posix()
 
-    def pair(
-        kind: str,
-        step: int | None,
-        model: Path,
-        normalizer: Path | None,
-        n_updates: int | None = None,
-    ) -> None:
-        if normalizer is None and needs_normalizer:
-            problems.append(
-                f"{root.name}: {relative(model)} has no normalizer, and the run "
-                f"normalized observations"
-            )
+    def pair(kind: str, model: Path) -> None:
+        try:
+            checkpoint = resolve_checkpoint(model, allow_legacy=allow_legacy)
+        except (OSError, ValueError) as error:
+            label = "best model not scored: " if kind == "best" else ""
+            problems.append(f"{root.name}: {label}{error}")
+            return
+        if checkpoint.config != config:
+            problems.append(f"{root.name}: config changed while resolving {model.name}")
             return
         if not isinstance(recorded_algo, str) or not recorded_algo:
             problems.append(
@@ -602,60 +568,33 @@ def run_artifacts(
         artifacts.append(
             RunArtifact(
                 kind=kind,
-                step=step,
-                model=relative(model),
-                model_sha256=sha256_file(model),
-                normalizer=None if normalizer is None else relative(normalizer),
-                normalizer_sha256=None if normalizer is None else sha256_file(normalizer),
-                n_updates=n_updates,
+                step=checkpoint.step,
+                model=relative(checkpoint.model),
+                model_sha256=checkpoint.model_sha256,
+                normalizer=(
+                    relative(checkpoint.normalizer) if checkpoint.normalizer else None
+                ),
+                normalizer_sha256=checkpoint.normalizer_sha256,
+                n_updates=checkpoint.n_updates,
+                verified=checkpoint.verified,
+                run_id=checkpoint.run_id,
             )
         )
 
     if "best" in kinds:
         model = locate_artifact(root, "best_model")
         if model is not None:
-            normalizer = locate_artifact(root, "best_vec_normalize")
-            meta_path = locate_artifact(root, "best_model_meta")
-            step: int | None = None
-            n_updates: int | None = None
-            unbound: str | None = None
-            if meta_path is not None:
-                try:
-                    meta = read_json_object(meta_path, label="best_model_meta.json")
-                except ValueError as error:
-                    unbound = str(error)
-                else:
-                    unbound = best_model_meta_unbound(meta, Path(meta_path).parent)
-                    raw_step = meta.get("timestep")
-                    step = raw_step if isinstance(raw_step, int) else None
-                    raw_updates = meta.get("n_updates")
-                    n_updates = raw_updates if isinstance(raw_updates, int) else None
-            record_path = locate_artifact(root, "run_record")
-            if unbound is None and record_path is not None:
-                try:
-                    record = read_json_object(record_path, label="run_record.json")
-                except ValueError as error:
-                    unbound = f"{error}, so whether it is one save is unknown"
-                else:
-                    selection = record.get("selection")
-                    if (
-                        isinstance(selection, Mapping)
-                        and selection.get("bindings") == BINDINGS_UNBOUND
-                    ):
-                        unbound = (
-                            f"the run record marks it unbound "
-                            f"({selection.get('unbound_reason')})"
-                        )
-            if unbound is not None:
-                problems.append(f"{root.name}: best model not scored: {unbound}")
+            pair("best", Path(model))
+        elif any(locate_artifact(root, name) for name in ("best_vec_normalize", "best_model_meta")):
+            problems.append(f"{root.name}: incomplete best save without best_model.zip")
+        elif (root / RUN_RECORD_NAME).is_file():
+            try:
+                record = read_json_object(root / RUN_RECORD_NAME)
+            except ValueError as error:
+                problems.append(f"{root.name}: {error}")
             else:
-                pair(
-                    "best",
-                    step,
-                    Path(model),
-                    None if normalizer is None else Path(normalizer),
-                    n_updates,
-                )
+                if record.get("selection") is not None:
+                    problems.append(f"{root.name}: selected best_model.zip is missing")
     if "snapshots" in kinds:
         directory = root / SNAPSHOTS_DIR_NAME
         if directory.is_dir() and not (directory / SNAPSHOT_INDEX_NAME).is_file():
@@ -686,17 +625,7 @@ def run_artifacts(
                 for entry in index.entries:
                     if not kept(entry.timestep):
                         continue
-                    unbound = snapshot_unbound(directory, entry)
-                    if unbound is not None:
-                        problems.append(f"{root.name}: {unbound}")
-                        continue
-                    pair(
-                        "snapshot",
-                        entry.timestep,
-                        directory / entry.model,
-                        None if entry.normalizer is None else directory / entry.normalizer,
-                        entry.n_updates,
-                    )
+                    pair("snapshot", directory / entry.model)
     if "checkpoints" in kinds:
         directory_path = locate_artifact(root, "checkpoints_dir")
         if directory_path is not None:
@@ -706,16 +635,10 @@ def run_artifacts(
                 match = MODEL_FILE_PATTERN.match(path.name)
                 if match and path.is_file():
                     found.append((int(match.group("step")), match.group("prefix"), path))
-            for step_value, prefix, path in sorted(found):
+            for step_value, _, path in sorted(found):
                 if not kept(step_value):
                     continue
-                normalizer_path = directory / normalizer_file_name(step_value, prefix)
-                pair(
-                    "checkpoint",
-                    step_value,
-                    path,
-                    normalizer_path if normalizer_path.is_file() else None,
-                )
+                pair("checkpoint", path)
     if wanted is not None and wanted - seen_steps:
         problems.append(
             f"{root.name}: no {'/'.join(k for k in kinds if k != 'best')} "
@@ -847,6 +770,7 @@ def rescore(
     device: str = "cpu",
     seed_start: int | None = None,
     steps: Collection[int] | None = None,
+    allow_legacy: bool = False,
     n_envs: int = 1,
 ) -> list[Path]:
     """Score every artifact of ``run_dirs`` under ``protocol``; write the rows.
@@ -915,7 +839,7 @@ def rescore(
                 f"only blocks of protocol {resolved.id} "
                 f"({'standard, confirm' if resolved.confirm else 'standard'})"
             )
-        artifacts, found = run_artifacts(root, kinds, steps=steps)
+        artifacts, found = run_artifacts(root, kinds, steps=steps, allow_legacy=allow_legacy)
         problems.extend(found)
         if out_dir is None and not found:
             run_blocks = tuple(
@@ -943,7 +867,7 @@ def rescore(
             if blocks is not None
             else (BLOCKS if resolved.confirm else ("standard",))
         )
-        run_id = run_id_of(root)
+        run_id = artifacts[0].run_id or root.resolve().name
         eff_n_envs = _resolve_eval_n_envs(resolved, n_envs)
         shared_venv = (
             _make_base_eval_env(resolved, seed=0, n_envs=eff_n_envs)
@@ -961,13 +885,16 @@ def rescore(
                     blocks=run_blocks,
                     seed_start=seed_start,
                     n_envs=eff_n_envs,
+                    allow_legacy=allow_legacy,
                     _shared_venv=shared_venv,
+                    _planned=artifact,
                 )
                 rows.append(
                     {
                         "schema": SCORE_SCHEMA,
                         "run_id": run_id,
                         "artifact": artifact.kind,
+                        "bindings_verified": artifact.verified,
                         "step": artifact.step,
                         "n_updates": artifact.n_updates,
                         "model": {"path": artifact.model, "sha256": artifact.model_sha256},
