@@ -84,6 +84,17 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Preserve forward reach on serving points
+
+A uniform reduction in requested forward travel after the bounce
+cost too many legal serving hits. At 50% the policy kept all 23 original
+receiving hits but lost 22 of its 37 serving hits. At 25% in continuous
+play it landed 14/98 receiving shots and 0/106 serving shots. Check
+receiving-only control on separate paired episodes before changing the
+task or training. See the [swing comparison](paddle_swing_results.md).
+
+**Status** — Diagnostic complete on one policy. Controls remain unchanged.
+
 ### Keep the current checkpoint rule while testing shot depth
 
 Switching the final tiebreaker to A's own returns left the first

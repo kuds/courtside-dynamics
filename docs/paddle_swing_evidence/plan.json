@@ -1,0 +1,54 @@
+{
+  "registration": {
+    "design": {
+      "schema": "paddle-swing/1",
+      "source_report_sha256": "77f0ebc61e021bd5fe99e06080620cb2b68fe8d636d3ef7df8da1bccafa4908e",
+      "job": "straight-2",
+      "step": 983040,
+      "run_id": "train-5f0449e5",
+      "policy": "d973a522de33c64b310b9ca8e960c76b49ca8d45c299a7e8f4a77132c15616e0",
+      "normalizer": "1715fd647050456ef49c131c0f83fe8ac9740e01595ccd041058f088cb3e18fc",
+      "isolated_start": 5200,
+      "continuous_start": 5230,
+      "episodes": 30,
+      "horizon": 1500,
+      "travel_fractions": {
+        "75": 0.75,
+        "50": 0.5,
+        "25": 0.25
+      },
+      "primary": "50% minus original first landing rate on matched B-served points",
+      "bootstrap_draws": 10000,
+      "bootstrap_seed": 732
+    },
+    "installed_sha": "c348a956c12b5d564c368f882f48f5b7cc148ffd",
+    "versions": {
+      "python": "3.12.16",
+      "numpy": "2.5.5",
+      "stable_baselines3": "2.9.2",
+      "gymnasium": "1.4.0",
+      "mujoco": "3.15.0",
+      "torch": "2.16.0+cpu",
+      "courtside_dynamics": "0.25.0",
+      "libc": "glibc 2.41",
+      "mkl_cbwr": "COMPATIBLE"
+    },
+    "source_sha256": "b3aa241cb5fd70131f8d9a73bac830416be6046dc519a9404c86e69046ce1d66",
+    "hardware": {
+      "machine": "x86_64",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "logical_cpus": 5,
+      "threads": {
+        "MKL_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1"
+      },
+      "cpu.max": "400000 100000",
+      "memory.max": "17179869184"
+    },
+    "selection_rule_version": "courtside-selection/2",
+    "protocol_fingerprint": "326535bca06a59bf4c99b4e7a0ebda81e7151c241df9ee9d49994b169186a8a6"
+  },
+  "frozen_at": "2026-12-21T18:06:17+00:00",
+  "sha256": "f2fc2b1259cb8a2a674b1197a9602faae6943551876c95788f8fa0363dae9ada"
+}

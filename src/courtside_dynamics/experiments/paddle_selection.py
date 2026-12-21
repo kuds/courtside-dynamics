@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
-import json
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import asdict
 from functools import partial
@@ -17,6 +15,7 @@ from courtside_dynamics.experiments import (
     selection_probe,
     serve_analysis,
     snapshots,
+    study_cli,
 )
 from courtside_dynamics.experiments.paddle_pilot import fresh_evaluation
 from courtside_dynamics.experiments.reward_selection import verified_histories
@@ -87,29 +86,11 @@ def _registration(study: Path) -> tuple[Row, dict[str, list[Row]]]:
 
 def freeze(root: Path, study: Path) -> str:
     registration, _ = _registration(study)
-    digest = records.canonical_sha256(registration)
-    root.mkdir(parents=True, exist_ok=False)
-    records.write_json_atomic(
-        root / "plan.json",
-        {
-            "frozen_at": records.utc_now(),
-            "registration": registration,
-            "sha256": digest,
-        },
-    )
-    return digest
+    return study_cli.write_plan(root, registration)
 
 
 def _plan(root: Path) -> Row:
-    plan = records.read_json_object(root / "plan.json")
-    registration = plan["registration"]
-    if records.canonical_sha256(registration) != plan[
-        "sha256"
-    ] or records.canonical_sha256(registration["design"]) != records.canonical_sha256(
-        _design()
-    ):
-        raise ValueError("plan or comparison design changed")
-    return plan
+    return study_cli.read_plan(root, _design())
 
 
 def _trace(name: str) -> list[Row]:
@@ -285,24 +266,7 @@ def recount(root: Path) -> Row:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    actions = parser.add_subparsers(dest="action", required=True)
-    for action in ("freeze", "run", "recount"):
-        command = actions.add_parser(action)
-        command.add_argument("directory", type=Path)
-        if action != "recount":
-            command.add_argument("--study", type=Path, required=True)
-        if action == "run":
-            command.add_argument("--workers", type=int, choices=range(1, 5), default=1)
-    args = parser.parse_args()
-    if args.action == "freeze":
-        print(freeze(args.directory, args.study))
-        return
-    if args.action == "run":
-        report = run(args.directory, args.study, args.workers)
-    else:
-        report = recount(args.directory)
-    print(json.dumps(report, indent=2, allow_nan=False))
+    study_cli.command(__doc__, freeze, run, recount)
 
 
 if __name__ == "__main__":
