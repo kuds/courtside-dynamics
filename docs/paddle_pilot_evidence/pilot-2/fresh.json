@@ -1,0 +1,2637 @@
+{
+  "policy": "8b6bf2fa3c26959cb16745cbf59c828931c4743d17eeffc33103f0e7cb9fbfa1",
+  "normalizer": "288eb4aac4b12e94d49a7c452ba81367c25a56920bd0d82a67c0978794eb722b",
+  "diagnosis": {
+    "schema": "courtside-paddle-diagnosis/1",
+    "run_id": "train-13f7abee",
+    "player": "selected PPO on fresh feeds",
+    "step": 884736,
+    "stop_reason": null,
+    "mode": "continuous",
+    "episode_len": 1500,
+    "points_per_episode": null,
+    "episodes": 30,
+    "seed_start": 60000100,
+    "seed_stop": 60000130,
+    "metrics": {
+      "points": 204,
+      "partial_points": 30,
+      "unsafe_terminations": 0,
+      "touched_after_bounce_count": 42,
+      "touched_after_bounce_samples": 181,
+      "touched_after_bounce_rate": 0.23204419889502761,
+      "crossings_mean": 0.5980392156862745,
+      "receiving_points": 101,
+      "receiving_partial_points": 13,
+      "k1_receiving_count": 23,
+      "k1_receiving_survival": 0.22772277227722773,
+      "k2_receiving_count": 0,
+      "k2_receiving_survival": 0.0,
+      "k3_receiving_count": 0,
+      "k3_receiving_survival": 0.0,
+      "k4_receiving_count": 0,
+      "k4_receiving_survival": 0.0,
+      "k5_receiving_count": 0,
+      "k5_receiving_survival": 0.0,
+      "serving_points": 103,
+      "serving_partial_points": 17,
+      "k1_serving_count": 19,
+      "k1_serving_survival": 0.18446601941747573,
+      "k2_serving_count": 0,
+      "k2_serving_survival": 0.0,
+      "k3_serving_count": 0,
+      "k3_serving_survival": 0.0,
+      "k4_serving_count": 0,
+      "k4_serving_survival": 0.0,
+      "k5_serving_count": 0,
+      "k5_serving_survival": 0.0,
+      "k2_either_survival": 0.0,
+      "k3_either_survival": 0.0,
+      "ready_error_samples": 181,
+      "ready_error_mean": 1.9026561997197087,
+      "ready_error_p90": 3.0664516523276326,
+      "recovery_hold_samples": 41,
+      "recovery_hold_travel_mean": 4.638032166680111,
+      "recovery_hold_travel_p90": 6.569397091694692,
+      "interpoint_boundaries": 174,
+      "interpoint_travel_mean": 9.252835924175447,
+      "interpoint_travel_p90": 12.339723015422985
+    },
+    "episode_records": [
+      {
+        "seed": 60000100,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 207,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": false,
+            "termination": "ball_net",
+            "ender": "opponent_shot_net"
+          },
+          {
+            "end_step": 375,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 663,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 831,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1122,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1359,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000101,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 173,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 476,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 649,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 945,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1097,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1398,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000102,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 310,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 464,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 735,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 920,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1196,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "failed_to_cross",
+            "ender": "failed_to_cross"
+          },
+          {
+            "end_step": 1368,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000103,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 167,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 452,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 681,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 980,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1146,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1340,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "opponent_never_reached"
+          },
+          {
+            "end_step": 1496,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000104,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 337,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 499,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 810,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 992,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1290,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000105,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 161,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 439,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 665,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 939,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1108,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1393,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000106,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 325,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 557,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 830,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1068,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1365,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000107,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 175,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 483,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 716,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1000,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1178,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1458,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000108,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 278,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 457,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 755,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 919,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1182,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1359,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000109,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 171,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 481,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 650,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 934,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1094,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1384,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 0,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000110,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 292,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 523,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 788,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 945,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1224,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1388,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000111,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 160,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 488,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 654,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 971,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1141,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1482,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000112,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 288,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 452,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 727,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "failed_to_cross",
+            "ender": "failed_to_cross"
+          },
+          {
+            "end_step": 895,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1209,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1447,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000113,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 235,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 517,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 727,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1007,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1165,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000114,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 305,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 494,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 784,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 971,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1277,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000115,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 176,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 474,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 640,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 991,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1146,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1468,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000116,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 296,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 450,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 746,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 920,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1183,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "failed_to_cross",
+            "ender": "failed_to_cross"
+          },
+          {
+            "end_step": 1345,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000117,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 161,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 446,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 628,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 957,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1120,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1413,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000118,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 282,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 461,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 814,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 974,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1252,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1417,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000119,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 199,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 674,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 952,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1110,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000120,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 335,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 500,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 794,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 993,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1274,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000121,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 226,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 684,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 3,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "opponent_shot_out"
+          },
+          {
+            "end_step": 845,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1143,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1321,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000122,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 327,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 484,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 805,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 977,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1251,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1406,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000123,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 173,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 354,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "opponent_never_reached"
+          },
+          {
+            "end_step": 512,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 844,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1011,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1314,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1473,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000124,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 298,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "failed_to_cross",
+            "ender": "failed_to_cross"
+          },
+          {
+            "end_step": 471,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 800,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 969,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1249,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1411,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000125,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 243,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 530,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 699,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 990,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1161,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1444,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000126,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 267,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 440,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 736,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 967,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1265,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1424,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000127,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 162,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 0,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "failed_to_cross",
+            "ender": "failed_to_cross"
+          },
+          {
+            "end_step": 458,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 637,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 915,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1096,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1371,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000128,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 192,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "opponent_never_reached"
+          },
+          {
+            "end_step": 364,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 672,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 845,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1138,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1376,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 0,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      },
+      {
+        "seed": 60000129,
+        "steps": 1500,
+        "stop_reason": "timeout",
+        "points": [
+          {
+            "end_step": 171,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 462,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "failed_to_cross",
+            "ender": "failed_to_cross"
+          },
+          {
+            "end_step": 718,
+            "server": "B",
+            "legal_hits_a": 1,
+            "crossings": 1,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1058,
+            "server": "A",
+            "legal_hits_a": 1,
+            "crossings": 2,
+            "touches": 1,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "out_of_bounds",
+            "ender": "policy_shot_out"
+          },
+          {
+            "end_step": 1223,
+            "server": "B",
+            "legal_hits_a": 0,
+            "crossings": 0,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": false,
+            "termination": "second_bounce",
+            "ender": "policy_never_reached"
+          },
+          {
+            "end_step": 1500,
+            "server": "A",
+            "legal_hits_a": 0,
+            "crossings": 1,
+            "touches": 0,
+            "bounce_opportunities": 1,
+            "partial": true,
+            "termination": "none",
+            "ender": "cap"
+          }
+        ],
+        "rally_returns_a": 0
+      }
+    ],
+    "shot_ledger": {
+      "policy, all": {
+        "shots": 42,
+        "crossed": 35,
+        "landed_in": 1,
+        "in_depth_samples": 1,
+        "in_depth_mean": 5.938747971461038,
+        "out_depth_samples": 27,
+        "out_depth_mean": 17.23311767286065
+      },
+      "policy receiving, hit #1": {
+        "shots": 23,
+        "crossed": 21,
+        "landed_in": 0,
+        "in_depth_samples": 0,
+        "in_depth_mean": null,
+        "out_depth_samples": 16,
+        "out_depth_mean": 18.2632134929898
+      },
+      "policy receiving, hit #2": {
+        "shots": 0,
+        "crossed": 0,
+        "landed_in": 0,
+        "in_depth_samples": 0,
+        "in_depth_mean": null,
+        "out_depth_samples": 0,
+        "out_depth_mean": null
+      },
+      "policy receiving, hit #3": {
+        "shots": 0,
+        "crossed": 0,
+        "landed_in": 0,
+        "in_depth_samples": 0,
+        "in_depth_mean": null,
+        "out_depth_samples": 0,
+        "out_depth_mean": null
+      },
+      "policy serving, hit #1": {
+        "shots": 19,
+        "crossed": 14,
+        "landed_in": 1,
+        "in_depth_samples": 1,
+        "in_depth_mean": 5.938747971461038,
+        "out_depth_samples": 11,
+        "out_depth_mean": 15.734796479945532
+      },
+      "policy serving, hit #2": {
+        "shots": 0,
+        "crossed": 0,
+        "landed_in": 0,
+        "in_depth_samples": 0,
+        "in_depth_mean": null,
+        "out_depth_samples": 0,
+        "out_depth_mean": null
+      },
+      "policy serving, hit #3": {
+        "shots": 0,
+        "crossed": 0,
+        "landed_in": 0,
+        "in_depth_samples": 0,
+        "in_depth_mean": null,
+        "out_depth_samples": 0,
+        "out_depth_mean": null
+      },
+      "opponent, all": {
+        "shots": 93,
+        "crossed": 87,
+        "landed_in": 85,
+        "in_depth_samples": 85,
+        "in_depth_mean": 3.921634991867693,
+        "out_depth_samples": 1,
+        "out_depth_mean": 4.638084753337256
+      }
+    },
+    "enders": {
+      "policy_never_reached": 136,
+      "cap": 30,
+      "policy_shot_out": 27,
+      "failed_to_cross": 6,
+      "opponent_never_reached": 3,
+      "opponent_shot_net": 1,
+      "opponent_shot_out": 1
+    },
+    "terminations": {
+      "second_bounce": 139,
+      "none": 30,
+      "out_of_bounds": 28,
+      "failed_to_cross": 6,
+      "ball_net": 1
+    }
+  }
+}

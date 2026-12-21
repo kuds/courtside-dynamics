@@ -1,0 +1,129 @@
+{
+  "schema": "courtside-sync-manifest/1",
+  "run_id": "train-1b758405",
+  "written_at": "2026-12-21T06:01:30+00:00",
+  "file_count": 24,
+  "total_bytes": 741093,
+  "files": [
+    {
+      "path": "config.json",
+      "bytes": 13489,
+      "sha256": "8fbe811f71f7b261e296f3e836704a98aba72a5596d8807fd5c9b3a1e1227e02"
+    },
+    {
+      "path": "metrics/eval_info.csv",
+      "bytes": 4990,
+      "sha256": "53d3972527be610cfeee217826cb7b890491311f002f574016c8451235926555"
+    },
+    {
+      "path": "metrics/evaluations.npz",
+      "bytes": 1258,
+      "sha256": "d5bc58a7e45a5c7d43e92b471c5080c56a0dd2ea4d1ef7395f706b218fc370c7"
+    },
+    {
+      "path": "metrics/monitor/0.monitor.csv",
+      "bytes": 216,
+      "sha256": "3dbce8601dfa3c5b78c98a30afec6647d19b99987320338d89180c0fcdc7fa0e"
+    },
+    {
+      "path": "metrics/monitor/1.monitor.csv",
+      "bytes": 215,
+      "sha256": "15e7feaec3e86275674e427e742030ea79697ef17d4ec6c0b943663ca89a36d0"
+    },
+    {
+      "path": "metrics/monitor/2.monitor.csv",
+      "bytes": 216,
+      "sha256": "bae41d305588a9628a8f2dd45f09293f70a1362610e109e5c9babe79f9b9af68"
+    },
+    {
+      "path": "metrics/monitor/3.monitor.csv",
+      "bytes": 215,
+      "sha256": "76c4a5d646e4e0e1fa5dbfcd33491b5582992dc51abf1f48d83cc78844262c80"
+    },
+    {
+      "path": "metrics/monitor/4.monitor.csv",
+      "bytes": 215,
+      "sha256": "981bb3b15f13bfa5b4664b1ce8d1702745a381d458c9699fd8d4001e54da7c49"
+    },
+    {
+      "path": "metrics/monitor/5.monitor.csv",
+      "bytes": 216,
+      "sha256": "2c266bf6ccb95f3efae77b624bef11d34518ee8bb0e36552611993576cae3b52"
+    },
+    {
+      "path": "metrics/monitor/6.monitor.csv",
+      "bytes": 213,
+      "sha256": "bfa5c2c85ea62b06ef130fde493a5804935b4437acab5e8472cf7c4162e197b1"
+    },
+    {
+      "path": "metrics/monitor/7.monitor.csv",
+      "bytes": 216,
+      "sha256": "b3a0a7a3dc84b3cf749949b855de3f8d5e4d89ad34684465e14f8c3269085d30"
+    },
+    {
+      "path": "metrics/progress.csv",
+      "bytes": 7313,
+      "sha256": "9fbaaa8f2996c7fa998cae2bfb76dca04497c6a984a17cf2998785b9f2dee256"
+    },
+    {
+      "path": "metrics/tensorboard/events.out.tfevents.1797832757.e677426aa293.110498.0",
+      "bytes": 13020,
+      "sha256": "92640c530deca8db30eff13ef0d1e15d1167acbd88a492d6f9c5dcf66fd33b1e"
+    },
+    {
+      "path": "model/best_model.zip",
+      "bytes": 219423,
+      "sha256": "d88854d4227b63a4a317a8f0cd53aff65cdc37650e9628d30ba29dfc2994b33f"
+    },
+    {
+      "path": "model/best_model_meta.json",
+      "bytes": 5877,
+      "sha256": "c849da754ed930e10e8d39394ed52cec1c7872eebd84542107b08b8ea19e81c8"
+    },
+    {
+      "path": "model/best_vec_normalize.pkl",
+      "bytes": 6708,
+      "sha256": "bfa4d08aca5be7e004421bd1cd7772d5670da756944aa63ed765196cdf4c9fe0"
+    },
+    {
+      "path": "model/final_model.zip",
+      "bytes": 219422,
+      "sha256": "e57f66123b8f6534b608189ffb23d017deed446239d892aae0e71617334bc27f"
+    },
+    {
+      "path": "model/vec_normalize.pkl",
+      "bytes": 6708,
+      "sha256": "bfa4d08aca5be7e004421bd1cd7772d5670da756944aa63ed765196cdf4c9fe0"
+    },
+    {
+      "path": "reports/pilot_selection.json",
+      "bytes": 5215,
+      "sha256": "58b30b43b421e16bf1b5be3f51006e6bb278e3c183e49fcba5807b4328d0f287"
+    },
+    {
+      "path": "run_record.json",
+      "bytes": 4382,
+      "sha256": "e98e55c0de0599affdb430a01671b5399d5cc28ed836d7fbd5b82af218b3f310"
+    },
+    {
+      "path": "snapshots/index.json",
+      "bytes": 496,
+      "sha256": "4aac9f533edcc34474cadb2c140050362f49d8448b803b1e5d5be0de98ef8241"
+    },
+    {
+      "path": "snapshots/snapshot_32768_steps.zip",
+      "bytes": 219423,
+      "sha256": "989d8ba82f6d837cddc19922079bcc58c34ddc8e789d271e402a74769fe86425"
+    },
+    {
+      "path": "snapshots/snapshot_vecnormalize_32768_steps.pkl",
+      "bytes": 6708,
+      "sha256": "bfa4d08aca5be7e004421bd1cd7772d5670da756944aa63ed765196cdf4c9fe0"
+    },
+    {
+      "path": "stage_summary.txt",
+      "bytes": 4939,
+      "sha256": "b42d4c00fd39ed7e3204ee2f9ca911307a557236a626564f6d7e7b9dfbe78f8a"
+    }
+  ]
+}
