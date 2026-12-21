@@ -84,6 +84,17 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Keep full lateral serve variation for training
+
+On full-variation receiving points the straight-serve treatment produced
+nine contacts in the first pair and four in the second. Ten were illegal
+volleys. The legal hit rate differences were 0.0 and +2.9 percentage
+points. No policy landed a receiving shot in bounds. Keep the standard
+serve and investigate how rewards handle the first playable shot before
+spending more on training. See [the matched comparison](paddle_serve_results.md).
+
+**Status** — Completed on two training seeds. No change to the defaults.
+
 ### Stop the corrected-task PPO pilot before replication
 
 The two selected policies made a legal hit on 9/105 and 23/101 fresh
