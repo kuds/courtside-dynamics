@@ -67,7 +67,8 @@ independent runs. The experiment does not select a new default.
 
 Use a clean checkout with the training dependencies and the original
 evaluation software versions. From the repository root use the extracted
-`study` directory from `paddle-phase5d.zip`. Choose a new output path.
+`study` directory from `paddle-phase5e.zip` or the earlier `paddle-phase5d.zip`.
+Choose a new output path.
 
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 MKL_CBWR=COMPATIBLE
