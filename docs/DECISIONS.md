@@ -84,6 +84,18 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Check first returns separately from task reward
+
+A legal shot out beat waiting on training reward on all 52 matched
+feeds. In continuous play the hard stroke earned just three confirmed
+A returns across 30 episodes, yet fewer completed points helped it beat
+waiting by 0.767 task reward per episode. All seven checkpoint replacements
+in the serve study won confirmation on task reward. Keep the defaults
+and test A's own confirmed returns as the final selection tiebreaker
+with new paired confirmations. See the [reward audit](paddle_rewards.md).
+
+**Status** — Audit complete. The selection experiment remains open.
+
 ### Keep full lateral serve variation for training
 
 On full-variation receiving points the straight-serve treatment produced

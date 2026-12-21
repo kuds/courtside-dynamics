@@ -20,6 +20,7 @@ mistaken for a point-in-time snapshot:
 |---|---|---|---|
 | [`DECISIONS.md`](DECISIONS.md) | Living | — | Decisions & lessons-learned journal: the non-obvious choices, bugs, and dead ends, distilled from the reviews and version history. **Start here** for "why is it built this way." |
 | [`run_config_file_spec.md`](run_config_file_spec.md) | Living | spec v1.1 (impl. 0.13.0) | The per-experiment TOML run-config format: tables, precedence, deep-merge semantics, validation, and provenance. Referenced by the README, the training notebook, and `run_config.py`. |
+| [`paddle_rewards.md`](paddle_rewards.md) | Measured | `03a1b7c` | First-shot rewards, delayed faults and checkpoint selection on the four serve runs. |
 | [`paddle_serve_results.md`](paddle_serve_results.md) | Measured | `9233972` | Legal first hits, illegal volleys and paired estimates for standard and straight training serves. |
 | [`paddle_serves.md`](paddle_serves.md) | Preregistered | Corrected task v4 | Two matched PPO pairs with a single change to the training feed and full-variation scoring. |
 | [`paddle_first_returns.md`](paddle_first_returns.md) | Measured | Corrected task v4 | First-return geometry, contact timing and landing outcomes on 30 calibration episodes per player. |
