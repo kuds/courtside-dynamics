@@ -265,7 +265,7 @@ def score_model(
             f"{model_path}'s run recorded normalize_obs=True: pass its "
             f"normalizer {checkpoint.normalizer}"
         )
-    check_checkpoint_environment(checkpoint.config, protocol.env_cls)
+    checkpoint.check_run_environment(protocol.env_cls)
     model_path = str(checkpoint.model)
     seeds = resolve_seed_block(
         protocol, run_config=run_config, seed_start=seed_start, blocks=blocks

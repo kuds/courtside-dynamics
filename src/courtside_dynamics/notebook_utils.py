@@ -1495,7 +1495,7 @@ def verify_best_checkpoint_pair(
     """
     checkpoint = run_records.resolve_best_checkpoint(run_dir, allow_legacy=allow_legacy)
     if env_class is not None:
-        run_records.check_checkpoint_environment(checkpoint.config, env_class)
+        checkpoint.check_run_environment(env_class)
     return {
         "model_path": str(checkpoint.model),
         "normalizer_path": (
@@ -1914,7 +1914,7 @@ def record_best_model_video(
                 "env_fn must construct the env with render_mode='rgb_array' "
                 "so frames can be captured."
             )
-        run_records.check_checkpoint_environment(checkpoint.config, env)
+        checkpoint.check_run_environment(env)
         check_task_identity(model.observation_space, env.observation_space, label="policy")
         check_for_correct_spaces(env, model.observation_space, model.action_space)
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)

@@ -646,7 +646,7 @@ class CheckpointPolicy:
         *,
         algo: str | None = None,
     ) -> None:
-        records.check_checkpoint_environment(checkpoint.config, env_class)
+        checkpoint.check_run_environment(env_class)
         if not checkpoint.verified:
             warnings.warn(
                 f"Loading an unverified legacy checkpoint from {checkpoint.model}. "

@@ -948,6 +948,15 @@ class VerifiedCheckpoint:
     n_updates: int | None = None
     run_id: str | None = None
 
+    def check_run_environment(self, env: Any) -> None:
+        """Check recorded metadata when present, before checking loaded spaces.
+
+        Only an explicitly unverified loose file may omit the run config.
+        Callers must also validate the policy and normalizer spaces.
+        """
+        if self.config or self.verified:
+            check_checkpoint_environment(self.config, env)
+
 
 def check_checkpoint_environment(config: Mapping[str, Any], env: Any) -> None:
     """Check the task and named observation layout, even at equal widths."""
