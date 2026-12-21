@@ -84,6 +84,17 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Keep the current checkpoint rule while testing shot depth
+
+Switching the final tiebreaker to A's own returns left the first
+checkpoint in place for three of four runs. In the remaining run it
+selected a later policy that landed 13/100 first returns while serving
+but only 1/97 while receiving. Twelve of its 19 legal receiving shots
+went long. Check whether a smaller swing can retain contact and
+improve placement. See the [paired comparison](paddle_selection_results.md).
+
+**Status** — Comparison complete. No change to the training or selection defaults.
+
 ### Check first returns separately from task reward
 
 A legal shot out beat waiting on training reward on all 52 matched
@@ -94,7 +105,7 @@ in the serve study won confirmation on task reward. Keep the defaults
 and test A's own confirmed returns as the final selection tiebreaker
 with new paired confirmations. See the [reward audit](paddle_rewards.md).
 
-**Status** — Audit complete. The selection experiment remains open.
+**Status** — Audit complete. See the [selection results](paddle_selection_results.md).
 
 ### Keep full lateral serve variation for training
 

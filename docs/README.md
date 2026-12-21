@@ -20,6 +20,7 @@ mistaken for a point-in-time snapshot:
 |---|---|---|---|
 | [`DECISIONS.md`](DECISIONS.md) | Living | — | Decisions & lessons-learned journal: the non-obvious choices, bugs, and dead ends, distilled from the reviews and version history. **Start here** for "why is it built this way." |
 | [`run_config_file_spec.md`](run_config_file_spec.md) | Living | spec v1.1 (impl. 0.13.0) | The per-experiment TOML run-config format: tables, precedence, deep-merge semantics, validation, and provenance. Referenced by the README, the training notebook, and `run_config.py`. |
+| [`paddle_selection_results.md`](paddle_selection_results.md) | Measured | `40d2fbe` | Confirmed returns versus task reward for choosing checkpoints, with paired fresh outcomes by role. |
 | [`paddle_selection.md`](paddle_selection.md) | Preregistered | Corrected task v4 | Compare checkpoint tiebreakers using the same PPO snapshots and new paired feeds. |
 | [`paddle_rewards.md`](paddle_rewards.md) | Measured | `03a1b7c` | First-shot rewards, delayed faults and checkpoint selection on the four serve runs. |
 | [`paddle_serve_results.md`](paddle_serve_results.md) | Measured | `9233972` | Legal first hits, illegal volleys and paired estimates for standard and straight training serves. |

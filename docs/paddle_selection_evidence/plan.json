@@ -1,0 +1,90 @@
+{
+  "frozen_at": "2026-12-21T16:42:01+00:00",
+  "registration": {
+    "design": {
+      "schema": "paddle-checkpoint-comparison/1",
+      "serve_plan": "8ba76b3b1947cd3311d0b0f72e7071e1b007a4ba7037b06218baf784ef5e097f",
+      "serve_report": "735e9231c03713089747fc4036b095c97bc2e410be9f024ab830d8b794e7032d",
+      "rules": {
+        "reward": {
+          "keys": [
+            "episode_rally_returns_a_ep_mean",
+            "success_rate",
+            "episode_reward_mean"
+          ],
+          "min_deltas": [
+            0.016666666666666666,
+            0.016666666666666666,
+            0.25
+          ],
+          "confirm": true
+        },
+        "returns": {
+          "keys": [
+            "episode_rally_returns_a_ep_mean",
+            "success_rate",
+            "episode_valid_return_count_a_ep_mean"
+          ],
+          "min_deltas": [
+            0.016666666666666666,
+            0.016666666666666666,
+            0.25
+          ],
+          "confirm": true
+        }
+      },
+      "fresh_inclusive": {
+        "full-1": [
+          62000000,
+          62000029
+        ],
+        "straight-1": [
+          62000100,
+          62000129
+        ],
+        "full-2": [
+          62000200,
+          62000229
+        ],
+        "straight-2": [
+          62000300,
+          62000329
+        ]
+      },
+      "episodes": 30,
+      "horizon": 1500,
+      "primary": "returns minus reward first landing rate on all B-served points",
+      "bootstrap_seed": 732,
+      "bootstrap_draws": 10000
+    },
+    "standards_sha256": "66f4f80e9e9582ae346b61ab5594250aab0ee43123c0197a751f7ceade08728b",
+    "installed_sha": "40d2fbeea11a1cd7854a54ff432063fb457efffa",
+    "versions": {
+      "python": "3.12.16",
+      "numpy": "2.5.5",
+      "stable_baselines3": "2.9.2",
+      "gymnasium": "1.4.0",
+      "mujoco": "3.15.0",
+      "torch": "2.16.0+cpu",
+      "courtside_dynamics": "0.25.0",
+      "libc": "glibc 2.41",
+      "mkl_cbwr": "COMPATIBLE"
+    },
+    "source_sha256": "f5b80f42536e85c194b3862fad8ef9ea3ce813b85b1d3f0dde489c0df1153e45",
+    "hardware": {
+      "machine": "x86_64",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "logical_cpus": 5,
+      "threads": {
+        "MKL_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1"
+      },
+      "cpu.max": "400000 100000",
+      "memory.max": "17179869184"
+    },
+    "selection_rule_version": "courtside-selection/2",
+    "protocol_fingerprint": "326535bca06a59bf4c99b4e7a0ebda81e7151c241df9ee9d49994b169186a8a6"
+  },
+  "sha256": "b653f13b76f0cb1d633e5547fb6569cb2e32c890b2ad586711cbb6e49f23fa56"
+}

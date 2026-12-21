@@ -1,0 +1,3263 @@
+{
+  "plan_sha256": "b653f13b76f0cb1d633e5547fb6569cb2e32c890b2ad586711cbb6e49f23fa56",
+  "rows": {
+    "full-1": [
+      {
+        "step": 32768,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -4.866666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -4.1,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "first",
+          "confirmed": true,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "first",
+          "confirmed": true,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 65536,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -4.966666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 98304,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.9,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.6666666666666665,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "improved",
+          "confirmed": true,
+          "incumbent": 98304
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 131072,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.7333333333333334,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 98304
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 163840,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.8333333333333335,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 98304
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 196608,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.566666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.4,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "improved",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 229376,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 262144,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 294912,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 327680,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 360448,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 393216,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 425984,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 458752,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 491520,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 524288,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 557056,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 589824,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 622592,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 655360,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 688128,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 720896,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 753664,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 786432,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 819200,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2333333333333334,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 851968,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2333333333333334,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2333333333333334,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 884736,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 917504,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 950272,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 983040,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 196608
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      }
+    ],
+    "straight-1": [
+      {
+        "step": 32768,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -5.233333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -5.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "first",
+          "confirmed": true,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "first",
+          "confirmed": true,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 65536,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.8,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.7333333333333334,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "improved",
+          "confirmed": true,
+          "incumbent": 65536
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 98304,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.7,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 65536
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 131072,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3333333333333335,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "improved",
+          "confirmed": true,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 163840,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 196608,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 229376,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.433333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 262144,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 294912,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 327680,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.4,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 360448,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 393216,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 425984,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.4,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 458752,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2333333333333334,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 491520,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3333333333333335,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 524288,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 557056,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.4,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 589824,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.4,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 622592,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 655360,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3333333333333335,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 688128,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.433333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 720896,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.433333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 753664,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 786432,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3333333333333335,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 819200,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 851968,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 884736,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2333333333333334,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 917504,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 950272,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3333333333333335,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 983040,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.433333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 131072
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      }
+    ],
+    "full-2": [
+      {
+        "step": 32768,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.7666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.7,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "first",
+          "confirmed": true,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "first",
+          "confirmed": true,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 65536,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.7,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 98304,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.566666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 131072,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.533333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 163840,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.933333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 196608,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.7333333333333334,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 229376,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.8,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 262144,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "improved",
+          "confirmed": true,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 294912,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.8666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 327680,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.966666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 360448,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.433333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 393216,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 425984,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.4,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 458752,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.5,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 491520,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 524288,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.433333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 557056,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.466666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 589824,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.533333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 622592,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 655360,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.433333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 688128,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.466666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 720896,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.4,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 753664,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.7,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 786432,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.7,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 819200,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3333333333333335,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 851968,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.433333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 884736,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 917504,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 950272,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.4,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 983040,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 262144
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      }
+    ],
+    "straight-2": [
+      {
+        "step": 32768,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.566666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.6,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "first",
+          "confirmed": true,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "first",
+          "confirmed": true,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 65536,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.5,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 98304,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -4.466666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 131072,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -4.9,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 163840,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.466666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 196608,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.533333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 229376,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.6666666666666665,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 262144,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.466666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 294912,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "reward": {
+          "decision": "improved",
+          "confirmed": true,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 327680,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 360448,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 393216,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.6666666666666665,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 425984,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.6666666666666665,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 458752,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.533333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 491520,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.6,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 524288,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.6333333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 557056,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 589824,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.06666666666666667
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 622592,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.6333333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.03333333333333333
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 655360,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.433333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.13333333333333333
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 688128,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.1666666666666665,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.1
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 720896,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.1,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.13333333333333333
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 294912
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 753664,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.03333333333333333,
+          "success_rate": 0.03333333333333333,
+          "episode_reward_mean": -2.8,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.2
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.7666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.2
+        },
+        "reward": {
+          "decision": "improved",
+          "confirmed": true,
+          "incumbent": 753664
+        },
+        "returns": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 786432,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.933333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.1
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 753664
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 819200,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.7,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.23333333333333334
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 753664
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 851968,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.933333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.13333333333333333
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 753664
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 884736,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.7,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.2
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 753664
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 917504,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.5,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.26666666666666666
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.7,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.2
+        },
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 753664
+        },
+        "returns": {
+          "decision": "confirm_rejected",
+          "confirmed": true,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 950272,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.8,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.16666666666666666
+        },
+        "confirmation": null,
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 753664
+        },
+        "returns": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 32768
+        }
+      },
+      {
+        "step": 983040,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.033333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.5333333333333333
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -1.3333333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5,
+          "episode_valid_return_count_a_ep_mean": 0.6333333333333333
+        },
+        "reward": {
+          "decision": "not_improved",
+          "confirmed": false,
+          "incumbent": 753664
+        },
+        "returns": {
+          "decision": "improved",
+          "confirmed": true,
+          "incumbent": 983040
+        }
+      }
+    ]
+  },
+  "results": {
+    "full-1": {
+      "selected": {
+        "reward": 196608,
+        "returns": 32768
+      },
+      "confirmations": {
+        "reward": 26,
+        "returns": 1,
+        "union": 26
+      }
+    },
+    "straight-1": {
+      "selected": {
+        "reward": 131072,
+        "returns": 32768
+      },
+      "confirmations": {
+        "reward": 3,
+        "returns": 1,
+        "union": 3
+      }
+    },
+    "full-2": {
+      "selected": {
+        "reward": 262144,
+        "returns": 32768
+      },
+      "confirmations": {
+        "reward": 2,
+        "returns": 1,
+        "union": 2
+      }
+    },
+    "straight-2": {
+      "selected": {
+        "reward": 753664,
+        "returns": 983040
+      },
+      "confirmations": {
+        "reward": 3,
+        "returns": 4,
+        "union": 5
+      }
+    }
+  }
+}

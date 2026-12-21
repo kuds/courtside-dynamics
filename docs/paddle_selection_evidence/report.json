@@ -1,0 +1,1849 @@
+{
+  "plan_sha256": "b653f13b76f0cb1d633e5547fb6569cb2e32c890b2ad586711cbb6e49f23fa56",
+  "selection_sha256": "4b74f90cd61824ad3f2ef50a6c32f0a95211f29a24ab4f3ad005e0f7df87854f",
+  "fresh_sha256": {
+    "full-1-196608.json": "2659886d955063e7d08c8ef4f1450314215da4c61eefa36cc01fd95d9e93d763",
+    "full-1-32768.json": "f2c05aef9301f0472eff94ae792cae8eca4825a67edc1c4e37a9ecaf05faf77b",
+    "full-2-262144.json": "2a1895846a62f3ceb3ce5b9eb3847ec9fa9dd94c48162337df609ef91d9fec8a",
+    "full-2-32768.json": "8f0557a8236fb3eb94d8fbb3cbfeaef052fa1543fe39d8b4a31c1df755d751be",
+    "straight-1-131072.json": "0a795342cb5abe5dfaedb84dfc7738a5645c836218e5a5454633df64a4bfa305",
+    "straight-1-32768.json": "74d7c61d00b517e06fcea273a9dacb55c7b57a7e1bceee0fc4ac42ceb4bf7b29",
+    "straight-2-753664.json": "27a0a7d8763e9bc4e986dd2292d9f8293e20cee28bf23a3bc60a6095107e1e21",
+    "straight-2-983040.json": "edf87a1196ddc8b9e621f4624fe6b688223275a69c8065284787d133b1fe2dbd"
+  },
+  "jobs": {
+    "full-1": {
+      "selected": {
+        "reward": 196608,
+        "returns": 32768
+      },
+      "confirmations": {
+        "reward": 26,
+        "returns": 1,
+        "union": 26
+      },
+      "analysis": {
+        "reward": {
+          "episodes": 30,
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "headline_ci95": [
+            0.0,
+            0.0
+          ],
+          "success_rate": 0.0,
+          "serving": {
+            "points": 111,
+            "partial_points": 18,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 6,
+              "rate": 0.05405405405405406
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "receiving": {
+            "points": 108,
+            "partial_points": 12,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "first_returns": {
+            "receiving": {
+              "points": 108,
+              "partial_points": 12,
+              "contact": 0,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 108
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 107,
+                  "median": 1.559031966335655
+                },
+                "closest_gap_m": {
+                  "samples": 107,
+                  "median": 2.1918803096681554
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 96,
+                "median": 2.1868647207492042
+              }
+            },
+            "serving": {
+              "points": 111,
+              "partial_points": 18,
+              "contact": 6,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 111
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 86,
+                  "median": 1.4006737771209798
+                },
+                "closest_gap_m": {
+                  "samples": 86,
+                  "median": 1.7753538413094052
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 83,
+                "median": 1.773758809687991
+              }
+            }
+          },
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "returns": {
+          "episodes": 30,
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "headline_ci95": [
+            0.0,
+            0.0
+          ],
+          "success_rate": 0.0,
+          "serving": {
+            "points": 124,
+            "partial_points": 16,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 25,
+              "rate": 0.20161290322580644
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "receiving": {
+            "points": 123,
+            "partial_points": 14,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 16,
+              "rate": 0.13008130081300814
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "first_returns": {
+            "receiving": {
+              "points": 123,
+              "partial_points": 14,
+              "contact": 16,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 123
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 102,
+                  "median": 2.1330132552589207
+                },
+                "closest_gap_m": {
+                  "samples": 102,
+                  "median": 2.4549076311419427
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 93,
+                "median": 2.4631702277954175
+              }
+            },
+            "serving": {
+              "points": 124,
+              "partial_points": 16,
+              "contact": 25,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 124
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 80,
+                  "median": 1.4406991175222863
+                },
+                "closest_gap_m": {
+                  "samples": 80,
+                  "median": 2.0060067799316146
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 78,
+                "median": 1.971323366251162
+              }
+            }
+          },
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "differences": {
+          "receiving": {
+            "k1": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "difference": 0.13008130081300814,
+              "ci95": [
+                0.07258064516129033,
+                0.19327731092436976
+              ],
+              "valid_draws": 10000
+            },
+            "crossed": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "landed_in": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            }
+          },
+          "serving": {
+            "k1": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "difference": 0.14755884917175238,
+              "ci95": [
+                0.09478263503557735,
+                0.20388416018282735
+              ],
+              "valid_draws": 10000
+            },
+            "crossed": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "landed_in": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            }
+          }
+        }
+      }
+    },
+    "straight-1": {
+      "selected": {
+        "reward": 131072,
+        "returns": 32768
+      },
+      "confirmations": {
+        "reward": 3,
+        "returns": 1,
+        "union": 3
+      },
+      "analysis": {
+        "reward": {
+          "episodes": 30,
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "headline_ci95": [
+            0.0,
+            0.0
+          ],
+          "success_rate": 0.0,
+          "serving": {
+            "points": 113,
+            "partial_points": 21,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 2,
+              "rate": 0.017699115044247787
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "receiving": {
+            "points": 107,
+            "partial_points": 9,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 9,
+              "rate": 0.08411214953271028
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "first_returns": {
+            "receiving": {
+              "points": 107,
+              "partial_points": 9,
+              "contact": 9,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 107
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 95,
+                  "median": 1.8119581340357966
+                },
+                "closest_gap_m": {
+                  "samples": 95,
+                  "median": 2.2101124215034
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 89,
+                "median": 2.2101124215034
+              }
+            },
+            "serving": {
+              "points": 113,
+              "partial_points": 21,
+              "contact": 2,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 113
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 88,
+                  "median": 1.920295797355752
+                },
+                "closest_gap_m": {
+                  "samples": 88,
+                  "median": 2.3756273717007748
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 86,
+                "median": 2.383782168645138
+              }
+            }
+          },
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "returns": {
+          "episodes": 30,
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "headline_ci95": [
+            0.0,
+            0.0
+          ],
+          "success_rate": 0.0,
+          "serving": {
+            "points": 130,
+            "partial_points": 16,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 43,
+              "rate": 0.33076923076923076
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "receiving": {
+            "points": 129,
+            "partial_points": 14,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 16,
+              "rate": 0.12403100775193798
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "first_returns": {
+            "receiving": {
+              "points": 129,
+              "partial_points": 14,
+              "contact": 16,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 129
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 108,
+                  "median": 2.1537032078768235
+                },
+                "closest_gap_m": {
+                  "samples": 108,
+                  "median": 2.5228257607751665
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 99,
+                "median": 2.501995316116604
+              }
+            },
+            "serving": {
+              "points": 130,
+              "partial_points": 16,
+              "contact": 43,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 130
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 68,
+                  "median": 1.832501029162305
+                },
+                "closest_gap_m": {
+                  "samples": 68,
+                  "median": 2.195556309594034
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 64,
+                "median": 2.192480659367832
+              }
+            }
+          },
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "differences": {
+          "receiving": {
+            "k1": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "difference": 0.03991885821922771,
+              "ci95": [
+                -0.027060424996970794,
+                0.10739400959736405
+              ],
+              "valid_draws": 10000
+            },
+            "crossed": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "landed_in": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            }
+          },
+          "serving": {
+            "k1": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "difference": 0.313070115724983,
+              "ci95": [
+                0.22567305330385656,
+                0.39141872210356243
+              ],
+              "valid_draws": 10000
+            },
+            "crossed": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "landed_in": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            }
+          }
+        }
+      }
+    },
+    "full-2": {
+      "selected": {
+        "reward": 262144,
+        "returns": 32768
+      },
+      "confirmations": {
+        "reward": 2,
+        "returns": 1,
+        "union": 2
+      },
+      "analysis": {
+        "reward": {
+          "episodes": 30,
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "headline_ci95": [
+            0.0,
+            0.0
+          ],
+          "success_rate": 0.0,
+          "serving": {
+            "points": 111,
+            "partial_points": 18,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 4,
+              "rate": 0.036036036036036036
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "receiving": {
+            "points": 107,
+            "partial_points": 11,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "first_returns": {
+            "receiving": {
+              "points": 107,
+              "partial_points": 11,
+              "contact": 0,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 107
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 104,
+                  "median": 1.3807847444214731
+                },
+                "closest_gap_m": {
+                  "samples": 104,
+                  "median": 2.182775132357013
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 95,
+                "median": 2.1789493367273596
+              }
+            },
+            "serving": {
+              "points": 111,
+              "partial_points": 18,
+              "contact": 4,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 111
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 83,
+                  "median": 1.4595289562519602
+                },
+                "closest_gap_m": {
+                  "samples": 83,
+                  "median": 1.76014438006983
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 81,
+                "median": 1.7600271263905913
+              }
+            }
+          },
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "returns": {
+          "episodes": 30,
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "headline_ci95": [
+            0.0,
+            0.0
+          ],
+          "success_rate": 0.0,
+          "serving": {
+            "points": 115,
+            "partial_points": 19,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 13,
+              "rate": 0.11304347826086956
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "receiving": {
+            "points": 111,
+            "partial_points": 11,
+            "k1": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 10,
+              "rate": 0.09009009009009009
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "first_returns": {
+            "receiving": {
+              "points": 111,
+              "partial_points": 11,
+              "contact": 10,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 111
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 96,
+                  "median": 2.9583460837842837
+                },
+                "closest_gap_m": {
+                  "samples": 96,
+                  "median": 3.1683254147323536
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 89,
+                "median": 3.1627895936365142
+              }
+            },
+            "serving": {
+              "points": 115,
+              "partial_points": 19,
+              "contact": 13,
+              "legal_hit": 0,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 115
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 77,
+                  "median": 2.340794111660668
+                },
+                "closest_gap_m": {
+                  "samples": 77,
+                  "median": 2.616091054015163
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 0,
+                  "median": null
+                },
+                "face_elevation_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "approach_angle_deg": {
+                  "samples": 0,
+                  "median": null
+                },
+                "paddle_forward_m_s": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 74,
+                "median": 2.5931217466340737
+              }
+            }
+          },
+          "episode_valid_return_count_a_ep_mean": 0.0
+        },
+        "differences": {
+          "receiving": {
+            "k1": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "difference": 0.09009009009009009,
+              "ci95": [
+                0.037037037037037035,
+                0.14782608695652175
+              ],
+              "valid_draws": 10000
+            },
+            "crossed": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "landed_in": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            }
+          },
+          "serving": {
+            "k1": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "difference": 0.07700744222483352,
+              "ci95": [
+                0.017840545136236913,
+                0.13468585382060758
+              ],
+              "valid_draws": 10000
+            },
+            "crossed": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "landed_in": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            }
+          }
+        }
+      }
+    },
+    "straight-2": {
+      "selected": {
+        "reward": 753664,
+        "returns": 983040
+      },
+      "confirmations": {
+        "reward": 3,
+        "returns": 4,
+        "union": 5
+      },
+      "analysis": {
+        "reward": {
+          "episodes": 30,
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "headline_ci95": [
+            0.0,
+            0.0
+          ],
+          "success_rate": 0.0,
+          "serving": {
+            "points": 108,
+            "partial_points": 16,
+            "k1": {
+              "count": 16,
+              "rate": 0.14814814814814814,
+              "ci95": [
+                0.08411214953271028,
+                0.2169811320754717
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 19,
+              "rate": 0.17592592592592593
+            },
+            "crossed": {
+              "count": 6,
+              "rate": 0.05555555555555555
+            },
+            "landed_in": {
+              "count": 3,
+              "rate": 0.027777777777777776
+            }
+          },
+          "receiving": {
+            "points": 107,
+            "partial_points": 14,
+            "k1": {
+              "count": 2,
+              "rate": 0.018691588785046728,
+              "ci95": [
+                0.0,
+                0.04716981132075472
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 6,
+              "rate": 0.056074766355140186
+            },
+            "crossed": {
+              "count": 0,
+              "rate": 0.0
+            },
+            "landed_in": {
+              "count": 0,
+              "rate": 0.0
+            }
+          },
+          "first_returns": {
+            "receiving": {
+              "points": 107,
+              "partial_points": 14,
+              "contact": 6,
+              "legal_hit": 2,
+              "crossed": 0,
+              "landed_in": 0,
+              "outcomes": {
+                "no_hit": 105,
+                "failed_to_cross": 2
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 93,
+                  "median": 1.4619661099680754
+                },
+                "closest_gap_m": {
+                  "samples": 93,
+                  "median": 1.8035244513249065
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 2,
+                  "median": 38.0
+                },
+                "face_elevation_deg": {
+                  "samples": 2,
+                  "median": 9.999999999999998
+                },
+                "approach_angle_deg": {
+                  "samples": 2,
+                  "median": 90.54754678349894
+                },
+                "paddle_forward_m_s": {
+                  "samples": 2,
+                  "median": -3.605207718386206
+                },
+                "landing_x_m": {
+                  "samples": 0,
+                  "median": null
+                },
+                "landing_y_m": {
+                  "samples": 0,
+                  "median": null
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 85,
+                "median": 1.7629753778454718
+              }
+            },
+            "serving": {
+              "points": 108,
+              "partial_points": 16,
+              "contact": 19,
+              "legal_hit": 16,
+              "crossed": 6,
+              "landed_in": 3,
+              "outcomes": {
+                "no_hit": 92,
+                "failed_to_cross": 8,
+                "out": 3,
+                "in": 3,
+                "terminal": 2
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 84,
+                  "median": 1.4917853335615971
+                },
+                "closest_gap_m": {
+                  "samples": 84,
+                  "median": 0.6484577116345038
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 16,
+                  "median": 136.0
+                },
+                "face_elevation_deg": {
+                  "samples": 16,
+                  "median": 9.999999999999998
+                },
+                "approach_angle_deg": {
+                  "samples": 16,
+                  "median": 20.69265443632562
+                },
+                "paddle_forward_m_s": {
+                  "samples": 16,
+                  "median": 6.65966906213973
+                },
+                "landing_x_m": {
+                  "samples": 6,
+                  "median": 6.405904467284776
+                },
+                "landing_y_m": {
+                  "samples": 6,
+                  "median": -0.18346360080540433
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 68,
+                "median": 0.9466283530356139
+              }
+            }
+          },
+          "episode_valid_return_count_a_ep_mean": 0.1
+        },
+        "returns": {
+          "episodes": 30,
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "headline_ci95": [
+            0.0,
+            0.0
+          ],
+          "success_rate": 0.0,
+          "serving": {
+            "points": 100,
+            "partial_points": 17,
+            "k1": {
+              "count": 29,
+              "rate": 0.29,
+              "ci95": [
+                0.21,
+                0.37254901960784315
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 30,
+              "rate": 0.3
+            },
+            "crossed": {
+              "count": 23,
+              "rate": 0.23
+            },
+            "landed_in": {
+              "count": 13,
+              "rate": 0.13
+            }
+          },
+          "receiving": {
+            "points": 97,
+            "partial_points": 12,
+            "k1": {
+              "count": 19,
+              "rate": 0.1958762886597938,
+              "ci95": [
+                0.12121212121212122,
+                0.2727272727272727
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "count": 0,
+              "rate": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "count": 20,
+              "rate": 0.20618556701030927
+            },
+            "crossed": {
+              "count": 14,
+              "rate": 0.14432989690721648
+            },
+            "landed_in": {
+              "count": 1,
+              "rate": 0.010309278350515464
+            }
+          },
+          "first_returns": {
+            "receiving": {
+              "points": 97,
+              "partial_points": 12,
+              "contact": 20,
+              "legal_hit": 19,
+              "crossed": 14,
+              "landed_in": 1,
+              "outcomes": {
+                "out": 12,
+                "no_hit": 78,
+                "open": 2,
+                "failed_to_cross": 4,
+                "in": 1
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 87,
+                  "median": 0.9636559327142942
+                },
+                "closest_gap_m": {
+                  "samples": 87,
+                  "median": 0.7061811873383896
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 19,
+                  "median": 94.0
+                },
+                "face_elevation_deg": {
+                  "samples": 19,
+                  "median": 9.999999999999998
+                },
+                "approach_angle_deg": {
+                  "samples": 19,
+                  "median": 31.502523339993378
+                },
+                "paddle_forward_m_s": {
+                  "samples": 19,
+                  "median": 7.436923273046746
+                },
+                "landing_x_m": {
+                  "samples": 13,
+                  "median": 13.105986234133285
+                },
+                "landing_y_m": {
+                  "samples": 13,
+                  "median": -0.6719229698920489
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 66,
+                "median": 1.0061939973850047
+              }
+            },
+            "serving": {
+              "points": 100,
+              "partial_points": 17,
+              "contact": 30,
+              "legal_hit": 29,
+              "crossed": 23,
+              "landed_in": 13,
+              "outcomes": {
+                "no_hit": 71,
+                "in": 13,
+                "out": 9,
+                "open": 1,
+                "failed_to_cross": 6
+              },
+              "measurements": {
+                "bounce_gap_xy_m": {
+                  "samples": 79,
+                  "median": 2.148313350484537
+                },
+                "closest_gap_m": {
+                  "samples": 79,
+                  "median": 0.3759404174718128
+                },
+                "bounce_to_hit_ms": {
+                  "samples": 29,
+                  "median": 166.0
+                },
+                "face_elevation_deg": {
+                  "samples": 29,
+                  "median": 9.999999999999998
+                },
+                "approach_angle_deg": {
+                  "samples": 29,
+                  "median": 24.677308800868456
+                },
+                "paddle_forward_m_s": {
+                  "samples": 29,
+                  "median": 5.339655225289902
+                },
+                "landing_x_m": {
+                  "samples": 22,
+                  "median": 5.240151970194999
+                },
+                "landing_y_m": {
+                  "samples": 22,
+                  "median": 0.8323648960063029
+                }
+              },
+              "miss_closest_gap_m": {
+                "samples": 49,
+                "median": 0.47623999742056705
+              }
+            }
+          },
+          "episode_valid_return_count_a_ep_mean": 0.4666666666666667
+        },
+        "differences": {
+          "receiving": {
+            "k1": {
+              "difference": 0.17718469987474708,
+              "ci95": [
+                0.10181814911118742,
+                0.256350965327029
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "difference": 0.15011080065516907,
+              "ci95": [
+                0.0699524419859687,
+                0.2354189897112691
+              ],
+              "valid_draws": 10000
+            },
+            "crossed": {
+              "difference": 0.14432989690721648,
+              "ci95": [
+                0.08333333333333333,
+                0.21052631578947367
+              ],
+              "valid_draws": 10000
+            },
+            "landed_in": {
+              "difference": 0.010309278350515464,
+              "ci95": [
+                0.0,
+                0.03225806451612903
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            }
+          },
+          "serving": {
+            "k1": {
+              "difference": 0.14185185185185184,
+              "ci95": [
+                0.03179877500122699,
+                0.25235849056603776
+              ],
+              "valid_draws": 10000
+            },
+            "contact": {
+              "difference": 0.12407407407407406,
+              "ci95": [
+                0.01799379742018025,
+                0.2290980842436279
+              ],
+              "valid_draws": 10000
+            },
+            "crossed": {
+              "difference": 0.17444444444444446,
+              "ci95": [
+                0.08516307277628031,
+                0.26856712051841114
+              ],
+              "valid_draws": 10000
+            },
+            "landed_in": {
+              "difference": 0.10222222222222223,
+              "ci95": [
+                0.032272563825961886,
+                0.17708333333333334
+              ],
+              "valid_draws": 10000
+            },
+            "k2": {
+              "difference": 0.0,
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "valid_draws": 10000
+            }
+          }
+        }
+      }
+    }
+  }
+}
