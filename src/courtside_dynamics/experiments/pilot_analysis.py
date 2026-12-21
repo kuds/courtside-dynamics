@@ -24,23 +24,33 @@ PILOT_BAR = 0.5
 REPLICATION_BAR = 0.1
 
 
-def _interval(samples: np.ndarray) -> list[float]:
+def interval95(samples: np.ndarray) -> list[float]:
     return np.quantile(samples, [0.025, 0.975]).tolist()
 
 
-def analyze(name: str, episodes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def episode_draws() -> np.ndarray:
+    """Use identical episode indices for each arm of a matched comparison."""
+    rng = np.random.default_rng(BOOTSTRAP_SEED)
+    return rng.integers(EPISODES, size=(BOOTSTRAP_DRAWS, EPISODES))
+
+
+def analyze(
+    name: str, episodes: Sequence[Mapping[str, Any]], *, seed_start: int | None = None
+) -> dict[str, Any]:
     """Pool points for rates, then resample whole episodes for uncertainty.
 
     Episode totals are the unit of the bootstrap. For each replicate, sum the
     hit and point counts across all sampled episodes before taking their ratio.
     """
+    if seed_start is None:
+        seed_start = FRESH[name][0]
     if len(episodes) != EPISODES:
         raise ValueError(f"expected {EPISODES} fresh episodes")
     # Columns hold points, partial points, k=1 and k=2. Server A is serving.
     counts = np.zeros((EPISODES, 2, 4), dtype=np.int64)
     headline = np.zeros(EPISODES, dtype=np.float64)
     for i, ep in enumerate(episodes):
-        if ep["seed"] != FRESH[name][0] + i:
+        if ep["seed"] != seed_start + i:
             raise ValueError("unexpected fresh episode seed or order")
         if ep["stop_reason"] != "timeout" or ep["steps"] != HORIZON:
             raise ValueError("unsafe or short episode")
@@ -75,14 +85,13 @@ def analyze(name: str, episodes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             raise ValueError("invalid episode headline")
         headline[i] = conversions
 
-    rng = np.random.default_rng(BOOTSTRAP_SEED)
-    draws = rng.integers(EPISODES, size=(BOOTSTRAP_DRAWS, EPISODES))
+    draws = episode_draws()
     pooled = counts.sum(axis=0)
     bootstrap = counts[draws].sum(axis=1)
     result: dict[str, Any] = {
         "episodes": EPISODES,
         "episode_rally_returns_a_ep_mean": float(headline.mean()),
-        "headline_ci95": _interval(headline[draws].mean(axis=1)),
+        "headline_ci95": interval95(headline[draws].mean(axis=1)),
         "success_rate": float((headline >= 1).mean()),
     }
     for side, role in enumerate(("serving", "receiving")):
@@ -96,7 +105,7 @@ def analyze(name: str, episodes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             split[f"k{k}"] = {
                 "count": hits,
                 "rate": hits / total,
-                "ci95": _interval(distribution),
+                "ci95": interval95(distribution),
                 "valid_draws": int(valid.sum()),
             }
         result[role] = split
@@ -175,10 +184,10 @@ def forecast(benchmark: Mapping[str, Any]) -> dict[str, float]:
     }
 
 
-def summary(report: Mapping[str, Any]) -> str:
+def job_table(report: Mapping[str, Any], *, title: str) -> list[str]:
     """A reviewable decision sheet alongside the machine-readable evidence."""
     lines = [
-        f"# PaddleTennis PPO decision · {report['decision']}",
+        f"# {title} · {report['decision']}",
         "",
         report["recommendation"],
         "",
@@ -211,6 +220,11 @@ def summary(report: Mapping[str, Any]) -> str:
         lines.extend(
             ("", "Time is unavailable for " + ", ".join(report["missing_timing"]) + ".")
         )
+    return lines
+
+
+def summary(report: Mapping[str, Any]) -> str:
+    lines = job_table(report, title="PaddleTennis PPO decision")
     lines.extend(
         (
             "",

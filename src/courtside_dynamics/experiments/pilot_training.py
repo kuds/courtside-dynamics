@@ -76,16 +76,23 @@ def budget(name: str) -> int:
 
 def build_job(name: str, directory: Path) -> TrainConfig:
     """Use the PPO profile unchanged, including the recipe's training shaping."""
+    return ppo_job(
+        directory, seed=8_000_000 + JOBS.index(name) * 1_000, steps=budget(name)
+    )
+
+
+def ppo_job(directory: Path, *, seed: int, steps: int) -> TrainConfig:
+    """One CPU profile for the original pilot and its matched follow-ups."""
     return build_train_config(
         "PaddleTennis",
         algo="PPO",
         log_dir=str(directory),
-        seed=8_000_000 + JOBS.index(name) * 1_000,
+        seed=seed,
         n_envs=8,
         vec_env="dummy",
         eval_n_envs=1,
         require_device=None,
-        total_timesteps=budget(name),
+        total_timesteps=steps,
         eval_freq=EVAL_FREQ,
         n_eval_episodes=EPISODES,
         early_stop_patience=None,
@@ -120,8 +127,8 @@ def _profile(config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def registration() -> dict[str, Any]:
-    """Resolve the pre-training commitment using the trainer's actual config writer."""
+def pilot_allocations() -> tuple[dict[str, Any], set[int]]:
+    """Reserve the full pilot schedule, including the conditional jobs."""
     jobs = {}
     assigned: set[int] = set()
     for name in JOBS:
@@ -146,9 +153,19 @@ def registration() -> dict[str, Any]:
             "fresh_inclusive": FRESH.get(name),
         }
 
-    cfg = build_job(JOBS[1], Path("."))
+    return jobs, assigned
+
+
+def job_profile(cfg: TrainConfig) -> dict[str, Any]:
+    """Capture settings through the same config writer used during training."""
     with tempfile.TemporaryDirectory() as temporary:
-        profile = _profile(records.read_json_object(write_run_config(cfg, temporary)))
+        return _profile(records.read_json_object(write_run_config(cfg, temporary)))
+
+
+def ppo_registration() -> dict[str, Any]:
+    """Pin the corrected task, protocol, software and host for CPU PPO."""
+    cfg = build_job(JOBS[1], Path("."))
+    profile = job_profile(cfg)
     protocol = from_train_config(cfg, id="pilot")
     if profile["comparability_key"]["eval_protocol"] != {
         "id": "paddle-npoint@v4",
@@ -222,12 +239,20 @@ def registration() -> dict[str, Any]:
         and path.is_file()
     }
     return {
-        "schema": SCHEMA,
         "source_sha256": records.canonical_sha256(sources),
         "hardware": hardware,
         "profile": profile,
         "selection_rule_version": SELECTION_RULE_VERSION,
         "protocol_fingerprint": protocol.fingerprint,
+    }
+
+
+def registration() -> dict[str, Any]:
+    """Resolve the pre-training commitment using the trainer's actual config writer."""
+    jobs, _ = pilot_allocations()
+    return {
+        "schema": SCHEMA,
+        **ppo_registration(),
         "jobs": jobs,
         "analysis": {
             "episodes": pilot_analysis.EPISODES,
@@ -415,9 +440,9 @@ def verify_training(
     trace = records.read_json_object(directory / TRACE)
     protocol = protocol_for_run(directory)
     expected = plan["jobs"][name]
+    profile = expected["profile"] if "profile" in expected else plan["profile"]
     if (
-        records.canonical_sha256(_profile(config))
-        != records.canonical_sha256(plan["profile"])
+        records.canonical_sha256(_profile(config)) != records.canonical_sha256(profile)
         or protocol.fingerprint != plan["protocol_fingerprint"]
         or trace["plan_sha256"] != records.canonical_sha256(plan)
         or record["status"] != records.COMPLETED
