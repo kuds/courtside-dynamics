@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
@@ -18,23 +19,42 @@ from courtside_dynamics.training.paddle_diagnosis import (
 
 Policy = Callable[[np.ndarray], np.ndarray]
 Row = dict[str, Any]
+RECEIVING_GAIN = 0.25
 GAINS = {"75": 0.75, "50": 0.5, "25": 0.25}
 
 
-def _point(trace: EpisodeTrace, previous: EpisodeTrace | None) -> Row:
+def _point(
+    trace: EpisodeTrace,
+    previous: EpisodeTrace | None,
+    *,
+    changed_steps: int | None = None,
+) -> Row:
     """Cross-check the event-based landing against separate episode counters."""
     point = point_record(trace)
-    first = trace.episode_valid_return_count_a - trace.episode_rally_returns_a
+    returns = trace.episode_valid_return_count_a
+    later = trace.episode_rally_returns_a
     if previous is not None:
-        first -= (
-            previous.episode_valid_return_count_a - previous.episode_rally_returns_a
-        )
+        returns -= previous.episode_valid_return_count_a
+        later -= previous.episode_rally_returns_a
     if (
         point["termination"] in ("unsafe_physics", "nonfinite_state")
         or trace.episode_end not in (None, "timeout")
-        or first != point["first_return"]["landed_in"]
+        or returns - later != point["first_return"]["landed_in"]
     ):
         raise ValueError(f"unsafe or inconsistent point at step {trace.episode_step}")
+    if changed_steps is not None:
+        if changed_steps and trace.serve_side_is_policy:
+            raise ValueError("receiving treatment changed an A-served point")
+        # DOUBLE_HIT is a recontact by the last valid hitter. The rejected
+        # touch itself earns no entry in the shot ledger.
+        double = trace.termination == "double_hit"
+        if double and not trace.shots:
+            raise ValueError("double hit without a credited shot")
+        point.update(
+            changed_steps=changed_steps,
+            returns_a=returns,
+            double_hit_a=double and trace.shots[-1].hitter is CourtSide.A,
+        )
     return point
 
 
@@ -46,21 +66,41 @@ def _walk(
     gain: float,
     *,
     tape: list[tuple[np.ndarray, np.ndarray]] | None = None,
+    reference: list[tuple[np.ndarray, np.ndarray]] | None = None,
+    receiving_only: bool = False,
 ) -> Row:
-    changes = 0
+    changes: Counter[int] = Counter()
 
     def act(obs: np.ndarray) -> np.ndarray:
-        nonlocal changes
         action = policy(obs)
+        if reference is not None and not changes:
+            expected_obs, expected_action = reference[env.step_number]
+            if not np.array_equal(obs, expected_obs) or not np.array_equal(
+                action, expected_action
+            ):
+                raise ValueError(f"paired approach diverged at step {env.step_number}")
         if tape is not None:
             tape.append((obs.copy(), action.copy()))
-        scaled = scale_forward(obs, action, env._paddles[CourtSide.A], gain)
+        scaled = scale_forward(
+            obs,
+            action,
+            env._paddles[CourtSide.A],
+            gain,
+            receiving_only=receiving_only,
+        )
         if scaled[0] != action[0]:
-            changes += 1
+            changes[env._points_played] += 1
         return scaled
 
     traces, _ = run_episode(env, act, seed, first_server=server)
-    points = [_point(t, traces[i - 1] if i else None) for i, t in enumerate(traces)]
+    points = [
+        _point(
+            t,
+            traces[i - 1] if i else None,
+            changed_steps=changes[i] if receiving_only else None,
+        )
+        for i, t in enumerate(traces)
+    ]
     last = traces[-1]
     return {
         "seed": seed,
@@ -69,8 +109,18 @@ def _walk(
         "rally_returns_a": last.episode_rally_returns_a,
         "valid_return_count_a": last.episode_valid_return_count_a,
         "points": points,
-        "changed_steps": changes,
+        "changed_steps": changes.total(),
     }
+
+
+def receiving_pair(env: PaddleTennisEnv, policy: Policy, seed: int, server: str) -> Row:
+    """Match the initial feed and policy calls through the first changed target."""
+    tape: list[tuple[np.ndarray, np.ndarray]] = []
+    original = _walk(env, policy, seed, server, 1.0, tape=tape, receiving_only=True)
+    receiving = _walk(
+        env, policy, seed, server, RECEIVING_GAIN, reference=tape, receiving_only=True
+    )
+    return {"original": original, "receiving": receiving}
 
 
 def _branch(

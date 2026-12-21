@@ -2,23 +2,16 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ProcessPoolExecutor
-from contextlib import closing
-from functools import lru_cache, partial
-from multiprocessing import get_context
 from pathlib import Path
 
-from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.experiments import (
-    paddle_selection,
     pilot_analysis,
-    pilot_training,
     records,
-    selection_probe,
     serve_analysis,
     study_cli,
     swing_analysis,
     swing_replay,
+    swing_study,
 )
 from courtside_dynamics.experiments.pilot_analysis import EPISODES, HORIZON
 from courtside_dynamics.experiments.swing_replay import GAINS, Row
@@ -26,12 +19,7 @@ from courtside_dynamics.seed_ledger import (
     DIAGNOSIS_CALIBRATION,
     validate_diagnosis_seeds,
 )
-from courtside_dynamics.training.algos import CheckpointPolicy
-from courtside_dynamics.training.paddle_diagnosis import evaluation_kwargs
 
-EVIDENCE = Path("docs/paddle_selection_evidence")
-JOB = "straight-2"
-STEP = 983_040
 START = DIAGNOSIS_CALIBRATION[0]
 ARMS = ("100", *GAINS)
 
@@ -39,22 +27,9 @@ ARMS = ("100", *GAINS)
 def design() -> Row:
     """Pin the selected scheduled save, including its own observation statistics."""
     validate_diagnosis_seeds(START, EPISODES * 2)
-    report = records.read_json_object(EVIDENCE / "report.json")
-    name = f"{JOB}-{STEP}.json"
-    path = EVIDENCE / "fresh" / name
-    if report["jobs"][JOB]["selected"]["returns"] != STEP or report["fresh_sha256"][
-        name
-    ] != records.sha256_file(path):
-        raise ValueError("unexpected Phase 5D selection")
-    saved = records.read_json_object(path)
     return {
         "schema": "paddle-swing/1",
-        "source_report_sha256": records.sha256_file(EVIDENCE / "report.json"),
-        "job": JOB,
-        "step": STEP,
-        "run_id": saved["diagnosis"]["run_id"],
-        "policy": saved["policy"],
-        "normalizer": saved["normalizer"],
+        **swing_study.checkpoint_identity(),
         "isolated_start": START,
         "continuous_start": START + EPISODES,
         "episodes": EPISODES,
@@ -66,51 +41,8 @@ def design() -> Row:
     }
 
 
-def _checkpoint(train: Path) -> records.VerifiedCheckpoint:
-    source = design()
-    saved = selection_probe.checkpoint(train, STEP)
-    if (
-        saved.run_id != source["run_id"]
-        or saved.model_sha256 != source["policy"]
-        or saved.normalizer_sha256 != source["normalizer"]
-    ):
-        raise ValueError("unexpected checkpoint or normalizer")
-    return saved
-
-
 def _registration(study: Path) -> Row:
-    train = study / JOB / "train"
-    published = paddle_selection.EVIDENCE / JOB / "train" / records.SYNC_MANIFEST_NAME
-    if records.sha256_file(train / records.SYNC_MANIFEST_NAME) != records.sha256_file(
-        published
-    ):
-        raise ValueError("training manifest differs from published run")
-    paddle_selection.recount(EVIDENCE)
-    saved = _checkpoint(train)
-    runtime = pilot_training.ppo_registration()
-    profile = runtime.pop("profile")
-    if profile["versions"] != saved.config["versions"]:
-        raise ValueError("use the producing evaluation software versions")
-    return {
-        "design": design(),
-        "installed_sha": profile["git_sha"],
-        "versions": profile["versions"],
-        **runtime,
-    }
-
-
-@lru_cache(maxsize=1)
-def _policy(train: Path) -> CheckpointPolicy:
-    return CheckpointPolicy(_checkpoint(train), PaddleTennisEnv, algo="PPO")
-
-
-def _run_seed(study: Path, seed: int) -> Row:
-    policy = _policy(study / JOB / "train")
-    procedure = (
-        swing_replay.isolated if seed < START + EPISODES else swing_replay.continuous
-    )
-    with closing(PaddleTennisEnv(**evaluation_kwargs(policy.checkpoint.config))) as env:
-        return procedure(env, policy, seed, "ab"[(seed - START) % 2])
+    return swing_study.registration(study, design())
 
 
 def _expand(episode: Row) -> dict[str, list[Row]]:
@@ -216,12 +148,14 @@ def run(root: Path, study: Path, workers: int) -> Row:
     # Claim the experiment before the first rollout. Preserve failed attempts.
     with (root / "trials.json").open("x"):
         pass
-    with ProcessPoolExecutor(
-        max_workers=workers, mp_context=get_context("spawn")
-    ) as pool:
-        results = list(
-            pool.map(partial(_run_seed, study), range(START, START + 2 * EPISODES))
-        )
+    results = swing_study.measure(
+        study,
+        workers,
+        [
+            (swing_replay.isolated, range(START, START + EPISODES)),
+            (swing_replay.continuous, range(START + EPISODES, START + 2 * EPISODES)),
+        ],
+    )
     records.write_json_atomic(
         root / "trials.json",
         {

@@ -28,14 +28,19 @@ def interval95(samples: np.ndarray) -> list[float]:
     return np.quantile(samples, [0.025, 0.975]).tolist()
 
 
-def episode_draws() -> np.ndarray:
+def episode_draws(episodes: int | None = None) -> np.ndarray:
     """Use identical episode indices for each arm of a matched comparison."""
+    size = EPISODES if episodes is None else episodes
     rng = np.random.default_rng(BOOTSTRAP_SEED)
-    return rng.integers(EPISODES, size=(BOOTSTRAP_DRAWS, EPISODES))
+    return rng.integers(size, size=(BOOTSTRAP_DRAWS, size))
 
 
 def analyze(
-    name: str, episodes: Sequence[Mapping[str, Any]], *, seed_start: int | None = None
+    name: str,
+    episodes: Sequence[Mapping[str, Any]],
+    *,
+    seed_start: int | None = None,
+    draws: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Pool points for rates, then resample whole episodes for uncertainty.
 
@@ -44,15 +49,20 @@ def analyze(
     """
     if seed_start is None:
         seed_start = FRESH[name][0]
-    if len(episodes) != EPISODES:
-        raise ValueError(f"expected {EPISODES} fresh episodes")
+    size = EPISODES if draws is None else draws.shape[1]
+    if len(episodes) != size:
+        raise ValueError(f"expected {size} fresh episodes")
     # Columns hold points, partial points, k=1 and k=2. Server A is serving.
-    counts = np.zeros((EPISODES, 2, 4), dtype=np.int64)
-    headline = np.zeros(EPISODES, dtype=np.float64)
+    counts = np.zeros((size, 2, 4), dtype=np.int64)
+    headline = np.zeros(size, dtype=np.float64)
     for i, ep in enumerate(episodes):
-        if ep["seed"] != seed_start + i:
+        if type(ep["seed"]) is not int or ep["seed"] != seed_start + i:
             raise ValueError("unexpected fresh episode seed or order")
-        if ep["stop_reason"] != "timeout" or ep["steps"] != HORIZON:
+        if (
+            ep["stop_reason"] != "timeout"
+            or type(ep["steps"]) is not int
+            or ep["steps"] != HORIZON
+        ):
             raise ValueError("unsafe or short episode")
         end = possible_returns = 0
         for j, point in enumerate(ep["points"]):
@@ -85,11 +95,12 @@ def analyze(
             raise ValueError("invalid episode headline")
         headline[i] = conversions
 
-    draws = episode_draws()
+    if draws is None:
+        draws = episode_draws()
     pooled = counts.sum(axis=0)
     bootstrap = counts[draws].sum(axis=1)
     result: dict[str, Any] = {
-        "episodes": EPISODES,
+        "episodes": size,
         "episode_rally_returns_a_ep_mean": float(headline.mean()),
         "headline_ci95": interval95(headline[draws].mean(axis=1)),
         "success_rate": float((headline >= 1).mean()),
