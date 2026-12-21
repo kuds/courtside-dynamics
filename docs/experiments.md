@@ -45,7 +45,7 @@ reward-selected run's meta reads `"selected_by": "reward"`, with SB3's
 evaluation `best_model.zip` holds, since SB3 appends an evaluation to
 `evaluations.npz` before its new-best save runs, so after an interrupt
 inside that save the series' best is a step no file holds (an older
-reward-selected run has no meta: its best step is the series' best). An
+reward-selected run with no meta has no verified best step). An
 interrupt that lands
 between two renames leaves files of two saves: a meta whose sha256s no
 longer bind the files beside it, or, where no meta is on disk yet (a
@@ -66,6 +66,34 @@ index backfills), with the step the files hold; a reward-selected
 run's keys are `["mean_reward"]`. The summary's best evaluation and
 Best Checkpoint Evaluation section, the notebooks' best-checkpoint
 marker and the harness's best step all read the bound meta's step.
+
+### Loading a checkpoint
+
+Use `experiments.records.resolve_best_checkpoint(run_dir)` for the selected
+save or `resolve_checkpoint(model_path)` for an exact checkpoint. These
+return a `VerifiedCheckpoint` with the model path, optional normalizer,
+digests, recorded step, config, run ID and verification status. Pass
+`normalizer_path=` to check an explicit path. A best model can only use
+its matching best statistics. The final statistics belong to the final
+policy. Runs trained on raw observations need no observation normalizer.
+
+For a modern run keep `config.json`, `run_record.json`, `sync_manifest.json`
+and the files for the requested save together. The reader verifies the
+run ID, selected files and provenance against the manifest. It checks
+the recorded selection against the best metadata, or the evaluation
+snapshot against `snapshots/index.json`, and compares the step to the
+model's own counter. Unrelated output such as videos can be absent.
+For a partial sync, restore the original files from the producer before
+retrying. Creating a replacement manifest from the damaged copy would
+erase evidence of the mismatch.
+
+Some historical runs have binding best metadata but no run record.
+Those digests are still checked. For trusted historical files that
+lack producer bindings, explicitly set `allow_legacy=True` on the loader,
+`WarmStartConfig` or scoring call, or pass `--allow-legacy` on the CLI.
+These pairs are marked unverified. The option cannot override damaged
+metadata, a conflicting hash, an unbound selection or a missing modern
+manifest. Only load policies and pickles from a source you trust.
 
 The end-of-run `final_model.zip` and `vec_normalize.pkl` (the completed
 path's and both salvage paths') and every periodic checkpoint in
@@ -316,19 +344,12 @@ python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v3 \
     --which best,checkpoints --steps 100000,1000000,2000000 <run_dir>
 ```
 
-Every best model, snapshot and periodic checkpoint is scored (the
-August runs' `checkpoints/paddle_tennis_sac_<N>_steps.zip` with
-`paddle_tennis_sac_vecnormalize_<N>_steps.pkl` included), loaded through
-the algorithm the run recorded. Before anything is scored, the best and
-snapshot pairs are checked against the sha256s that bind them (the best
-model against its run record's verdict too), every model's zip is
-opened whole (every member's CRC) and checked against the run's
-recorded algorithm family, an unindexed snapshot file is named, and an
-in-loop protocol on another device than the scoring one is refused;
-checkpoints are hashed and recorded, since nothing binds them
-(`train()` writes them atomically now; one torn by an interrupt before
-it did, or truncated by a sync, is named as unreadable). One problem
-anywhere refuses the whole rescore before anything is scored. A
+The harness checks the requested saves before scoring any model. It
+verifies the bindings described above, opens every zip and checks its
+CRC and algorithm family. It also reports unindexed snapshot files.
+A failure stops the batch before it writes scores. To score trusted
+August periodic checkpoints without a manifest, pass `--allow-legacy`.
+Their rows carry `bindings_verified: false`. A
 snapshot the run failed to save (listed in the index's `failures`) is
 a gap in the series, not a problem: the CLI prints it as a `note`
 before the `select()` pick, and the notebook beside its verdict
@@ -345,14 +366,16 @@ unpaired run (the BallBalance, WallBall and humanoid recipes' default,
 and the August runs'): its in-loop stream continues across
 evaluations, and its confirmation block is a fresh block with no
 in-loop counterpart. The CLI's summary notes an unpaired run; a gated
-run is refused (above). A model outside a run directory needs its
-normalizer, or `raw_observations=True` (`probe --raw-observations`)
-for one trained without `VecNormalize`: nothing else says which. A full
+run is refused (above). A model outside a run directory requires explicit legacy mode, its
+algorithm and either the matching normalizer or `raw_observations=True`
+(`probe --raw-observations`) for a model trained on raw observations. A full
 PaddleTennis score costs about 2.6 CPU-minutes per artifact (30
 episodes of 1,500 steps on each of the two blocks).
 
 **Re-scoring a Drive runs folder: `notebooks/rescore_runs.ipynb`.** The
-Colab driver for design L3's re-scoring (a CPU runtime is enough). It
+Colab driver for design L3's re-scoring runs on CPU. Use an installed
+revision with checkpoint verification. Set `ALLOW_LEGACY = True` only
+for intentional rescoring of trusted unbound historical checkpoints. It
 indexes `training_runs/PaddleTennis/sac` (the run index above), picks
 the runs (by default every 2026-08 run that is not a stub and has a
 model, which must include the registered run `20260816_235141`), and

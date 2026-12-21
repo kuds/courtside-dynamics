@@ -70,16 +70,13 @@ def _steps(value: str) -> tuple[int, ...]:
     return steps
 
 
-def _in_loop_best(run_dir: Path) -> Any:
-    from courtside_dynamics.experiments.records import read_json_object
-    from courtside_dynamics.training.artifacts import locate_artifact
+def _in_loop_best(run_dir: Path) -> int | None:
+    from courtside_dynamics.experiments.records import resolve_best_checkpoint
 
-    meta = locate_artifact(run_dir, "best_model_meta")
-    if meta is None:
-        return None
     try:
-        return read_json_object(meta).get("timestep")
-    except ValueError:
+        return resolve_best_checkpoint(run_dir).step
+    except (OSError, ValueError):
+        # A snapshots-only rescore may have no trustworthy best for comparison.
         return None
 
 
@@ -110,7 +107,8 @@ def _summarize(rows: Sequence[Mapping[str, Any]], run_dir: Path | None) -> None:
         values = ", ".join(
             f"{key}={row['metrics'][key]:.4g}" for key in keys if key in row["metrics"]
         )
-        print(f"  {row['artifact']:<10} step {row['step']!s:>10}  {values}")
+        note = " (unverified legacy pair)" if row.get("bindings_verified") is False else ""
+        print(f"  {row['artifact']:<10} step {row['step']!s:>10}  {values}{note}")
     snapshots = [row for row in rows if row["artifact"] == "snapshot"]
     if snapshots and run_dir is not None:
         for gap in snapshot_gaps(run_dir):
@@ -167,6 +165,10 @@ def main(argv: list[str] | None = None) -> int:
         default=1,
         help="parallel evaluation workers for paired protocols (default: 1)",
     )
+    parser.add_argument(
+        "--allow-legacy", action="store_true",
+        help="permit historical artifacts without producer bindings, never invalid modern saves",
+    )
     args = parser.parse_args(argv)
     try:
         written = rescore(
@@ -177,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             blocks=args.blocks,
             seed_start=args.seed_start,
             steps=args.steps,
+            allow_legacy=args.allow_legacy,
             n_envs=args.n_envs,
         )
     except (OSError, KeyError, ValueError) as error:

@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import pickle
 import subprocess
 
@@ -50,11 +49,14 @@ import numpy as np
 
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide
+from courtside_dynamics.experiments.records import sha256_file
 from courtside_dynamics.training.paddle_diagnosis import native_checkpoint_policy
 
 try:
+    from tools._checkpoint import add_checkpoint_arguments
     from tools._seed_ledger import refuse_reserved
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
+    from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
     from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
 
 SCHEMA = "k2-drill-library-v0"
@@ -66,14 +68,6 @@ SCHEMA = "k2-drill-library-v0"
 # library's own source block, so the default reproduces that library;
 # any other harvest draws only from unconsumed scratch.
 _REGISTERED_LIBRARY_BLOCK = (9030, 9099)
-
-
-def _sha256(path: str) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _git_sha() -> str:
@@ -144,14 +138,17 @@ def _snapshot_env(env: PaddleTennisEnv, obs: np.ndarray) -> dict:
 
 def harvest(
     model_path: str,
-    vec_normalize_path: str,
+    vec_normalize_path: str | None,
     seed_start: int,
     episodes: int,
     continuation_steps: int,
     *,
     algo: str | None = None,
+    allow_legacy: bool = False,
 ) -> dict:
-    policy = native_checkpoint_policy(model_path, vec_normalize_path, algo=algo)
+    policy = native_checkpoint_policy(
+        model_path, vec_normalize_path, algo=algo, allow_legacy=allow_legacy
+    )
     env = PaddleTennisEnv(
         episode_len=1500,
         court_style="diagnostic",
@@ -276,8 +273,9 @@ def harvest(
         "schema": SCHEMA,
         "git_sha": _git_sha(),
         "model_path": model_path,
-        "model_sha256": _sha256(model_path),
-        "vec_normalize_sha256": _sha256(vec_normalize_path),
+        "model_sha256": policy.checkpoint.model_sha256,
+        "vec_normalize_sha256": policy.checkpoint.normalizer_sha256,
+        "checkpoint_verified": policy.checkpoint.verified,
         "seed_start": seed_start,
         "episodes": episodes,
         "continuation_steps": continuation_steps,
@@ -289,14 +287,7 @@ def harvest(
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--model", required=True)
-    parser.add_argument("--vec-normalize", required=True)
-    parser.add_argument(
-        "--algo",
-        default=None,
-        help="algorithm that trained --model (default: the one its run's "
-        "config.json records; required for a checkpoint outside its run)",
-    )
+    add_checkpoint_arguments(parser, required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--seed-start", type=int, default=9030)
     parser.add_argument("--episodes", type=int, default=70)
@@ -312,6 +303,7 @@ def main(argv: list[str] | None = None) -> None:
         args.episodes,
         args.continuation_steps,
         algo=args.algo,
+        allow_legacy=args.allow_legacy,
     )
     with open(args.out, "wb") as f:
         pickle.dump(library, f)
@@ -319,7 +311,7 @@ def main(argv: list[str] | None = None) -> None:
     print(
         f"library written: {args.out}  ({n} entries from {args.episodes} "
         f"episodes, {n / max(args.episodes, 1):.2f}/episode; "
-        f"sha {_sha256(args.out)[:12]})"
+        f"sha {sha256_file(args.out)[:12]})"
     )
 
 

@@ -1807,14 +1807,11 @@ def _assert_unbound_best(log_dir: Path, *parts: str) -> dict[str, Any]:
         verify_best_checkpoint_pair(log_dir)
     artifacts, problems = run_artifacts(log_dir, ("best",))
     assert artifacts == []
-    # The harness checks a meta's bindings before the record's verdict.
-    [problem] = problems
-    prefix = f"{log_dir.name}: best model not scored: "
-    assert problem.startswith(prefix)
-    detail = problem[len(prefix):]
-    assert detail == f"the run record marks it unbound ({reason})" or (
-        detail.startswith("best_model_meta.json does not bind") and detail in reason
-    ), detail
+    # The same producer verdict is surfaced by every reader.
+    assert problems == [
+        f"{log_dir.name}: best model not scored: run_record.json marks the "
+        f"best model unbound ({reason})"
+    ]
     return record
 
 

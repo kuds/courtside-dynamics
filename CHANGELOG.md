@@ -18,6 +18,12 @@ Within the unreleased PaddleTennis itself there are two eras: the
 initial volley-rules freeze and the ground-rules amendment that
 supersedes it (see the ground-rules bullet).
 
+- **Checkpoint verification.** Warm starts, offline evaluation, probes,
+  replay and best-checkpoint markers share the saved model and normalizer
+  checks. Modern runs require the original record and manifest. Historical
+  pairs without producer hashes require explicit legacy mode. See
+  [loading a checkpoint](docs/experiments.md#loading-a-checkpoint).
+
 - **Track 2.2 correctness bug closures (2026-12-11).** All 22 `golden_digest.py`
   env streams and all 96 `recipe_snapshot.json` resolutions remain bit-for-bit
   unchanged on healthy trajectories.
@@ -32,7 +38,7 @@ supersedes it (see the ground-rules bullet).
     training env (`artifacts-demo-1`), and checks `0 <= confirm_step < steps`
     for `demo_window="to_confirm"`. `_prepare_warm_start` validates
     `best_model_meta.json` bindings (`best_model_meta_unbound`) and
-    `run_record.json`'s `selection.unbound` (`train-4`). Pre-flight validation
+    `run_record.json`'s `selection.bindings` and `selection.unbound_reason` (`train-4`). Pre-flight validation
     now catches invalid `early_stop_patience`, `early_stop_degenerate_evals`,
     `degenerate_guard_keys`, `checkpoint_diagnosis` (`seed_start < 0` / bools),
     and `ladder_certification` specs before writing `config.json`.

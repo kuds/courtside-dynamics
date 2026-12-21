@@ -469,6 +469,51 @@ def test_selective_vec_normalize_round_trip_and_pickle(tmp_path):
         normalizer.close()
 
 
+def _save_warm_start_source(source_dir, cfg, model):
+    """Use the reward writer for the synthetic policies and running stats."""
+    from types import SimpleNamespace
+
+    from courtside_dynamics.training.train import _SaveBestOnNewBest
+
+    writer = _SaveBestOnNewBest(
+        str(source_dir / "best_model.zip"),
+        str(source_dir / "best_vec_normalize.pkl"),
+        meta_path=str(source_dir / "best_model_meta.json"),
+    )
+    writer.parent = SimpleNamespace(best_mean_reward=0.0)
+    writer.init_callback(model)
+    writer.on_step()
+    write_run_config(cfg, str(source_dir))
+    update_run_config_with_model(model, str(source_dir))
+    _record_warm_start_source(source_dir)
+
+
+def _record_warm_start_source(source_dir):
+    """Bind the source fixture's layout and observation profile to its record."""
+    from courtside_dynamics.experiments import records
+    from courtside_dynamics.training.artifacts import locate_artifact
+
+    config = records.read_json_object(source_dir / "config.json")
+    meta_path = locate_artifact(source_dir, "best_model_meta")
+    record = records.build_run_record(
+        config,
+        run_id=source_dir.name,
+        created_at=records.utc_now(),
+        status=records.COMPLETED,
+        best_model_meta=records.read_json_object(meta_path),
+        best_model_dir=os.path.dirname(meta_path),
+        artifacts=[
+            {
+                "name": name,
+                "path": os.path.relpath(locate_artifact(source_dir, name), source_dir),
+            }
+            for name in ("config", *sorted(records.BEST_MODEL_ARTIFACTS))
+        ],
+    )
+    records.write_run_record(source_dir, record)
+    records.write_sync_manifest(source_dir)
+
+
 def _make_ppo_warm_start_source(tmp_path, *, excluded_indices=(0,)):
     source_dir = tmp_path / "source"
     source_dir.mkdir()
@@ -513,10 +558,7 @@ def _make_ppo_warm_start_source(tmp_path, *, excluded_indices=(0,)):
     normalizer.ret_rms.mean = np.asarray(9.0)
     normalizer.ret_rms.var = np.asarray(4.0)
     normalizer.ret_rms.count = 55.0
-    model.save(source_dir / "best_model.zip")
-    normalizer.save(source_dir / "best_vec_normalize.pkl")
-    write_run_config(source_cfg, str(source_dir))
-    update_run_config_with_model(model, str(source_dir))
+    _save_warm_start_source(source_dir, source_cfg, model)
     source_state = {
         name: value.detach().cpu().clone()
         for name, value in model.policy.state_dict().items()
@@ -622,6 +664,8 @@ def test_train_warm_starts_policy_only_and_records_provenance(tmp_path):
     config = json.loads((target_dir / "config.json").read_text())
     initialization = config["initialization"]
     assert initialization["mode"] == "policy_and_observation_stats"
+    assert initialization["source"]["checkpoint_verified"] is True
+    assert config["train_config"]["warm_start"]["allow_legacy"] is False
     assert initialization["optimizer_state_transferred"] is False
     assert initialization["reward_statistics_reset"] is True
     assert initialization["normalize_obs_excluded_indices"] == [0]
@@ -678,10 +722,7 @@ def _make_sac_warm_start_source(
         first_parameter = next(model.policy.parameters())
         first_parameter.fill_(0.125)
         model.log_ent_coef.fill_(log_ent_coef)
-    model.save(source_dir / "best_model.zip")
-    normalizer.save(source_dir / "best_vec_normalize.pkl")
-    write_run_config(source_cfg, str(source_dir))
-    update_run_config_with_model(model, str(source_dir))
+    _save_warm_start_source(source_dir, source_cfg, model)
     source_state = {
         name: value.detach().cpu().clone()
         for name, value in model.policy.state_dict().items()
@@ -947,6 +988,8 @@ def test_warm_start_enforces_expected_artifact_sha256(tmp_path):
 
 
 def test_warm_start_config_validates_new_fields(tmp_path):
+    with pytest.raises(TypeError, match="allow_legacy"):
+        WarmStartConfig("some_dir", allow_legacy="false")  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="transfer_log_ent_coef"):
         WarmStartConfig("some_dir", transfer_log_ent_coef=1)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="unknown artifact"):
@@ -986,10 +1029,9 @@ def test_prepare_warm_start_resolves_new_layout_source(tmp_path):
     source_dir, env_fn, _source_state = _make_ppo_warm_start_source(tmp_path)
     model_subdir = source_dir / "model"
     model_subdir.mkdir()
-    (source_dir / "best_model.zip").rename(model_subdir / "best_model.zip")
-    (source_dir / "best_vec_normalize.pkl").rename(
-        model_subdir / "best_vec_normalize.pkl"
-    )
+    for name in ("best_model.zip", "best_vec_normalize.pkl", "best_model_meta.json"):
+        (source_dir / name).rename(model_subdir / name)
+    _record_warm_start_source(source_dir)
 
     cfg = TrainConfig(
         env_fn=env_fn,
@@ -1050,6 +1092,7 @@ def test_warm_start_setup_failure_closes_every_constructed_env(tmp_path):
     # normalizer's real clip_obs=10 so loading fails after train/eval envs exist.
     source_config["train_config"]["clip_obs"] = 5.0
     source_config_path.write_text(json.dumps(source_config))
+    _record_warm_start_source(source_dir)
 
     constructed: set[int] = set()
     closed: set[int] = set()
@@ -2506,6 +2549,7 @@ def _rewrite_source_observation_names(source_dir, names, *, keep_names=True):
         else:
             config["env"].pop("observation_names", None)
     config_path.write_text(json.dumps(config))
+    _record_warm_start_source(source_dir)
 
 
 def _sac_warm_start_target(
@@ -2559,16 +2603,29 @@ def test_warm_start_refuses_a_same_shape_observation_layout_change(tmp_path):
 def test_warm_start_from_a_pre_fingerprint_source_keeps_the_shape_check(
     tmp_path, capsys
 ):
-    """Every run directory written before the fingerprint existed lacks
-    it; those still warm-start on the shape check, with a notice."""
+    """A pre-binding run needs explicit opt-in and retains the shape check."""
     source_dir, env_fn, _ = _make_sac_warm_start_source(tmp_path)
     _rewrite_source_observation_names(source_dir, None)
+    for name in ("run_record.json", "sync_manifest.json", "best_model_meta.json"):
+        (source_dir / name).unlink()
+    path = source_dir / "config.json"
+    legacy = json.loads(path.read_text())
+    legacy.pop("comparability_key")
+    legacy["train_config"].pop("snapshot_evals")
+    path.write_text(json.dumps(legacy))
     target_dir = tmp_path / "target"
-    train(_sac_warm_start_target(env_fn, source_dir, target_dir))
+    target = _sac_warm_start_target(env_fn, source_dir, target_dir)
+    with pytest.raises(ValueError, match="allow_legacy"):
+        train(target)
+    assert not target_dir.exists()
+    target.warm_start = WarmStartConfig(source_dir, allow_legacy=True)
+    train(target)
     assert "predates the observation fingerprint" in capsys.readouterr().out
     config = json.loads((target_dir / "config.json").read_text())
     initialization = config["initialization"]
     assert initialization["observation_fingerprint"] == "source_lacks_fingerprint"
+    assert initialization["source"]["checkpoint_verified"] is False
+    assert config["train_config"]["warm_start"]["allow_legacy"] is True
 
 
 class _CaptureWarmup(BaseCallback):
@@ -4420,7 +4477,7 @@ def test_ppo_trains_identically_on_subproc_workers(tmp_path):
 def _write_recorded_algo(run_dir, algo) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "config.json").write_text(
-        json.dumps({"train_config": {"algo": algo}})
+        json.dumps({"train_config": {"algo": algo, "normalize_obs": False}})
     )
 
 
@@ -4566,10 +4623,12 @@ def test_notebook_best_model_loader_follows_the_record(tmp_path):
 
     _saved_model(PPO, tmp_path / "model" / "best_model.zip", n_steps=8, batch_size=8)
     _write_recorded_algo(tmp_path, "PPO")
-    assert type(_load_best_model(str(tmp_path))) is PPO
-    assert type(_load_best_model(str(tmp_path), "ppo")) is PPO
+    with pytest.raises(ValueError, match="allow_legacy"):
+        _load_best_model(str(tmp_path))
+    assert type(_load_best_model(str(tmp_path), allow_legacy=True)) is PPO
+    assert type(_load_best_model(str(tmp_path), "ppo", allow_legacy=True)) is PPO
     with pytest.raises(ValueError, match="does not match"):
-        _load_best_model(str(tmp_path), "SAC")
+        _load_best_model(str(tmp_path), "SAC", allow_legacy=True)
     default = _inspect.signature(record_best_model_video).parameters["algo"]
     assert default.default is None
 
@@ -5759,105 +5818,100 @@ def test_paired_subproc_eval_matches_single_worker_end_to_end(tmp_path):
             )
 
 
-def test_warm_start_refuses_unbound_best_model_meta_and_run_record(tmp_path):
-    """train-4: _prepare_warm_start verifies best_model_meta.json sha256
-    bindings (and run_record.json selection.unbound) before launching."""
-    src_dir = tmp_path / "source"
-    train(
-        TrainConfig(
-            env_fn=lambda: BallBalanceEnv(episode_len=30),
-            algo="PPO",
-            total_timesteps=64,
-            log_dir=str(src_dir),
-            n_envs=1,
-            seed=0,
-            eval_freq=32,
-            checkpoint_freq=0,
-            video_freq=0,
-            record_video=False,
-            normalize_obs=True,
-            normalize_reward=False,
-            n_eval_episodes=1,
-            info_dict_eval=False,
-            model_kwargs={
-                "n_steps": 32,
-                "batch_size": 16,
-                "n_epochs": 1,
-                "policy_kwargs": {"net_arch": [8, 8]},
-                "device": "cpu",
-            },
-        )
-    )
-    # Tamper best_model.zip bytes so best_model_meta.json no longer binds it.
-    best_model = src_dir / "model" / "best_model.zip"
-    original_bytes = best_model.read_bytes()
-    best_model.write_bytes(original_bytes + b"tampered")
-    target_dir = tmp_path / "target_unbound_meta"
-    with pytest.raises(ValueError, match="unbound"):
-        train(
-            TrainConfig(
-                env_fn=lambda: BallBalanceEnv(episode_len=30),
-                algo="PPO",
-                total_timesteps=32,
-                log_dir=str(target_dir),
-                n_envs=1,
-                seed=1,
-                eval_freq=32,
-                checkpoint_freq=0,
-                video_freq=0,
-                record_video=False,
-                normalize_obs=True,
-                normalize_reward=False,
-                n_eval_episodes=1,
-                info_dict_eval=False,
-                warm_start=WarmStartConfig(source_run_dir=str(src_dir)),
-                model_kwargs={
-                    "n_steps": 32,
-                    "batch_size": 16,
-                    "n_epochs": 1,
-                    "policy_kwargs": {"net_arch": [8, 8]},
-                    "device": "cpu",
-                },
-            )
-        )
-    assert not (target_dir / "config.json").exists()
+@pytest.mark.parametrize(
+    "case",
+    ["intact", "interrupted", "tampered", "swapped", "wrong_step", "unlisted"],
+)
+def test_warm_start_checks_the_trainers_own_best_save(tmp_path, monkeypatch, case):
+    """Only the complete save may initialize a second run, even when the
+    interrupted writer managed to publish both files before its metadata."""
+    from courtside_dynamics.experiments import records
 
-    # Restore best_model.zip, delete meta, and flag selection.unbound in run_record.json.
-    best_model.write_bytes(original_bytes)
-    (src_dir / "model" / "best_model_meta.json").unlink()
-    record_path = src_dir / "run_record.json"
-    record = json.loads(record_path.read_text())
-    record["selection"] = {"unbound": "interrupted between renames"}
-    record_path.write_text(json.dumps(record))
-    target_dir2 = tmp_path / "target_unbound_record"
-    with pytest.raises(ValueError, match="unbound"):
-        train(
-            TrainConfig(
-                env_fn=lambda: BallBalanceEnv(episode_len=30),
-                algo="PPO",
-                total_timesteps=32,
-                log_dir=str(target_dir2),
-                n_envs=1,
-                seed=1,
-                eval_freq=32,
-                checkpoint_freq=0,
-                video_freq=0,
-                record_video=False,
-                normalize_obs=True,
-                normalize_reward=False,
-                n_eval_episodes=1,
-                info_dict_eval=False,
-                warm_start=WarmStartConfig(source_run_dir=str(src_dir)),
-                model_kwargs={
-                    "n_steps": 32,
-                    "batch_size": 16,
-                    "n_epochs": 1,
-                    "policy_kwargs": {"net_arch": [8, 8]},
-                    "device": "cpu",
-                },
-            )
-        )
-    assert not (target_dir2 / "config.json").exists()
+    src_dir = tmp_path / "source"
+    target_dir = tmp_path / "target"
+    kwargs = dict(
+        env_fn=lambda: BallBalanceEnv(episode_len=30),
+        algo="PPO",
+        total_timesteps=32,
+        n_envs=1,
+        seed=0,
+        eval_freq=32,
+        checkpoint_freq=0,
+        video_freq=0,
+        record_video=False,
+        normalize_obs=True,
+        normalize_reward=False,
+        n_eval_episodes=1,
+        info_dict_eval=False,
+        model_kwargs={
+            "n_steps": 32,
+            "batch_size": 16,
+            "n_epochs": 1,
+            "policy_kwargs": {"net_arch": [8, 8]},
+            "device": "cpu",
+        },
+    )
+    best = src_dir / "model"
+    meta_path = best / "best_model_meta.json"
+    with monkeypatch.context() as patch:
+        if case == "interrupted":
+            replace = os.replace
+
+            def interrupt_before_meta(source, target):
+                if target == meta_path:
+                    raise KeyboardInterrupt
+                replace(source, target)
+
+            patch.setattr(os, "replace", interrupt_before_meta)
+        train(TrainConfig(log_dir=str(src_dir), **kwargs))
+
+    target = TrainConfig(
+        log_dir=str(target_dir), warm_start=WarmStartConfig(src_dir), **kwargs
+    )
+    model = best / "best_model.zip"
+    normalizer = best / "best_vec_normalize.pkl"
+    if case == "intact":
+        train(target)
+        result = json.loads((target_dir / "config.json").read_text())
+        source = result["initialization"]["source"]
+        assert source["model_num_timesteps"] == 32
+        record = records.read_json_object(src_dir / "run_record.json")
+        assert source["run_id"] == record["run_id"]
+        assert source["checkpoint_verified"] is True
+        return
+    if case == "interrupted":
+        selection = json.loads((src_dir / "run_record.json").read_text())["selection"]
+        assert selection["bindings"] == records.BINDINGS_UNBOUND
+        assert model.exists() and normalizer.exists() and not meta_path.exists()
+        reason = "unbound"
+    elif case == "tampered":
+        model.write_bytes(model.read_bytes() + b"tampered")
+        reason = "best_model.zip"
+    elif case == "swapped":
+        other = tmp_path / "other"
+        train(TrainConfig(log_dir=str(other), **{**kwargs, "seed": 7}))
+        normalizer.write_bytes((other / "model" / normalizer.name).read_bytes())
+        reason = "best_vec_normalize.pkl"
+    else:
+        meta = json.loads(meta_path.read_text())
+        if case == "wrong_step":
+            meta["timestep"] += 32
+            reason = "step"
+        else:
+            del meta["artifacts"][normalizer.name]
+            reason = "normalizer|best_vec_normalize.pkl"
+        records.write_json_atomic(meta_path, meta)
+        run_id = records.read_json_object(src_dir / "run_record.json")["run_id"]
+        records.write_sync_manifest(src_dir, run_id=run_id)
+
+    with pytest.raises(ValueError, match=reason) as exc:
+        train(target)
+    if case == "interrupted":
+        assert selection["unbound_reason"] in str(exc.value)
+        target.warm_start = WarmStartConfig(src_dir, allow_legacy=True)
+        with pytest.raises(ValueError, match="unbound"):
+            train(target)
+    assert not target_dir.exists()
 
 
 @pytest.mark.parametrize(

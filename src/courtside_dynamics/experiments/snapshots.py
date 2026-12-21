@@ -267,10 +267,16 @@ def _entry_from_dict(raw: Any, where: str) -> SnapshotEntry:
         return path, digest
 
     model_path, model_digest = _file(model, "model")
+    if model_path != model_file_name(timestep):
+        raise ValueError(f"{where}: {model_path} disagrees with timestep {timestep}")
     normalizer_path: str | None = None
     normalizer_digest: str | None = None
     if normalizer is not None:
         normalizer_path, normalizer_digest = _file(normalizer, "normalizer")
+        if normalizer_path != normalizer_file_name(timestep):
+            raise ValueError(
+                f"{where}: {normalizer_path} disagrees with timestep {timestep}"
+            )
     return SnapshotEntry(
         timestep=timestep,
         n_updates=n_updates,
@@ -348,6 +354,23 @@ def snapshot_unbound(directory: str | os.PathLike[str], entry: SnapshotEntry) ->
             f"{entry.timestep} steps: " + ", ".join(problems)
         )
     return None
+
+
+def resolve_snapshot_entry(model: Path, *, run_id: str | None) -> SnapshotEntry:
+    """Require an indexed pair from the same run, even for direct scoring."""
+    index = read_snapshot_index(model.parent)
+    if not run_id or index.run_id != run_id:
+        raise ValueError(
+            f"snapshots/index.json run_id {index.run_id!r} does not match "
+            f"run_record.json run_id {run_id!r}"
+        )
+    for entry in index.entries:
+        if entry.model == model.name:
+            problem = snapshot_unbound(model.parent, entry)
+            if problem:
+                raise ValueError(problem)
+            return entry
+    raise ValueError(f"{model.name} is not bound by snapshots/index.json")
 
 
 def unindexed_files(

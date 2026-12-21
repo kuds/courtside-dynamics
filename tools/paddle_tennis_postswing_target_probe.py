@@ -72,8 +72,10 @@ from courtside_dynamics.training.paddle_diagnosis import (
 )
 
 try:
+    from tools._checkpoint import add_checkpoint_arguments
     from tools._seed_ledger import refuse_reserved
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
+    from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
     from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
 
 PROBE_SEED_START = 5200
@@ -197,6 +199,7 @@ def run_probe(
     hold_shaping: float = 0.0,
     hold_shaping_travel: float = 4.0,
     algo: str | None = None,
+    allow_legacy: bool = False,
 ) -> list[WindowRecord]:
     policy: Callable[[np.ndarray], np.ndarray]
     if model_path is None:
@@ -206,10 +209,8 @@ def run_probe(
 
         policy = scripted_ground_opponent
     else:
-        if vec_normalize_path is None:
-            raise ValueError("vec_normalize_path is required alongside model_path")
         policy = native_checkpoint_policy(
-            model_path, vec_normalize_path, algo=algo
+            model_path, vec_normalize_path, algo=algo, allow_legacy=allow_legacy
         )
     env = PaddleTennisEnv(
         episode_len=1500,
@@ -312,14 +313,7 @@ def _summarize(name: str, group: list[WindowRecord]) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", default=None)
-    parser.add_argument("--vec-normalize", default=None)
-    parser.add_argument(
-        "--algo",
-        default=None,
-        help="algorithm that trained --model (default: the one its run's "
-        "config.json records; required for a checkpoint outside its run)",
-    )
+    add_checkpoint_arguments(parser)
     parser.add_argument(
         "--oracle",
         action="store_true",
@@ -334,9 +328,9 @@ def main() -> None:
     parser.add_argument("--json", default=None, help="write summaries to this path")
     args = parser.parse_args()
     if args.oracle == (args.model is not None):
-        raise SystemExit("pass exactly one of --oracle or --model/--vec-normalize")
-    if args.model is not None and args.vec_normalize is None:
-        raise SystemExit("--model requires --vec-normalize")
+        raise SystemExit("pass exactly one of --oracle or --model")
+    if args.vec_normalize and not args.model:
+        raise SystemExit("--vec-normalize requires --model")
     refuse_reserved(args.seed_start, args.episodes, allow=(_DIAGNOSIS_BLOCK,))
 
     windows = run_probe(
@@ -347,6 +341,7 @@ def main() -> None:
         hold_shaping=args.hold_shaping,
         hold_shaping_travel=args.hold_shaping_travel,
         algo=args.algo,
+        allow_legacy=args.allow_legacy,
     )
     groups = {
         "all": windows,

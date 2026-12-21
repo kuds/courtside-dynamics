@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import json
 import pickle
 import subprocess
@@ -48,15 +47,13 @@ from courtside_dynamics.envs._paddle_court import (
 )
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide, RallyStateMachine
+from courtside_dynamics.experiments.records import sha256_file
 from courtside_dynamics.training.paddle_diagnosis import native_checkpoint_policy
 
-
-def _sha256(path: str) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+try:
+    from tools._checkpoint import add_checkpoint_arguments
+except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
+    from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
 
 
 def _git_sha() -> str:
@@ -296,14 +293,7 @@ def run_arm(arm: str, library: dict, policy, max_steps: int, reset_seed: int) ->
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--library", required=True)
-    parser.add_argument("--model", default=None)
-    parser.add_argument("--vec-normalize", default=None)
-    parser.add_argument(
-        "--algo",
-        default=None,
-        help="algorithm that trained --model (default: the one its run's "
-        "config.json records; required for a checkpoint outside its run)",
-    )
+    add_checkpoint_arguments(parser)
     parser.add_argument("--arm", choices=("feed", "full", "both"), default="both")
     parser.add_argument(
         "--policy", choices=("checkpoint", "oracle"), default="checkpoint"
@@ -318,14 +308,17 @@ def main() -> None:
     if library.get("schema") != "k2-drill-library-v0":
         raise SystemExit(f"unknown library schema: {library.get('schema')!r}")
     policy: Callable[[np.ndarray], np.ndarray]
+    checkpoint = None
     if args.policy == "oracle":
         policy = scripted_ground_opponent
     else:
-        if not (args.model and args.vec_normalize):
-            raise SystemExit("--model and --vec-normalize required for checkpoint policy")
-        policy = native_checkpoint_policy(
-            args.model, args.vec_normalize, algo=args.algo
+        if not args.model:
+            raise SystemExit("--model required for checkpoint policy")
+        loaded = native_checkpoint_policy(
+            args.model, args.vec_normalize, algo=args.algo, allow_legacy=args.allow_legacy
         )
+        checkpoint = loaded.checkpoint
+        policy = loaded
 
     arms = ("feed", "full") if args.arm == "both" else (args.arm,)
     results = []
@@ -339,12 +332,11 @@ def main() -> None:
         payload = {
             "library_schema": library["schema"],
             "library_path": args.library,
-            "library_sha256": _sha256(args.library),
+            "library_sha256": sha256_file(args.library),
             "library_git_sha": library.get("git_sha"),
-            "model_sha256": _sha256(args.model) if args.model else None,
-            "vec_normalize_sha256": (
-                _sha256(args.vec_normalize) if args.vec_normalize else None
-            ),
+            "model_sha256": checkpoint.model_sha256 if checkpoint else None,
+            "vec_normalize_sha256": checkpoint.normalizer_sha256 if checkpoint else None,
+            "checkpoint_verified": checkpoint.verified if checkpoint else None,
             "tool_git_sha": _git_sha(),
             "policy": args.policy,
             "max_steps": args.max_steps,

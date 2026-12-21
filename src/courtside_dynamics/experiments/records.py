@@ -51,6 +51,7 @@ import hashlib
 import json
 import os
 import re
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -914,6 +915,327 @@ def _manifest_entries(
             raise ValueError(f"{path} is listed twice")
         entries[path] = (size, digest)
     return entries
+
+
+@dataclass(frozen=True)
+class VerifiedCheckpoint:
+    """The exact files a reader may use, with their measured digests.
+
+    ``verified=False`` is only possible with explicit historical input.
+    It means that the original producer did not bind the pair.
+    """
+
+    model: Path
+    normalizer: Path | None
+    model_sha256: str
+    normalizer_sha256: str | None
+    config: dict[str, Any]
+    step: int | None
+    verified: bool
+    meta: dict[str, Any] | None = None
+    n_updates: int | None = None
+    run_id: str | None = None
+
+
+def check_checkpoint_environment(config: Mapping[str, Any], env: Any) -> None:
+    """Check the task and named observation layout, even at equal widths."""
+    from courtside_dynamics.training.artifacts import (
+        env_observation_names,
+        observation_fingerprint_mismatch,
+    )
+
+    recorded = _mapping(config.get("env"))
+    cls = env if isinstance(env, type) else type(env)
+    expected = recorded.get("class")
+    if expected and expected != cls.__name__:
+        raise ValueError(
+            f"checkpoint trained on {expected}, incompatible with {cls.__name__}"
+        )
+    digest = recorded.get("observation_names_sha256")
+    names = (
+        getattr(cls, "observation_names", None)
+        if isinstance(env, type)
+        else env_observation_names(env)
+    )
+    if digest is None:
+        if names and "snapshot_evals" in _mapping(config.get("train_config")):
+            raise ValueError("modern run lacks an observation_names_sha256 fingerprint")
+        return
+    if not isinstance(digest, str) or not isinstance(names, (list, tuple)):
+        raise ValueError(f"cannot verify {cls.__name__} observation layout")
+    problem = observation_fingerprint_mismatch(
+        recorded_sha256=digest,
+        recorded_names=recorded.get("observation_names"),
+        actual_names=names,
+    )
+    if problem:
+        raise ValueError(f"checkpoint has another observation layout: {problem}")
+
+
+def _check_model_step(model: Path, step: int | None) -> None:
+    """Read SB3's plain JSON counter without loading the policy or pickles."""
+    if step is None:
+        return
+    if type(step) is not int or step < 0:
+        raise ValueError(f"invalid checkpoint timestep {step!r}")
+    try:
+        with zipfile.ZipFile(model) as archive:
+            data = json.loads(archive.read("data"))
+    except zipfile.BadZipFile as error:
+        raise ValueError(
+            f"{model.parent.name}/{model.name} is not a readable zip "
+            f"(BadZipFile: {error}): torn or truncated"
+        ) from error
+    except (KeyError, ValueError) as error:
+        raise ValueError(f"{model.name}: cannot read SB3 checkpoint data") from error
+    actual = _mapping(data).get("num_timesteps")
+    if type(actual) is not int or actual != step:
+        raise ValueError(
+            f"{model.name}: model num_timesteps={actual!r} differs from "
+            f"checkpoint timestep {step}"
+        )
+
+
+def _checkpoint_record(
+    root: Path, config: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """A missing modern record must never turn a run into a legacy one."""
+    path = root / RUN_RECORD_NAME
+    if not path.exists():
+        if (
+            (root / SYNC_MANIFEST_NAME).exists()
+            or "snapshot_evals" in _mapping(config.get("train_config"))
+            or "comparability_key" in config
+            or "run_id" in config
+        ):
+            raise ValueError(f"missing {path} for a modern run")
+        return None
+    record = read_json_object(path)
+    if record.get("schema") != RUN_RECORD_SCHEMA:
+        raise ValueError(f"{path}: missing or unsupported record schema")
+    run_id = record.get("run_id")
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError(f"{path}: missing run_id")
+    if config.get("run_id", run_id) != run_id:
+        raise ValueError("config.json and run_record.json disagree on run_id")
+    if record.get("status") not in RUN_STATUSES:
+        raise ValueError(f"{path}: invalid run status")
+    env = _mapping(config.get("env"))
+    task = _mapping(record.get("task"))
+    if not task or not env.get("class"):
+        raise ValueError(f"{path}: missing task or environment identity")
+    for key, value in (
+        ("env_class", env.get("class")),
+        ("observation_names_sha256", env.get("observation_names_sha256")),
+        ("constructor_kwargs_sha256", _kwargs_sha256(env)),
+    ):
+        if task.get(key) != value:
+            raise ValueError(f"run_record.json task.{key} differs from config.json")
+    return record
+
+
+def _check_seal(
+    root: Path, record: Mapping[str, Any], files: Mapping[Path, str]
+) -> None:
+    """Verify just the requested checkpoint and its evidence, not all media."""
+    manifest = read_json_object(root / SYNC_MANIFEST_NAME)
+    if manifest.get("run_id") != record["run_id"]:
+        raise ValueError("sync_manifest.json and run_record.json disagree on run_id")
+    entries = _manifest_entries(manifest)
+    for path, digest in files.items():
+        name = path.relative_to(root).as_posix()
+        if name not in entries or entries[name][1] != digest:
+            raise ValueError(f"sync_manifest.json does not bind {name} (sha256 differs)")
+
+
+def _best_metadata(
+    path: Path, record: Mapping[str, Any] | None, *, stage: bool
+) -> dict[str, Any] | None:
+    """Require agreement between the trainer's selection and its save."""
+    selection = _mapping(record.get("selection")) if record and not stage else None
+    if selection is not None:
+        if selection.get("bindings") == BINDINGS_UNBOUND:
+            raise ValueError(
+                "run_record.json marks the best model unbound "
+                f"({selection.get('unbound_reason')})"
+            )
+        if selection.get("bindings") != BINDINGS_VERIFIED:
+            raise ValueError("run_record.json has no verified best selection")
+    if not path.exists() and record is None:
+        return None
+    meta = read_json_object(path)
+    if "artifacts" in meta and meta["artifacts"] is None:
+        raise ValueError(f"{path} has null artifacts")
+    reason = best_model_meta_unbound(meta, path.parent)
+    if reason:
+        raise ValueError(reason)
+    if record is not None:
+        if "artifacts" not in meta or meta.get("timestep") is None:
+            raise ValueError(f"{path}: incomplete bindings or timestep")
+        if selection is not None and (
+            type(selection.get("timestep")) is not int
+            or selection["timestep"] != meta.get("timestep")
+            or selection.get("n_updates") != meta.get("n_updates")
+        ):
+            raise ValueError(
+                "run_record.json selection timestep or n_updates differs from best_model_meta.json"
+            )
+    return meta
+
+
+def resolve_best_checkpoint(
+    run_dir: str | os.PathLike[str], *, allow_legacy: bool = False
+) -> VerifiedCheckpoint:
+    """Resolve a run's selected save. Never borrow files from another layout."""
+    root = Path(os.path.abspath(Path(run_dir).expanduser()))
+    model = root / "model" / "best_model.zip"
+    if not model.is_file() and (root / model.name).is_file():
+        model = root / model.name
+    return resolve_checkpoint(model, allow_legacy=allow_legacy)
+
+
+def resolve_checkpoint(
+    model_path: str | os.PathLike[str],
+    *,
+    normalizer_path: str | os.PathLike[str] | None = None,
+    allow_legacy: bool = False,
+    raw_observations: bool = False,
+) -> VerifiedCheckpoint:
+    """Resolve a best, snapshot, periodic or final model before loading it.
+
+    A supplied normalizer is a constraint on the recorded path. A legacy
+    opt-in can acknowledge absent historical bindings, never override a
+    broken binding, an incomplete modern save or a mismatched record.
+    """
+    from courtside_dynamics.experiments.snapshots import (
+        MODEL_FILE_PATTERN,
+        SNAPSHOT_INDEX_NAME,
+        SNAPSHOTS_DIR_NAME,
+        normalizer_file_name,
+        resolve_snapshot_entry,
+    )
+    from courtside_dynamics.training.algos import locate_run_config
+
+    if not isinstance(allow_legacy, bool):
+        raise TypeError("allow_legacy must be a bool")
+    model = Path(os.path.abspath(Path(model_path).expanduser()))
+    if not model.is_file() and model.suffix != ".zip":
+        model = Path(f"{model}.zip")
+    if not model.is_file():
+        raise FileNotFoundError(f"best model or checkpoint is missing: {model}")
+    directory = model.parent
+    supplied = (
+        Path(os.path.abspath(Path(normalizer_path).expanduser()))
+        if normalizer_path is not None else None
+    )
+    config_path = locate_run_config(model)
+    root = Path(config_path).parent if config_path else directory
+    # Stage champions carry a copy of config.json, but their run record
+    # and manifest are the parent run's. Its selection is the *last* stage.
+    stage = directory.parent.name == "stage_bests"
+    if stage:
+        root = directory.parent.parent
+        if root.name == "model":
+            root = root.parent
+    elif not config_path and directory.name in ("model", "checkpoints", SNAPSHOTS_DIR_NAME):
+        root = directory.parent
+
+    config = read_json_object(config_path) if config_path else {}
+    record = _checkpoint_record(root, config)
+    if not config_path and record is not None:
+        raise ValueError(f"missing config.json for {model}")
+    run_id = record["run_id"] if record else None
+    train_config = _mapping(config.get("train_config"))
+    normalize = train_config.get("normalize_obs")
+    if config_path and not isinstance(normalize, bool):
+        raise ValueError(f"{config_path} lacks a boolean train_config.normalize_obs")
+    if raw_observations and (normalize or supplied):
+        raise ValueError("raw observations conflict with normalize_obs=True or a normalizer")
+    meta = None
+    step = None
+    updates = None
+    verified = False
+    evidence: dict[Path, str] = {}
+    normalizer: Path | None
+    entry = None
+    if model.name == "best_model.zip":
+        meta_path = directory / "best_model_meta.json"
+        meta = _best_metadata(meta_path, record, stage=stage)
+        normalizer = directory / "best_vec_normalize.pkl"
+        if meta is not None:
+            step = meta.get("timestep")
+            updates = meta.get("n_updates")
+            verified = "artifacts" in meta
+            if verified and (type(step) is not int or step < 0):
+                raise ValueError(f"{meta_path} has no valid timestep")
+            if verified and normalizer.name not in meta["artifacts"]:
+                if normalize or normalizer.exists():
+                    raise ValueError(f"{meta_path} does not bind {normalizer.name}")
+                normalizer = None
+            evidence[meta_path] = sha256_file(meta_path)
+    elif directory == root / SNAPSHOTS_DIR_NAME:
+        entry = resolve_snapshot_entry(model, run_id=run_id)
+        normalizer = directory / entry.normalizer if entry.normalizer else None
+        step, updates = entry.timestep, entry.n_updates
+        index_path = directory / SNAPSHOT_INDEX_NAME
+        evidence[index_path] = sha256_file(index_path)
+        verified = True
+    elif directory == root / "checkpoints" and (match := MODEL_FILE_PATTERN.fullmatch(model.name)):
+        step = int(match["step"])
+        normalizer = directory / normalizer_file_name(step, match["prefix"])
+    elif model.name == "final_model.zip":
+        normalizer = directory / "vec_normalize.pkl"
+        if record:
+            step = _mapping(record.get("budget")).get("trained_timesteps")
+    elif config_path or record:
+        raise ValueError(f"unrecognized checkpoint path in run: {model}")
+    else:
+        normalizer = supplied
+
+    if normalizer is not None and not normalizer.is_file():
+        normalizer = None
+    if normalizer is None and normalize:
+        raise FileNotFoundError(f"{model.name} has no normalizer (normalize_obs=True)")
+    if normalizer and normalize is False and train_config.get("normalize_reward") is False:
+        raise ValueError(f"{normalizer} is unexpected for this unnormalized run")
+    if supplied is not None and (normalizer is None or supplied.resolve() != normalizer.resolve()):
+        raise ValueError(f"{supplied} is not the bound normalizer for {model.name} ({normalizer})")
+    if not config_path and not (allow_legacy and (normalizer or raw_observations)):
+        raise ValueError("outside any run directory: supply allow_legacy=True and a normalizer or raw_observations=True")
+
+    # The best metadata and snapshot index have already verified these
+    # hashes. Retain the values we checked instead of rereading the files.
+    if meta is not None and verified:
+        bound = meta["artifacts"]
+        model_hash = bound[model.name]["sha256"]
+        norm_hash = bound[normalizer.name]["sha256"] if normalizer else None
+    elif entry is not None:
+        model_hash = entry.model_sha256
+        norm_hash = entry.normalizer_sha256
+    else:
+        model_hash = sha256_file(model)
+        norm_hash = sha256_file(normalizer) if normalizer else None
+    if record is not None:
+        evidence[model] = model_hash
+        if normalizer and norm_hash:
+            evidence[normalizer] = norm_hash
+        for path in (root / RUN_RECORD_NAME, root / "config.json"):
+            evidence[path] = sha256_file(path)
+        if stage and config_path:
+            evidence[Path(config_path)] = sha256_file(config_path)
+        _check_seal(root, record, evidence)
+        verified = True
+    if not verified and not allow_legacy:
+        raise ValueError(
+            f"{model} has no producer bindings. Only historical runs without "
+            "a record can opt in with allow_legacy=True (--allow-legacy)"
+        )
+    _check_model_step(model, step)
+    return VerifiedCheckpoint(
+        model=model, normalizer=normalizer, model_sha256=model_hash,
+        normalizer_sha256=norm_hash, config=config, step=step, verified=verified,
+        meta=meta, n_updates=updates, run_id=run_id,
+    )
 
 
 def _record_status(path: Path) -> str | None:

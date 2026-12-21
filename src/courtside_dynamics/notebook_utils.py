@@ -27,6 +27,7 @@ from numpy.typing import ArrayLike
 
 # Single source of truth for the Colab check (also used by colab_setup).
 from courtside_dynamics.colab_setup import _in_colab
+from courtside_dynamics.experiments import records as run_records
 
 # Shared run-directory layout registry: writers resolve output paths via
 # ``artifact_path`` (always the new layout), readers via
@@ -305,54 +306,17 @@ def _read_monitor_logs(monitor_dir: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _best_checkpoint_marker(log_dir: str, eval_data) -> tuple[int | None, str]:
-    """Timestep and legend label of the checkpoint ``best_model.zip`` holds.
-
-    Both selection paths record the save's timestep in
-    ``best_model_meta.json``. Under headline selection the argmax of the
-    mean eval reward is a different checkpoint, and marking it would
-    point at a model nobody saved; under reward selection it is a step
-    no file holds after an interrupt inside the new-best save (SB3
-    appends the evaluation before the save runs). Only runs without the
-    meta file (reward-selected runs from before the reward path wrote
-    one) fall back to that argmax. A meta file without a usable
-    timestep, or one that does not bind the files beside it (a save
-    split between its renames), gets no marker rather than the wrong
-    one.
-    """
-    from courtside_dynamics.experiments.records import best_model_meta_unbound
-    from courtside_dynamics.training.artifacts import _read_best_model_meta
-
-    meta_path = locate_artifact(log_dir, "best_model_meta")
-    if meta_path is not None:
-        meta = _read_best_model_meta(log_dir) or {}
-        unbound = best_model_meta_unbound(meta, os.path.dirname(meta_path))
-        if unbound is not None:
-            print(
-                f"[notebook_utils] {unbound}; the eval panels omit the "
-                f"best-checkpoint marker"
-            )
-            return None, ""
-        timestep = meta.get("timestep")
-        if (
-            isinstance(timestep, bool)
-            or not isinstance(timestep, int)
-            or timestep < 0
-        ):
-            print(
-                "[notebook_utils] best_model_meta.json records no valid "
-                "timestep; the eval panels omit the best-checkpoint marker "
-                "rather than mark the reward argmax"
-            )
-            return None, ""
-        keys = meta.get("selection_keys") or []
-        label = f"best checkpoint ({keys[0]})" if keys else "best checkpoint"
-        return timestep, label
-    if eval_data is not None and "results" in eval_data:
-        results = eval_data["results"]
-        if results.size:
-            best_index = int(results.mean(axis=1).argmax())
-            return int(eval_data["timesteps"][best_index]), "best checkpoint"
-    return None, ""
+    """Mark only a verified save. A series maximum alone proves no save."""
+    try:
+        checkpoint = run_records.resolve_best_checkpoint(log_dir)
+    except (FileNotFoundError, ValueError) as error:
+        print(f"[notebook_utils] omitting best-checkpoint marker: {error}")
+        return None, ""
+    keys = (checkpoint.meta or {}).get("selection_keys")
+    label = "best checkpoint"
+    if isinstance(keys, list) and keys:
+        label += f" ({keys[0]})"
+    return checkpoint.step, label
 
 
 def plot_learning_curve(
@@ -370,10 +334,8 @@ def plot_learning_curve(
     (mean +/- std) from ``metrics/evaluations.npz`` (written by SB3's
     ``EvalCallback``). Both are resolved through ``locate_artifact`` so
     legacy flat-layout runs plot identically. The eval panels mark the
-    checkpoint ``best_model.zip`` actually holds: the timestep its bound
-    ``best_model_meta.json`` records (either selection path), else, for
-    a reward-selected run from before that meta, the reward argmax (see
-    :func:`_best_checkpoint_marker`).
+    checkpoint only when the saved model, metadata and any required
+    normalization statistics can be verified together.
     """
     import matplotlib.pyplot as plt
 
@@ -413,11 +375,6 @@ def plot_learning_curve(
     eval_npz = locate_artifact(log_dir, "evaluations")
     eval_data = np.load(eval_npz) if eval_npz is not None else None
 
-    # Best-checkpoint step (the save best_model.zip holds: the timestep
-    # its bound best_model_meta.json records, else, for a pre-meta
-    # reward-selected run, EvalCallback's reward argmax). Marked on the
-    # eval panels so a post-best collapse
-    # -- curve falling away right of the marker -- is visible at a glance.
     best_step, best_label = _best_checkpoint_marker(log_dir, eval_data)
 
     def _plot_eval(ax, key, title, ylabel):
@@ -867,77 +824,52 @@ def plot_training_health(
     return fig
 
 
-def _load_best_model(log_dir: str, algo: str | None = None):
-    """``best_model.zip`` through the algorithm the run recorded.
+def _replay_checkpoint(
+    source: str | Path | run_records.VerifiedCheckpoint, *, allow_legacy: bool
+) -> run_records.VerifiedCheckpoint:
+    """Resolve once for video, or on demand for individual loader calls."""
+    if isinstance(source, run_records.VerifiedCheckpoint):
+        return source
+    return run_records.resolve_best_checkpoint(source, allow_legacy=allow_legacy)
 
-    ``algo`` (optional) must agree with ``config.json``'s record, and
-    is required only for a run that has no ``config.json``
-    (``algos.load_run_model``).
-    """
+
+def _load_best_model(
+    log_dir: str | Path | run_records.VerifiedCheckpoint,
+    algo: str | None = None,
+    *,
+    allow_legacy: bool = False,
+):
+    """Load the checked policy through the algorithm its run recorded."""
     from courtside_dynamics.training.algos import load_run_model
 
-    candidate = locate_artifact(log_dir, "best_model")
-    if candidate is None:
-        # Ancient runs saved SB3's extension-less "best_model" stem.
-        candidate = os.path.join(log_dir, "best_model")
-    return load_run_model(candidate, algo)
+    checkpoint = _replay_checkpoint(log_dir, allow_legacy=allow_legacy)
+    return load_run_model(checkpoint.model, algo)
 
 
-def _run_recorded_obs_normalization(log_dir: str) -> bool:
-    """Whether the run's ``config.json`` records ``normalize_obs=True``.
+def _load_obs_normalizer(
+    log_dir: str | Path | run_records.VerifiedCheckpoint,
+    env_fn: Callable,
+    *,
+    allow_legacy: bool = False,
+):
+    """Use only the observation statistics saved with this policy."""
+    checkpoint = _replay_checkpoint(log_dir, allow_legacy=allow_legacy)
+    vec_norm = _load_vec_normalizer(checkpoint, env_fn)
+    return vec_norm.normalize_obs if vec_norm is not None else (lambda obs: obs)
 
-    ``False`` when the file is absent or unreadable (pre-provenance
-    runs): then nothing on disk says a normalizer was expected.
-    """
-    path = locate_artifact(log_dir, "config")
+
+def _load_vec_normalizer(
+    checkpoint: run_records.VerifiedCheckpoint, env_fn: Callable
+):
+    """Load the saved wrapper for inference and check the recorded settings."""
+    path = checkpoint.normalizer
     if path is None:
-        return False
-    try:
-        with open(path) as handle:
-            config = json.load(handle)
-    except (OSError, json.JSONDecodeError):
-        return False
-    train_config = config.get("train_config") if isinstance(config, dict) else None
-    return (
-        isinstance(train_config, dict)
-        and train_config.get("normalize_obs") is True
-    )
-
-
-def _load_obs_normalizer(log_dir: str, env_fn: Callable):
-    """Return a callable ``obs -> normalized_obs`` paired with ``best_model.zip``.
-
-    Prefers ``best_vec_normalize.pkl`` (snapshot taken at the moment the
-    best model was saved) and falls back to ``vec_normalize.pkl`` (saved
-    at end of training, may not match best_model's training-time stats)
-    for older runs. Returns identity if neither file exists and the
-    run's ``config.json`` does not record ``normalize_obs=True``. A
-    normalizer that was expected -- a snapshot on disk that fails to
-    load (shape skew, truncated pickle, SB3 version skew), or none on
-    disk for a run that recorded observation normalization -- raises
-    instead: an identity fallback would feed raw observations to a
-    policy trained on normalized ones and record a misleading video of
-    it (cardinal rule 1's own example). Builds a throwaway
-    ``DummyVecEnv`` only because ``VecNormalize.load`` requires a venv;
-    we never step it.
-    """
-    path = locate_artifact(log_dir, "best_vec_normalize") or locate_artifact(
-        log_dir, "vec_normalize"
-    )
-    if path is None:
-        if _run_recorded_obs_normalization(log_dir):
-            raise FileNotFoundError(
-                f"{log_dir}: config.json records normalize_obs=True but "
-                f"neither best_vec_normalize.pkl nor vec_normalize.pkl "
-                f"exists, so best_model.zip cannot be replayed on the "
-                f"observations it was trained on"
-            )
-        return lambda obs: obs
+        return None
     from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
     dummy = DummyVecEnv([env_fn])
     try:
-        vec_norm = VecNormalize.load(path, dummy)
+        vec_norm = VecNormalize.load(str(path), dummy)
     except Exception as error:
         raise RuntimeError(
             f"could not load the observation normalizer {path} "
@@ -949,9 +881,39 @@ def _load_obs_normalizer(log_dir: str, env_fn: Callable):
         # to satisfy VecNormalize.load's signature and would otherwise leak
         # a full MuJoCo env for the rest of the notebook session.
         dummy.close()
+    train_config = checkpoint.config.get("train_config") or {}
+    loaded_norm_obs = bool(getattr(vec_norm, "norm_obs", False))
+    loaded_clip_obs = float(getattr(vec_norm, "clip_obs", np.nan))
+    loaded_exclusions = tuple(
+        int(index)
+        for index in getattr(vec_norm, "normalize_obs_excluded_indices", ())
+    )
+    expected_norm_obs = bool(train_config.get("normalize_obs", False))
+    expected_clip_obs = float(train_config.get("clip_obs", np.nan))
+    expected_exclusions = tuple(
+        int(index)
+        for index in train_config.get("normalize_obs_excluded_indices", ())
+    )
+    if "normalize_obs" in train_config and loaded_norm_obs != expected_norm_obs:
+        raise ValueError(
+            "best_vec_normalize.pkl norm_obs does not match config.json"
+        )
+    if (
+        expected_norm_obs
+        and "clip_obs" in train_config
+        and not np.isclose(loaded_clip_obs, expected_clip_obs)
+    ):
+        raise ValueError(
+            "best_vec_normalize.pkl clip_obs does not match config.json"
+        )
+    if loaded_exclusions != expected_exclusions:
+        raise ValueError(
+            "best_vec_normalize.pkl excluded observation indices do not "
+            "match config.json"
+        )
     vec_norm.training = False
     vec_norm.norm_reward = False
-    return vec_norm.normalize_obs
+    return vec_norm
 
 
 #: Labels double as RUN_LAYOUT names so ``check_run_artifacts`` resolves
@@ -1496,140 +1458,36 @@ def _summarize_wall_ball_episodes(
     }
 
 
-def _sha256(path: str) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def _pair_verification(checkpoint: run_records.VerifiedCheckpoint) -> str:
+    """Keep the notebook reports' existing verification labels."""
+    if checkpoint.verified:
+        return "verified_by_best_model_meta_sha256"
+    if checkpoint.meta is None:
+        return "unverified_no_best_model_meta"
+    return "same_run_directory_legacy_metadata"
 
 
-def _verify_pair_against_meta(
-    best_meta: Mapping[str, Any] | None,
-    *,
-    model_path: str,
-    normalizer_path: str,
-) -> tuple[str, str, str]:
-    """Check a best model + normalizer pair against its selection record.
+def verify_best_checkpoint_pair(
+    run_dir: str | Path, *, allow_legacy: bool = False, env_class: type | None = None
+) -> dict[str, Any]:
+    """Return verified paths, digests and selection metadata for notebook callers.
 
-    ``InfoDictEvalCallback`` writes ``best_model.zip``, the paired
-    ``best_vec_normalize.pkl`` snapshot, and ``best_model_meta.json``
-    binding both files' sha256 in one selection event. A same-shape
-    normalizer from any other save (another attempt or run, or a later
-    best whose normalizer write failed) loads without error and
-    silently rescales every observation the policy sees, so a pair the
-    meta does not vouch for raises ``ValueError`` instead of being
-    evaluated.
-
-    Returns ``(model_sha256, normalizer_sha256, pair_verification)``
-    where the verification reads ``"verified_by_best_model_meta_sha256"``
-    (both digests match), ``"same_run_directory_legacy_metadata"`` (a
-    meta written before the digests were bound), or
-    ``"unverified_no_best_model_meta"`` (``best_meta`` is ``None``: a
-    reward-selected run from before the reward path wrote a meta).
+    The normalizer fields are ``None`` when the run did not use one.
+    ``allow_legacy=True`` permits historical runs without binding metadata,
+    with an explicit unverified label. It cannot override a broken binding.
     """
-    model_sha256 = _sha256(model_path)
-    normalizer_sha256 = _sha256(normalizer_path)
-    if best_meta is None:
-        return model_sha256, normalizer_sha256, "unverified_no_best_model_meta"
-    meta_artifacts = best_meta.get("artifacts")
-    if meta_artifacts is None:
-        return (
-            model_sha256,
-            normalizer_sha256,
-            "same_run_directory_legacy_metadata",
-        )
-    if not isinstance(meta_artifacts, Mapping):
-        raise ValueError("best_model_meta.json artifacts must be an object")
-    actual_hashes = {
-        "best_model.zip": model_sha256,
-        "best_vec_normalize.pkl": normalizer_sha256,
-    }
-    for filename, actual_hash in actual_hashes.items():
-        entry = meta_artifacts.get(filename)
-        expected_hash = entry.get("sha256") if isinstance(entry, Mapping) else None
-        if expected_hash != actual_hash:
-            raise ValueError(
-                f"{filename} does not match the SHA-256 bound into "
-                "best_model_meta.json"
-            )
-    return model_sha256, normalizer_sha256, "verified_by_best_model_meta_sha256"
-
-
-def verify_best_checkpoint_pair(run_dir: str | Path) -> dict[str, Any]:
-    """Prove a run's best checkpoint and its normalizer are one saved pair.
-
-    Locates ``best_model.zip`` and ``best_vec_normalize.pkl`` (both
-    required: every consumer here replays the policy on normalized
-    observations) and the optional ``best_model_meta.json``, then runs
-    the pairing check :func:`evaluate_best_wall_ball` applies (see
-    :func:`_verify_pair_against_meta`; a mismatch raises
-    ``ValueError``). :func:`score_paddle_stage` calls it before scoring
-    a campaign leg, and the campaign notebook before warm-starting a leg
-    from a source run: ``train()``'s own warm-start resolution checks
-    source digests only against pins the plan names. A run whose
-    ``run_record.json`` marks its selection ``unbound`` raises
-    ``ValueError`` too: ``train()`` found the best-model files are not
-    one save, which no meta can show for a first save split before its
-    meta's rename.
-
-    Returns ``{"model_path", "normalizer_path", "model_sha256",
-    "normalizer_sha256", "pair_verification", "best_model_meta"}``.
-    """
-    run_dir = str(run_dir)
-    located = {
-        name: locate_artifact(run_dir, name)
-        for name in ("best_model", "best_vec_normalize", "best_model_meta")
-    }
-    record_path = locate_artifact(run_dir, "run_record")
-    if record_path is not None:
-        from courtside_dynamics.experiments.records import (
-            BINDINGS_UNBOUND,
-            read_json_object,
-        )
-
-        selection = read_json_object(record_path).get("selection")
-        if (
-            isinstance(selection, Mapping)
-            and selection.get("bindings") == BINDINGS_UNBOUND
-        ):
-            raise ValueError(
-                f"{record_path} marks the best model unbound "
-                f"({selection.get('unbound_reason')}): best_model.zip and "
-                f"best_vec_normalize.pkl are not one save"
-            )
-    model_path = located["best_model"]
-    normalizer_path = located["best_vec_normalize"]
-    if model_path is None or normalizer_path is None:
-        missing = [
-            os.path.join(run_dir, RUN_LAYOUT[name])
-            for name in ("best_model", "best_vec_normalize")
-            if located[name] is None
-        ]
-        raise FileNotFoundError(
-            f"best checkpoint pair is incomplete; missing: {missing}"
-        )
-    best_meta: Any = None
-    meta_path = located["best_model_meta"]
-    if meta_path is not None:
-        with open(meta_path) as handle:
-            best_meta = json.load(handle)
-        if not isinstance(best_meta, dict):
-            raise ValueError(
-                f"best_model_meta.json must be a JSON object: {meta_path}"
-            )
-    model_sha256, normalizer_sha256, pair_verification = (
-        _verify_pair_against_meta(
-            best_meta, model_path=model_path, normalizer_path=normalizer_path
-        )
-    )
+    checkpoint = run_records.resolve_best_checkpoint(run_dir, allow_legacy=allow_legacy)
+    if env_class is not None:
+        run_records.check_checkpoint_environment(checkpoint.config, env_class)
     return {
-        "model_path": model_path,
-        "normalizer_path": normalizer_path,
-        "model_sha256": model_sha256,
-        "normalizer_sha256": normalizer_sha256,
-        "pair_verification": pair_verification,
-        "best_model_meta": best_meta,
+        "model_path": str(checkpoint.model),
+        "normalizer_path": (
+            str(checkpoint.normalizer) if checkpoint.normalizer is not None else None
+        ),
+        "model_sha256": checkpoint.model_sha256,
+        "normalizer_sha256": checkpoint.normalizer_sha256,
+        "pair_verification": _pair_verification(checkpoint),
+        "best_model_meta": checkpoint.meta,
     }
 
 
@@ -1744,6 +1602,7 @@ def evaluate_best_wall_ball(
     device: str = "cpu",
     summary_path: str | None = None,
     episodes_path: str | None = None,
+    allow_legacy: bool = False,
 ) -> dict[str, Any]:
     """Evaluate the task-selected WallBall model on held-out long episodes.
 
@@ -1771,26 +1630,12 @@ def evaluate_best_wall_ball(
     if len(set(resolved_seeds)) != len(resolved_seeds):
         raise ValueError("seeds must be unique non-negative integers")
 
-    def _required_artifact(name: str) -> str:
-        # New layout first, legacy flat root as fallback; when neither
-        # exists, report the canonical new path so the error is concrete.
-        located = locate_artifact(log_dir, name)
-        return located or os.path.join(log_dir, RUN_LAYOUT[name])
-
-    config_path = _required_artifact("config")
-    meta_path = _required_artifact("best_model_meta")
-    model_path = _required_artifact("best_model")
-    normalizer_path = _required_artifact("best_vec_normalize")
-    for path in (config_path, meta_path, model_path, normalizer_path):
-        if not os.path.isfile(path):
-            raise FileNotFoundError(
-                f"required best-model evaluation artifact is missing: {path}"
-            )
-
-    with open(config_path) as handle:
-        config = json.load(handle)
-    with open(meta_path) as handle:
-        best_meta = json.load(handle)
+    checkpoint = run_records.resolve_best_checkpoint(log_dir, allow_legacy=allow_legacy)
+    config = checkpoint.config
+    config_path = Path(log_dir) / RUN_LAYOUT["config"]
+    best_meta = checkpoint.meta
+    if best_meta is None:
+        raise ValueError("WallBall task selection requires best_model_meta.json")
     overlaps = _paired_evaluation_seed_overlap(config, resolved_seeds)
     if overlaps:
         raise ValueError(
@@ -1822,13 +1667,7 @@ def evaluate_best_wall_ball(
         raise ValueError(
             "best_model_meta.json does not prove bounce_count_ep_mean selection"
         )
-    selected_timestep = best_meta.get("timestep")
-    if (
-        isinstance(selected_timestep, bool)
-        or not isinstance(selected_timestep, int)
-        or selected_timestep < 0
-    ):
-        raise ValueError("best_model_meta.json must contain a non-negative timestep")
+    selected_timestep = checkpoint.step
     recorded_algo = str(train_config.get("algo", "")).upper()
     if not recorded_algo:
         raise ValueError("config.json does not record the training algorithm")
@@ -1838,67 +1677,23 @@ def evaluate_best_wall_ball(
             f"recorded algorithm {recorded_algo}"
         )
 
-    model_sha256, normalizer_sha256, pair_verification = (
-        _verify_pair_against_meta(
-            best_meta, model_path=model_path, normalizer_path=normalizer_path
-        )
-    )
-
     from stable_baselines3.common.utils import check_for_correct_spaces
-    from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
     from courtside_dynamics.training.algos import load_run_model
 
     # The family's root class (SAC.load for a DemoSAC run, its designed
     # inference path), read from the same config.json checked above.
-    model = load_run_model(model_path, recorded_algo, device=device)
+    model = load_run_model(checkpoint.model, recorded_algo, device=device)
     model_timestep = getattr(model, "num_timesteps", None)
     if model_timestep != selected_timestep:
         raise ValueError(
             "best_model.zip timestep does not match best_model_meta.json: "
             f"{model_timestep!r} != {selected_timestep}"
         )
-    dummy = DummyVecEnv([env_fn])
-    try:
-        try:
-            vec_norm = VecNormalize.load(normalizer_path, dummy)
-        except Exception as exc:
-            raise RuntimeError(
-                "could not load best_vec_normalize.pkl with the long-horizon "
-                "WallBall environment"
-            ) from exc
-    finally:
-        dummy.close()
-    loaded_norm_obs = bool(getattr(vec_norm, "norm_obs", False))
-    loaded_clip_obs = float(getattr(vec_norm, "clip_obs", np.nan))
-    loaded_exclusions = tuple(
-        int(index)
-        for index in getattr(vec_norm, "normalize_obs_excluded_indices", ())
-    )
-    expected_norm_obs = bool(train_config.get("normalize_obs", False))
-    expected_clip_obs = float(train_config.get("clip_obs", np.nan))
-    expected_exclusions = tuple(
-        int(index)
-        for index in train_config.get("normalize_obs_excluded_indices", ())
-    )
-    if loaded_norm_obs != expected_norm_obs:
-        raise ValueError(
-            "best_vec_normalize.pkl norm_obs does not match config.json"
-        )
-    if expected_norm_obs and not np.isclose(loaded_clip_obs, expected_clip_obs):
-        raise ValueError(
-            "best_vec_normalize.pkl clip_obs does not match config.json"
-        )
-    if loaded_exclusions != expected_exclusions:
-        raise ValueError(
-            "best_vec_normalize.pkl excluded observation indices do not "
-            "match config.json"
-        )
-    vec_norm.training = False
-    vec_norm.norm_reward = False
-
+    vec_norm = _load_vec_normalizer(checkpoint, env_fn)
     env = env_fn()
     try:
+        run_records.check_checkpoint_environment(config, env)
         unwrapped = getattr(env, "unwrapped", env)
         actual_episode_len = getattr(unwrapped, "episode_len", None)
         if actual_episode_len != episode_len:
@@ -1916,7 +1711,7 @@ def evaluate_best_wall_ball(
             _rollout_wall_ball_seed(
                 env,
                 model,
-                vec_norm.normalize_obs,
+                vec_norm.normalize_obs if vec_norm is not None else (lambda obs: obs),
                 seed=seed,
                 episode_len=episode_len,
                 deterministic=deterministic,
@@ -1994,14 +1789,14 @@ def evaluate_best_wall_ball(
 
     evaluation_id = uuid4().hex
     _atomic_write_csv(episodes_path, rows, evaluation_id=evaluation_id)
-    episodes_sha256 = _sha256(episodes_path)
+    episodes_sha256 = run_records.sha256_file(episodes_path)
     payload: dict[str, Any] = {
         "schema_version": 3,
         "evaluation_id": evaluation_id,
         "generated_at_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "training_run": {
             "config_artifact": os.path.basename(config_path),
-            "config_sha256": _sha256(config_path),
+            "config_sha256": run_records.sha256_file(config_path),
             "timestamp_utc": config.get("timestamp_utc"),
             "git_sha": config.get("git_sha"),
             "versions": config.get("versions"),
@@ -2010,18 +1805,21 @@ def evaluate_best_wall_ball(
             "algorithm": recorded_algo,
             "device": device,
             "deterministic": bool(deterministic),
-            "artifact": os.path.basename(model_path),
-            "sha256": model_sha256,
-            "pair_verification": pair_verification,
+            "artifact": checkpoint.model.name,
+            "sha256": checkpoint.model_sha256,
+            "pair_verification": _pair_verification(checkpoint),
             "best_model_meta": best_meta,
         },
         "normalization": {
-            "artifact": os.path.basename(normalizer_path),
-            "sha256": normalizer_sha256,
-            "class": type(vec_norm).__name__,
-            "norm_obs": loaded_norm_obs,
-            "clip_obs": loaded_clip_obs,
-            "normalize_obs_excluded_indices": list(loaded_exclusions),
+            "artifact": checkpoint.normalizer.name if checkpoint.normalizer else None,
+            "sha256": checkpoint.normalizer_sha256,
+            "class": type(vec_norm).__name__ if vec_norm is not None else None,
+            "norm_obs": bool(getattr(vec_norm, "norm_obs", False)),
+            "clip_obs": float(vec_norm.clip_obs) if vec_norm is not None else None,
+            "normalize_obs_excluded_indices": [
+                int(index)
+                for index in getattr(vec_norm, "normalize_obs_excluded_indices", ())
+            ],
             "training": False,
             "norm_reward": False,
         },
@@ -2084,14 +1882,14 @@ def record_best_model_video(
     deterministic: bool = True,
     fps: int = 60,
     out_path: str | None = None,
+    allow_legacy: bool = False,
 ) -> str:
     """Roll out ``best_model.zip`` against a fresh env and save MP4.
 
     The env returned by ``env_fn`` must be constructed with
-    ``render_mode='rgb_array'`` so frames can be captured. If
-    ``vec_normalize.pkl`` is present in ``log_dir`` the saved
-    obs-normalizer is applied to each observation before
-    ``model.predict``, matching the training-time wrapper.
+    ``render_mode='rgb_array'`` so frames can be captured. Replay uses
+    only the normalizer saved with this checkpoint. Historical runs
+    without bindings require explicit ``allow_legacy=True``.
 
     The model loads through the algorithm ``config.json`` records;
     ``algo`` (default ``None``) only cross-checks that record, and a
@@ -2116,22 +1914,25 @@ def record_best_model_video(
             "working OpenGL backend (MUJOCO_GL=egl on a GPU runtime)."
         )
 
-    model = _load_best_model(str(log_dir), algo)
-    normalize_obs = _load_obs_normalizer(str(log_dir), env_fn)
-    env = env_fn()
-    if getattr(env, "render_mode", None) != "rgb_array":
-        raise ValueError(
-            "env_fn must construct the env with render_mode='rgb_array' "
-            "so frames can be captured."
-        )
+    from stable_baselines3.common.utils import check_for_correct_spaces
 
+    checkpoint = run_records.resolve_best_checkpoint(log_dir, allow_legacy=allow_legacy)
+    model = _load_best_model(checkpoint, algo)
+    normalize_obs = _load_obs_normalizer(checkpoint, env_fn)
     out_path = out_path or artifact_path(log_dir, "best_model_video")
-    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-
     frames: list[ArrayLike] = []
     total_reward = 0.0
-    obs, _ = env.reset()
+    env = env_fn()
     try:
+        if getattr(env, "render_mode", None) != "rgb_array":
+            raise ValueError(
+                "env_fn must construct the env with render_mode='rgb_array' "
+                "so frames can be captured."
+            )
+        run_records.check_checkpoint_environment(checkpoint.config, env)
+        check_for_correct_spaces(env, model.observation_space, model.action_space)
+        os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
+        obs, _ = env.reset()
         for _ in range(video_length):
             action, _ = model.predict(
                 normalize_obs(obs), deterministic=deterministic
@@ -2577,6 +2378,8 @@ def _finish_unsynced_leg(record: Mapping[str, Any]) -> bool:
 
 def campaign_leg_resume_point(
     record: Mapping[str, Any] | None,
+    *,
+    allow_legacy: bool = False,
 ) -> tuple[str, str | None]:
     """Where a resumed campaign re-enters one leg: train, score, or done.
 
@@ -2635,10 +2438,13 @@ def campaign_leg_resume_point(
     if summary_status != "completed":
         problems.append(f"stage_summary status {summary_status!r}")
     try:
-        _paddle_stage_scoring_inputs(run_dir)
+        _paddle_stage_scoring_inputs(run_dir, allow_legacy=allow_legacy)
     except (FileNotFoundError, ValueError) as err:
-        # Only the scorer's refusals: any other OSError (a flaky mount)
-        # propagates rather than costing a 1M-3M-step retrain.
+        # The shared JSON reader wraps I/O errors in ValueError. A flaky
+        # mount should never cost a 1M-3M-step retrain.
+        cause = err.__cause__
+        if isinstance(cause, OSError) and not isinstance(cause, FileNotFoundError):
+            raise cause from None
         problems.append(str(err))
     if problems:
         print(
@@ -2836,47 +2642,15 @@ def score_campaign_bars(
 
 
 def _paddle_stage_scoring_inputs(
-    run_dir: str,
-) -> tuple[dict[str, Any], dict[str, Any], Mapping[str, Any]]:
-    """:func:`score_paddle_stage`'s preconditions, checked before any load.
+    run_dir: str, *, allow_legacy: bool = False
+) -> tuple[dict[str, Any], run_records.VerifiedCheckpoint]:
+    """Shared checkpoint and evaluation-task checks for scoring and resume."""
+    from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 
-    Returns ``(env_kwargs, pair, config)``: the evaluation constructor
-    kwargs ``config.json`` records, the best checkpoint pair as
-    :func:`verify_best_checkpoint_pair` verified it, and the parsed
-    ``config.json`` itself. Raises
-    ``FileNotFoundError`` when ``config.json``, either half of the best
-    pair, or ``best_model_meta.json`` is missing, and ``ValueError``
-    when the config is not a PaddleTennisEnv run with constructor
-    kwargs or the pair fails its digest check.
-    :func:`campaign_leg_resume_point` runs this same check, so a leg it
-    re-enters at scoring is one the scorer accepts.
-    """
-    located = {
-        name: locate_artifact(run_dir, name)
-        for name in (
-            "config",
-            "best_model",
-            "best_vec_normalize",
-            "best_model_meta",
-        )
-    }
-    missing = [
-        os.path.join(run_dir, RUN_LAYOUT[name])
-        for name, path in located.items()
-        if path is None
-    ]
-    if missing:
-        raise FileNotFoundError(
-            "stage scoring requires a finished run with a protected best "
-            f"checkpoint; missing: {missing}"
-        )
-    config_path = located["config"]
-    assert config_path
-
-    with open(config_path) as handle:
-        config = json.load(handle)
-    if not isinstance(config, Mapping):
-        raise ValueError(f"config.json must be a JSON object: {config_path}")
+    checkpoint = run_records.resolve_best_checkpoint(run_dir, allow_legacy=allow_legacy)
+    if checkpoint.meta is None:
+        raise FileNotFoundError("stage scoring requires best_model_meta.json")
+    config = checkpoint.config
     env_config = config.get("evaluation_env") or config.get("env") or {}
     if not isinstance(env_config, Mapping):
         env_config = {}
@@ -2891,8 +2665,8 @@ def _paddle_stage_scoring_inputs(
             "config.json records no evaluation constructor kwargs; the "
             "instrument cannot rebuild the leg's environment"
         )
-    pair = verify_best_checkpoint_pair(run_dir)
-    return dict(constructor_kwargs), pair, config
+    run_records.check_checkpoint_environment(config, PaddleTennisEnv)
+    return dict(constructor_kwargs), checkpoint
 
 
 def score_paddle_stage(
@@ -2902,19 +2676,14 @@ def score_paddle_stage(
     episodes: int = 30,
     seed_start: int = 5200,
     report_name: str = PADDLE_GATE_REPORT_NAME,
+    allow_legacy: bool = False,
 ) -> dict[str, Any]:
     """Score a finished PaddleTennis leg's best checkpoint against bars.
 
-    Loads the leg's protected ``best_model.zip`` with its paired
-    ``best_vec_normalize.pkl`` -- refusing a pair whose digests
-    ``best_model_meta.json`` does not vouch for (the
-    :func:`verify_best_checkpoint_pair` check, the same one
-    :func:`evaluate_best_wall_ball` applies; the meta file is required,
-    since the PaddleTennis recipe selects by its headline metric and
-    always writes one) -- rebuilds the evaluation environment
-    from the run's own recorded constructor kwargs (the instrument
-    must measure the task the leg actually trained on -- the
-    ``DiagnosisProbeCallback`` contract), replays the behavioral
+    Verifies the leg's protected ``best_model.zip`` and its normalizer
+    when required. The selection record is mandatory. Only an explicit
+    ``allow_legacy=True`` permits pre-digest records. Rebuilds the evaluation
+    environment from the recorded constructor kwargs, replays the behavioral
     diagnosis instrument on the calibration block, aggregates the
     traces via :func:`paddle_campaign_metrics`, and scores ``bars``
     via :func:`score_campaign_bars`. The defaults mirror the recipe's
@@ -2937,11 +2706,8 @@ def score_paddle_stage(
     under ``run_dir`` and returned.
     """
     from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
-    from courtside_dynamics.training.algos import recorded_run_algo
-    from courtside_dynamics.training.paddle_diagnosis import (
-        native_checkpoint_policy,
-        run_player,
-    )
+    from courtside_dynamics.training.algos import CheckpointPolicy, recorded_run_algo
+    from courtside_dynamics.training.paddle_diagnosis import run_player
 
     run_dir = str(run_dir)
     if (
@@ -2951,10 +2717,10 @@ def score_paddle_stage(
     ):
         raise ValueError("episodes must be a positive integer")
 
-    env_kwargs, pair, config = _paddle_stage_scoring_inputs(run_dir)
-    model_path = pair["model_path"]
-    normalizer_path = pair["normalizer_path"]
-    policy = native_checkpoint_policy(model_path, normalizer_path)
+    env_kwargs, checkpoint = _paddle_stage_scoring_inputs(
+        run_dir, allow_legacy=allow_legacy
+    )
+    policy = CheckpointPolicy(checkpoint, PaddleTennisEnv)
     traces, travels = run_player(
         policy,
         episodes=episodes,
@@ -2969,23 +2735,23 @@ def score_paddle_stage(
         "generated_at_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "run_dir": run_dir,
         "policy": {
-            "artifact": os.path.basename(model_path),
-            "algo": recorded_run_algo(model_path),
-            "sha256": pair["model_sha256"],
-            "pair_verification": pair["pair_verification"],
+            "artifact": checkpoint.model.name,
+            "algo": recorded_run_algo(checkpoint.model),
+            "sha256": checkpoint.model_sha256,
+            "pair_verification": _pair_verification(checkpoint),
             # The selection event's timestep only: the meta's metric
             # values may hold non-finite floats this strict-JSON report
             # refuses to write.
-            "selected_timestep": pair["best_model_meta"].get("timestep"),
+            "selected_timestep": checkpoint.step,
         },
         "normalization": {
-            "artifact": os.path.basename(normalizer_path),
-            "sha256": pair["normalizer_sha256"],
+            "artifact": checkpoint.normalizer.name if checkpoint.normalizer else None,
+            "sha256": checkpoint.normalizer_sha256,
         },
         # What this reading may be compared with (task, evaluation
         # protocol, algorithm family); None for a run recorded before
         # config.json carried the key.
-        "comparability_key": config.get("comparability_key"),
+        "comparability_key": checkpoint.config.get("comparability_key"),
         "environment": {
             "class": "PaddleTennisEnv",
             "constructor_kwargs": _canonicalize_constructor_value(env_kwargs),
