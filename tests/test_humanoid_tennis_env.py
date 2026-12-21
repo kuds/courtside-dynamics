@@ -762,9 +762,9 @@ def test_rgb_array_render_smoke():
         env.close()
 
 
-def test_registered_environment_constructs_with_expected_time_limit():
+def test_registered_environment_constructs_with_expected_horizon():
     spec = gym.spec("CourtsideDynamics/HumanoidTennisCoop")
-    assert spec.max_episode_steps == 1_000
+    assert spec.max_episode_steps is None
     assert spec.entry_point == (
         "courtside_dynamics.envs.humanoid_tennis:HumanoidTennisCoopEnv"
     )
@@ -773,13 +773,14 @@ def test_registered_environment_constructs_with_expected_time_limit():
     try:
         observation, info = env.reset(seed=0)
         assert isinstance(env.unwrapped, HumanoidTennisCoopEnv)
+        assert env.unwrapped.episode_len == 1_000
         assert observation.shape == (299,)
         assert info["serve_side_name"] == "a"
     finally:
         env.close()
 
 
-def test_physical_oracle_accepts_registered_time_limit_wrapper():
+def test_physical_oracle_accepts_registered_horizon_override():
     env = gym.make(
         "CourtsideDynamics/HumanoidTennisCoop",
         episode_len=300,

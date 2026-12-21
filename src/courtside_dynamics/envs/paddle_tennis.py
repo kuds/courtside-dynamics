@@ -83,6 +83,8 @@ from courtside_dynamics.envs._paddle_court import (
     PADDLE_COURT,
     PADDLE_COURT_OBSERVATION_NAMES,
     PADDLE_HOME_X,
+    SERVE_CLEARANCE,
+    SERVE_REDRAWS,
     PaddleCourtServe,
     ball_world_spin,
     scripted_ground_opponent,
@@ -96,6 +98,7 @@ from courtside_dynamics.envs._tennis_events import (
     TennisStepEventBatch,
 )
 from courtside_dynamics.envs.tennis_rules import (
+    CONTACT_EVENT_KINDS,
     TERMINATION_REASON_NAMES,
     CourtSide,
     RallyEvent,
@@ -135,11 +138,15 @@ _LIVE_CHANNEL_INDICES_MIRRORED = tuple(
     )
 )
 
-_UNSAFE_REASONS = frozenset(
-    {
-        TerminationReason.NONFINITE_STATE,
-        TerminationReason.UNSAFE_PHYSICS,
-    }
+_SAFETY_REASONS = {
+    RallyEventKind.NONFINITE_STATE: TerminationReason.NONFINITE_STATE,
+    RallyEventKind.UNSAFE_PHYSICS: TerminationReason.UNSAFE_PHYSICS,
+}
+_UNSAFE_REASONS = frozenset(_SAFETY_REASONS.values())
+_CONTACT_KEYS = tuple(
+    (kind, f"point_contact_peak_{kind.value}", f"episode_contact_peak_{kind.value}")
+    for kind in RallyEventKind
+    if kind in CONTACT_EVENT_KINDS
 )
 
 #: Termination-reason groups exposed as ``term_*`` info flags (the
@@ -212,6 +219,19 @@ PADDLE_TENNIS_NORMALIZED_SLICE = slice(0, len(_PHYSICAL_NAMES))
 PADDLE_TENNIS_ACTION_NAMES = ("target_x", "target_y", "target_z")
 
 OpponentController = Callable[[np.ndarray], np.ndarray]
+
+
+def is_drill_approach(ball_x: float, ball_vx: float) -> bool:
+    """A pre-crossing k=2 candidate heading back to the policy from side B."""
+    return ball_x > 0.05 and ball_vx < -1.0
+
+
+class IneligibleDrill(ValueError):
+    """A recorded scenario that must not enter the training distribution."""
+
+    def __init__(self, code: str, reason: str):
+        super().__init__(reason)
+        self.code = code
 
 
 class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
@@ -448,9 +468,6 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             obs_dim=len(PADDLE_TENNIS_OBSERVATION_NAMES),
             **kwargs,
         )
-        if drill_library is not None:
-            self._drill_entries = self._load_drill_library(drill_library)
-
         # The policy commands only its own paddle; the compiled model
         # carries both sides' actuators, so the public action space is
         # NOT MuJoCo's default.
@@ -515,6 +532,8 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         ball_joint = self.model.joint("ball_free")
         self._ball_qposadr = int(ball_joint.qposadr[0])
         self._ball_dofadr = int(ball_joint.dofadr[0])
+        if drill_library is not None:
+            self._drill_entries = self._load_drill_library(drill_library)
 
         # Serve sides alternate across resets (the humanoid contract).
         self._next_serving_side = CourtSide.A
@@ -522,6 +541,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         self._latest_event_batch: TennisStepEventBatch | None = None
         self._last_transition: RallyTransition | None = None
         self._crossings = 0
+        self._episode_contact_peaks: dict[RallyEventKind, float] = {}
         self._last_serve_state: tuple[np.ndarray, np.ndarray] | None = None
 
         # Court-style visibility lists are derived from the compiled
@@ -731,7 +751,6 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         """
         del ctrl
         self._event_sampler.begin_control_step(self.step_number)
-        stopped = False
         for control_substep in range(n_frames):
             # Only the control step's entry state needs a pre-step scan:
             # every later substep starts from the exact state the
@@ -748,7 +767,6 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                 self._event_sampler.record_safety_event(
                     pre_step, control_substep=control_substep
                 )
-                stopped = True
                 break
             try:
                 mujoco.mj_step(self.model, self.data)
@@ -757,15 +775,12 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                     RallyEventKind.UNSAFE_PHYSICS,
                     control_substep=control_substep,
                 )
-                stopped = True
                 break
             safety = self._event_sampler.sample_substep(
                 self.data, control_substep=control_substep
             )
             if safety is not None:
-                stopped = True
                 break
-        del stopped
         self._latest_event_batch = self._event_sampler.end_control_step()
 
     def step(self, a):
@@ -823,13 +838,18 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         contact_depth_a = self._advance_policy_counters(transition)
 
         rew_return = self.return_reward * len(transition.confirmed_returns)
-        rew_fault = 0.0
-        rew_unsafe = 0.0
-        if transition.terminated_now:
-            if after.termination_reason in _UNSAFE_REASONS:
-                rew_unsafe = -self.unsafe_physics_penalty
-            else:
-                rew_fault = -self.fault_penalty
+        # The reducer stops scoring a point at the first fault. A later
+        # substep in that same physics batch can still invalidate play.
+        # Charge the completed point once and never relaunch from a faulted
+        # simulation, even when the final observation looks finite.
+        point_completed = (
+            transition.terminated_now and after.termination_reason not in _UNSAFE_REASONS
+        )
+        rew_fault = -self.fault_penalty if point_completed else 0.0
+        safety_reason = next(
+            (_SAFETY_REASONS[e.kind] for e in batch.events if e.kind in _SAFETY_REASONS),
+            None,
+        )
 
         # Escrowed contact shaping (side A only): commit confirms and open
         # new hits in exact hit-confirm order — if side A already had a
@@ -903,49 +923,17 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             rew_hold = self._hold_escrow_step(transition)
 
         raw_observation = self._get_obs()
-        nonfinite = not bool(np.isfinite(raw_observation).all())
-        obs = self._record_or_echo_observation(raw_observation, nonfinite)
-        forced_nonfinite = nonfinite and not transition.terminated_now
-        if forced_nonfinite:
-            # A nonfinite observation without a rules-side safety
-            # termination still ends the episode with the unsafe
-            # penalty; the guard means VecNormalize never sees it.
-            rew_unsafe = -self.unsafe_physics_penalty
-
-        # The reward is final only after the ending is resolved: the
-        # escrow claws back on EVERY ending path — episode endings and
-        # (under n-point play) point boundaries alike
-        # (docs/design_paddle_tennis_contact_shaping.md §2,
-        # docs/design_paddle_tennis_npoint.md §2).
-        terminated = bool(after.terminated or nonfinite)
-        point_completed = bool(
-            terminated
-            and not nonfinite
-            and transition.terminated_now
-            and after.termination_reason not in _UNSAFE_REASONS
+        if safety_reason is None and not bool(np.isfinite(raw_observation).all()):
+            safety_reason = TerminationReason.NONFINITE_STATE
+        obs = self._record_or_echo_observation(raw_observation, safety_reason is not None)
+        absorbed_point = (
+            point_completed and safety_reason is None and self._points_remaining()
         )
-        absorbed_point = point_completed and self._points_remaining()
-        if absorbed_point:
-            terminated = False
+        terminated = safety_reason is not None or (after.terminated and not absorbed_point)
         truncated = bool(not terminated and self.step_number >= self.episode_len)
-        rew_shaping_clawback = 0.0
-        rew_reach_clawback = 0.0
-        rew_hold_clawback = 0.0
+        rew_shaping_clawback = rew_reach_clawback = rew_hold_clawback = 0.0
         if absorbed_point or terminated or truncated:
-            rew_shaping_clawback = -self._pending_shaping
-            self._pending_shaping = 0.0
-            rew_reach_clawback = -self._pending_reach
-            self._pending_reach = 0.0
-            rew_hold_clawback = -self._pending_hold
-            self._pending_hold = 0.0
-            # Every ending disarms the window BEFORE any n-point
-            # relaunch below, so the relaunch teleport can never leak
-            # into the next point's travel.
-            self._hold_anchor_xy = None
-            self._hold_travel = 0.0
-            # A shot still in flight at a point's end can never be
-            # confirmed: its depth leaves the pending register.
-            self._pending_contact_depth_a = None
+            rew_shaping_clawback, rew_reach_clawback, rew_hold_clawback = self._settle_escrow()
         serving_side_of_step = self._serving_side
         # Like the serve side, the step's drill provenance describes
         # the step's own (just-ended or ongoing) point — captured
@@ -982,8 +970,8 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                     # any other (vanishing rare: a fresh serve from a
                     # finite state).
                     terminated = True
-                    forced_nonfinite = True
-                    rew_unsafe = -self.unsafe_physics_penalty
+                    safety_reason = TerminationReason.NONFINITE_STATE
+        rew_unsafe = -self.unsafe_physics_penalty if safety_reason is not None else 0.0
         reward = (
             rew_return
             + rew_fault
@@ -1007,7 +995,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             rew_hold=rew_hold,
             rew_hold_clawback=rew_hold_clawback,
             truncated=truncated,
-            forced_nonfinite=forced_nonfinite,
+            safety_reason=safety_reason,
             absorbed_point=absorbed_point,
             serving_side=serving_side_of_step,
             drill_point=drill_point_of_step,
@@ -1189,6 +1177,15 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                 self._point_end_counts[key] = self._point_end_counts.get(key, 0) + 1
                 return
 
+    def _settle_escrow(self) -> tuple[float, float, float]:
+        """Refund all uncommitted advances once before any new point."""
+        refunds = (-self._pending_shaping, -self._pending_reach, -self._pending_hold)
+        self._pending_shaping = self._pending_reach = self._pending_hold = 0.0
+        self._hold_anchor_xy = None
+        self._hold_travel = 0.0
+        self._pending_contact_depth_a = None
+        return refunds
+
     def _nonfinite_termination(self):
         """End the episode without physics on a nonfinite action/state."""
         self.step_number += 1
@@ -1208,18 +1205,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         self._last_transition = transition
         obs = self._record_or_echo_observation(self._get_obs(), True)
         rew_unsafe = -self.unsafe_physics_penalty
-        # This guard is an episode ending like any other: a pending
-        # escrow (a hit whose ball was still in flight when the policy
-        # blew up) claws back here too, or the §1 sum identity breaks.
-        rew_shaping_clawback = -self._pending_shaping
-        self._pending_shaping = 0.0
-        rew_reach_clawback = -self._pending_reach
-        self._pending_reach = 0.0
-        rew_hold_clawback = -self._pending_hold
-        self._pending_hold = 0.0
-        self._hold_anchor_xy = None
-        self._hold_travel = 0.0
-        self._pending_contact_depth_a = None
+        rew_shaping_clawback, rew_reach_clawback, rew_hold_clawback = self._settle_escrow()
         reward = (
             rew_unsafe
             + rew_shaping_clawback
@@ -1238,7 +1224,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             rew_hold=0.0,
             rew_hold_clawback=rew_hold_clawback,
             truncated=False,
-            forced_nonfinite=True,
+            safety_reason=TerminationReason.NONFINITE_STATE,
         )
         return obs, float(reward), True, False, info
 
@@ -1256,7 +1242,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         rew_hold: float,
         rew_hold_clawback: float,
         truncated: bool,
-        forced_nonfinite: bool = False,
+        safety_reason: TerminationReason | None = None,
         absorbed_point: bool = False,
         serving_side: CourtSide | None = None,
         drill_point: bool | None = None,
@@ -1280,18 +1266,30 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         #   fault that ended its point (alongside that step's
         #   point_end_* increment, the durable record).
         #
-        # The unsafe guard is both: whenever it ends the episode
-        # (forced_nonfinite) it ended the point too, so every key of
-        # both scopes reads nonfinite_state -- including the
-        # rules-quiet forced path, whose snapshot still says "none".
+        # A later unsafe substep owns the episode ending. Preserve the
+        # original point fault separately along with its durable counter.
         if transition is not None:
             info = transition.to_info()
             reason = transition.after.termination_reason
+            for kind, point_key, episode_key in _CONTACT_KEYS:
+                # A restored drill can carry older point peaks. Only
+                # actual steps in this episode may set its high water mark.
+                info[point_key] = info[episode_key]
+                peak = max(
+                    self._episode_contact_peaks.get(kind, 0.0),
+                    transition.step_contact_peaks.get(kind, 0.0),
+                )
+                self._episode_contact_peaks[kind] = peak
+                info[episode_key] = peak
         else:
             info = {}
             reason = TerminationReason.NONE
-        if forced_nonfinite:
-            reason = TerminationReason.NONFINITE_STATE
+        point_reason = safety_reason if reason is TerminationReason.NONE else reason
+        info["point_termination_reason_name"] = TERMINATION_REASON_NAMES[
+            point_reason or TerminationReason.NONE
+        ]
+        if safety_reason is not None:
+            reason = safety_reason
             info["rally_phase"] = int(RallyPhase.TERMINAL)
             info["rally_terminal"] = True
             info["termination_reason"] = int(reason)
@@ -1381,56 +1379,11 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     #: both paddle heads, or the draw is retried; after the retries a
     #: minimal displacement of the offending paddle is the sanctioned
     #: exception to carryover (counted in ``point_serve_nudged``).
-    _SERVE_CLEARANCE = 0.45
-    _SERVE_REDRAWS = 10
+    _SERVE_CLEARANCE = SERVE_CLEARANCE
+    _SERVE_REDRAWS = SERVE_REDRAWS
 
     def _draw_serve(self) -> tuple[np.ndarray, np.ndarray]:
-        """One jittered serve draw in world frame for the serving side."""
-        serve = self.serve_config
-        rng = self.np_random
-        position_noise = rng.uniform(
-            low=-np.asarray(serve.position_noise),
-            high=np.asarray(serve.position_noise),
-        )
-        speed = float(
-            rng.uniform(
-                serve.speed - serve.speed_noise,
-                serve.speed + serve.speed_noise,
-            )
-        )
-        elevation = np.radians(
-            rng.uniform(
-                serve.elevation_degrees - serve.elevation_noise_degrees,
-                serve.elevation_degrees + serve.elevation_noise_degrees,
-            )
-        )
-        lateral = np.radians(
-            rng.uniform(
-                serve.lateral_degrees - serve.lateral_noise_degrees,
-                serve.lateral_degrees + serve.lateral_noise_degrees,
-            )
-        )
-        position = (
-            np.array(
-                [
-                    -serve.start_distance_from_net,
-                    serve.lateral_position,
-                    serve.height,
-                ]
-            )
-            + position_noise
-        )
-        horizontal = speed * np.cos(elevation)
-        velocity = np.array(
-            [
-                horizontal * np.cos(lateral),
-                horizontal * np.sin(lateral),
-                speed * np.sin(elevation),
-            ]
-        )
-        mirror_for_side(position, self._serving_side)
-        mirror_for_side(velocity, self._serving_side)
-        return position, velocity
+        return self.serve_config.draw(self._serving_side, self.np_random)
 
     def _clear_launch_envelope(self, position: np.ndarray) -> bool:
         """True when both paddle heads clear the drawn serve origin."""
@@ -1541,75 +1494,99 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         with open(path, "rb") as f:
             payload = f.read()
         self.drill_library_sha256 = hashlib.sha256(payload).hexdigest()
-        library = pickle.loads(payload)
-        schema = library.get("schema") if isinstance(library, dict) else None
-        if schema != self.DRILL_LIBRARY_SCHEMA:
-            raise ValueError(
-                f"drill_library {path!r} has schema {schema!r}; "
-                f"expected {self.DRILL_LIBRARY_SCHEMA!r}"
-            )
-        check_task_identity(library, self, label=f"drill_library {path!r}")
-        entries = list(library["entries"])
-        if not entries:
-            raise ValueError(f"drill_library {path!r} contains no entries")
-        required: tuple[str, ...] = (
-            "qpos",
-            "qvel",
-            "obs",
-            "head_a",
-            "head_b",
-            "serving_side",
+        return self.validate_drill_library(
+            pickle.loads(payload), context=self.drill_context, label=f"drill_library {path!r}"
         )
-        if self.drill_context == "full":
-            required += ("rules", "sampler", "qacc_warmstart")
-        for position, entry in enumerate(entries):
-            missing = [key for key in required if key not in entry]
-            if missing:
-                raise ValueError(
-                    f"drill_library {path!r} entry {position} is missing "
-                    f"field(s) {missing}"
-                )
-            if entry["serving_side"] is not CourtSide.B:
-                raise ValueError(
-                    f"drill_library {path!r} entry {position} was harvested "
-                    "from a non-policy-receiving point "
-                    f"({entry['serving_side']!r}); the drill launches only "
-                    "into side-B-serving scenarios (design D3)"
-                )
-            # Entries harvested under a different rally-rule profile
-            # than this env plays would mix two task rules inside one
-            # episode (the full arm restores the harvested machine
-            # verbatim; the feed arm replays physics harvested under
-            # the other profile) — refuse at construction.
-            rules = entry.get("rules")
-            if rules is not None and bool(
-                rules.rules.require_bounce_before_return
-            ) != (self.volley_rule == "fault"):
-                raise ValueError(
-                    f"drill_library {path!r} entry {position} was harvested "
-                    "under a different volley_rule profile than this env "
-                    f"plays ({self.volley_rule!r}); refuse to mix rally "
-                    "rules"
-                )
-            array_specs = (
-                ("qpos", (self.model.nq,)),
-                ("qvel", (self.model.nv,)),
-                ("obs", (len(PADDLE_TENNIS_OBSERVATION_NAMES),)),
-                *(
-                    (("qacc_warmstart", (self.model.nv,)),)
-                    if self.drill_context == "full"
-                    else ()
-                ),
+
+    def validate_drill_library(
+        self, library: object, *, context: str, label: str = "drill_library"
+    ) -> list[dict[str, Any]]:
+        """Validate an entire library before the first training or replay step."""
+        if not isinstance(library, dict) or library.get("schema") != self.DRILL_LIBRARY_SCHEMA:
+            schema = library.get("schema") if isinstance(library, dict) else None
+            raise ValueError(
+                f"{label} has schema {schema!r}, expected {self.DRILL_LIBRARY_SCHEMA!r}"
             )
-            for field_name, expected_shape in array_specs:
-                arr = np.asarray(entry[field_name], dtype=np.float64)
-                if arr.shape != expected_shape or not bool(np.isfinite(arr).all()):
-                    raise ValueError(
-                        f"drill_library {path!r} entry {position} field "
-                        f"{field_name!r} must be a finite array of shape "
-                        f"{expected_shape}, got shape {arr.shape}"
-                    )
+        check_task_identity(library, self, label=label)
+        entries = library.get("entries")
+        if not isinstance(entries, list) or not entries:
+            raise ValueError(f"{label} contains no entries or an invalid entry list")
+        for index, entry in enumerate(entries):
+            try:
+                self.validate_drill_entry(entry, context=context)
+            except ValueError as exc:
+                raise ValueError(f"{label} entry {index} {exc}") from exc
         return entries
+
+    def validate_drill_entry(self, entry: dict[str, Any], *, context: str) -> None:
+        """Check one harvested scenario before publication, replay or training.
+
+        Both arms substitute for a serve by B under this court's rules.
+        Check clearance in the recorded frame and again from qpos. MuJoCo
+        body positions at the end of a step can lag its integrated state.
+        """
+        if context not in ("feed", "full"):
+            raise ValueError(f"unknown drill context {context!r}")
+        if not isinstance(entry, dict):
+            raise ValueError("must be a drill entry")
+        arrays = {
+            "qpos": (self.model.nq,),
+            "qvel": (self.model.nv,),
+            "obs": (len(PADDLE_TENNIS_OBSERVATION_NAMES),),
+            "head_a": (3,),
+            "head_b": (3,),
+        }
+        required = {"serving_side", "rules"}
+        if context == "full":
+            required.add("sampler")
+            arrays["qacc_warmstart"] = (self.model.nv,)
+        missing = sorted((required | arrays.keys()) - entry.keys())
+        if missing:
+            raise ValueError(f"is missing field(s) {missing}")
+        if entry["serving_side"] is not CourtSide.B:
+            raise IneligibleDrill(
+                "server",
+                "was harvested from a non-policy-receiving point "
+                f"({entry['serving_side']!r}). The drill requires a side-B serve",
+            )
+        rules = entry["rules"]
+        if not isinstance(rules, RallyStateMachine) or (
+            rules.rules != self._rally_rules or rules.court != PADDLE_COURT
+        ):
+            raise IneligibleDrill(
+                "rules", "cannot mix rally rules or courts between harvest and replay"
+            )
+        snapshot = rules.snapshot()
+        if snapshot.serving_side is not CourtSide.B or snapshot.terminated:
+            raise IneligibleDrill("state", "requires a live side-B-serving point")
+        if context == "full" and not isinstance(entry["sampler"], SubstepTennisEventSampler):
+            raise ValueError("has an invalid event sampler")
+        for name, shape in arrays.items():
+            arr = entry[name]
+            if (
+                not isinstance(arr, np.ndarray)
+                or arr.shape != shape
+                or arr.dtype.kind not in "fiu"
+                or not np.isfinite(arr).all()
+            ):
+                raise ValueError(f"field {name!r} must be a finite array of shape {shape}")
+
+        state = mujoco.MjData(self.model)
+        state.qpos[:] = entry["qpos"]
+        mujoco.mj_kinematics(self.model, state)
+        ball = state.qpos[self._ball_qposadr : self._ball_qposadr + 3]
+        for side in ("a", "b"):
+            for head in (entry[f"head_{side}"], state.body(f"player_{side}_head").xpos):
+                if _linalg.norm(head - ball) < self._SERVE_CLEARANCE:
+                    raise IneligibleDrill(
+                        "clearance", f"violates launch clearance from paddle {side}"
+                    )
+        if (
+            snapshot.pending_return_hitter is not CourtSide.B
+            or snapshot.valid_return_count_a < 1
+            or not is_drill_approach(ball[0], entry["qvel"][self._ball_dofadr])
+        ):
+            raise IneligibleDrill("approach", "is not a k=2 return approaching side A")
 
     def _launch_point(self, *, mid_episode: bool) -> None:
         """Start a point: draw + clearance, place the ball, fresh rules.
@@ -1651,8 +1628,11 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                 self._drill_fallback_count += 1
         self._drill_point_active = False
         self._drill_entry_index = -1
-        position, velocity = self._draw_serve()
         if mid_episode:
+            # Integrating the final substep advances qpos past the cached
+            # paddle poses. Assess carryover at the actual relaunch state.
+            mujoco.mj_kinematics(self.model, self.data)
+            position, velocity = self._draw_serve()
             for _ in range(self._SERVE_REDRAWS):
                 if self._clear_launch_envelope(position):
                     break
@@ -1674,6 +1654,9 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             qpos = self.data.qpos.copy()
             qvel = self.data.qvel.copy()
         else:
+            position, velocity = self.serve_config.initial_draw(
+                self._serving_side, self.np_random
+            )
             qpos = self.init_qpos.copy()
             qvel = self.init_qvel.copy()
         qpos[self._ball_qposadr : self._ball_qposadr + 3] = position
@@ -1686,6 +1669,8 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         qvel[self._ball_dofadr : self._ball_dofadr + 6] = 0.0
         qvel[self._ball_dofadr : self._ball_dofadr + 3] = velocity
         self.set_state(qpos, qvel)
+        if not self._clear_launch_envelope(position):
+            raise ValueError("serve clearance failed against launch kinematics")
 
         self._rules = RallyStateMachine(
             serving_side=self._serving_side,
@@ -1804,6 +1789,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         self._points_played = 0
         self._point_serve_nudged = 0
         self._point_end_counts = {}
+        self._episode_contact_peaks.clear()
         self._pending_shaping = 0.0
         self._pending_reach = 0.0
         self._pending_hold = 0.0

@@ -47,7 +47,11 @@ import subprocess
 
 import numpy as np
 
-from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
+from courtside_dynamics.envs.paddle_tennis import (
+    IneligibleDrill,
+    PaddleTennisEnv,
+    is_drill_approach,
+)
 from courtside_dynamics.envs.tennis_rules import CourtSide
 from courtside_dynamics.experiments.records import sha256_file
 from courtside_dynamics.seed_ledger import K2_HARVEST, refuse_reserved
@@ -107,6 +111,7 @@ def _snapshot_env(env: PaddleTennisEnv, obs: np.ndarray) -> dict:
         ).copy(),
         "step_number": int(env.step_number),
         "crossings": int(env._crossings),
+        "episode_contact_peaks": env._episode_contact_peaks.copy(),
         "crossings_base": int(env._crossings_base),
         # The step-time crossings formula's continuity offset: equal to
         # crossings_base except inside a full-context drilled point, so
@@ -152,7 +157,7 @@ def harvest(
         points_per_episode=None,
     )
     entries: list[dict] = []
-    clearance_dropped = 0
+    rejected: list[dict] = []
     crossings_unarmed = 0  # crossing observed with no armed candidate
     try:
         for seed in range(seed_start, seed_start + episodes):
@@ -165,6 +170,7 @@ def harvest(
             opp_struck_point: int | None = None
             candidate: dict | None = None
             open_entry: dict | None = None
+            rejected_point: int | None = None
             prev_points = 0
             while True:
                 action = policy(obs)
@@ -222,10 +228,11 @@ def harvest(
                         candidate = None
                 if (
                     opp_struck_point == points
+                    and rejected_point != points
                     and open_entry is None
                     and not ended
                 ):
-                    if ball_x > 0.05 and ball_vx < -1.0:
+                    if is_drill_approach(ball_x, ball_vx):
                         candidate = _snapshot_env(env, obs)
                         candidate["seed"] = seed
                         candidate["point"] = points
@@ -233,16 +240,21 @@ def harvest(
                         crossings_unarmed += 1
                         opp_struck_point = None
                     elif ball_x <= 0.0 and candidate is not None:
-                        ball_pos = candidate["qpos"][
-                            ball_adr : ball_adr + 3
-                        ]
-                        clear = all(
-                            float(np.linalg.norm(candidate[key] - ball_pos))
-                            >= env._SERVE_CLEARANCE
-                            for key in ("head_a", "head_b")
-                        )
-                        if not clear:
-                            clearance_dropped += 1
+                        try:
+                            env.validate_drill_entry(candidate, context="full")
+                        except IneligibleDrill as error:
+                            rejected.append(
+                                {
+                                    "seed": seed,
+                                    "point": points,
+                                    "step": candidate["step_number"],
+                                    "serving_side": candidate["serving_side"].label,
+                                    "code": error.code,
+                                    "reason": str(error),
+                                }
+                            )
+                            print(f"Rejected seed {seed}, point {points} because it {error}")
+                            rejected_point = points
                             candidate = None
                             opp_struck_point = None
                             continue
@@ -273,7 +285,8 @@ def harvest(
         "seed_start": seed_start,
         "episodes": episodes,
         "continuation_steps": continuation_steps,
-        "clearance_dropped": clearance_dropped,
+        "rejected": rejected,
+        "clearance_dropped": sum(row["code"] == "clearance" for row in rejected),
         "crossings_unarmed": crossings_unarmed,
         "entries": entries,
     }
@@ -299,6 +312,8 @@ def main(argv: list[str] | None = None) -> None:
         algo=args.algo,
         allow_legacy=args.allow_legacy,
     )
+    if not library["entries"]:
+        raise SystemExit(f"no eligible drill entries ({len(library['rejected'])} rejected)")
     with open(args.out, "wb") as f:
         pickle.dump(library, f)
     n = len(library["entries"])

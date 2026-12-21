@@ -49,7 +49,6 @@ from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide, RallyStateMachine
 from courtside_dynamics.experiments.records import sha256_file
 from courtside_dynamics.seed_ledger import K2_REPLAY_RESET, refuse_reserved
-from courtside_dynamics.task_identity import check_task_identity
 from courtside_dynamics.training.paddle_diagnosis import native_checkpoint_policy
 
 try:
@@ -95,13 +94,6 @@ def _restore_sampler(entry: dict, env: PaddleTennisEnv):
 def _launch_feed(env: PaddleTennisEnv, entry: dict) -> np.ndarray:
     """Arm (a): harvested physics as a fresh feed from side B."""
     env.set_state(entry["qpos"].copy(), entry["qvel"].copy())
-    if "head_a" in entry:
-        ball = entry["qpos"][env._ball_qposadr : env._ball_qposadr + 3]
-        for key in ("head_a", "head_b"):
-            assert (
-                float(np.linalg.norm(entry[key] - ball))
-                >= env._SERVE_CLEARANCE
-            ), f"drill launch violates clearance vs {key}"
     env._serving_side = CourtSide.B
     env._initial_serving_side = CourtSide.B
     env._rules = RallyStateMachine(
@@ -132,6 +124,7 @@ def _launch_full(env: PaddleTennisEnv, entry: dict) -> np.ndarray:
         env._next_serving_side = entry["next_serving_side"]
     env.step_number = entry["step_number"]
     env._crossings = entry["crossings"]
+    env._episode_contact_peaks = entry["episode_contact_peaks"].copy()
     env._crossings_base = entry["crossings_base"]
     # The step-time crossings formula adds this continuity offset, not
     # _crossings_base; left at reset's 0 the first replayed step drops
@@ -162,17 +155,14 @@ def _launch_full(env: PaddleTennisEnv, entry: dict) -> np.ndarray:
 
 
 def run_arm(arm: str, library: dict, policy, max_steps: int, reset_seed: int) -> dict:
-    if library.get("schema") != PaddleTennisEnv.DRILL_LIBRARY_SCHEMA:
-        raise ValueError(f"unknown library schema: {library.get('schema')!r}")
-    check_task_identity(library, PaddleTennisEnv, label="drill_library")
     env = _make_env()
     rows: list[dict] = []
     try:
-        for entry in library["entries"]:
+        for entry in env.validate_drill_library(library, context=arm):
             # draw discarded by the launch below
             env.reset(
                 seed=reset_seed,
-                options={"serve_side": env._next_serving_side},
+                options={"serve_side": CourtSide.B},
             )
             if arm == "feed":
                 obs = _launch_feed(env, entry)

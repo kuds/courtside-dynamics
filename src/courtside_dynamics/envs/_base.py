@@ -19,10 +19,49 @@ import math
 from typing import Any
 
 import numpy as np
+from gymnasium import Env, spec
 from gymnasium.envs.mujoco import MujocoEnv
 from gymnasium.spaces import Box
+from gymnasium.utils import EzPickle
+from gymnasium.wrappers import TimeLimit
 
 from courtside_dynamics.task_identity import task_identity
+
+
+def internal_horizon(env: Env) -> Env:
+    """Apply a requested Gymnasium limit before the first reset.
+
+    Gymnasium consumes max_episode_steps in make(), then applies TimeLimit
+    outside the environment. Replace it with our internal horizon so that
+    truncation, escrow refunds and the observation clock always agree.
+    """
+    inner = env.env if isinstance(env, TimeLimit) else env
+    assert inner.spec is not None
+    # The returned EnvSpec must apply the same check when passed back to
+    # make() with a fresh limit. A plain function leaves no wrapper trace.
+    inner.spec.additional_wrappers = spec(inner.spec.id).additional_wrappers
+    if not isinstance(env, TimeLimit):
+        return env
+    assert env.spec is not None and env.spec.max_episode_steps is not None
+    limit = env.spec.max_episode_steps
+    base = env.unwrapped
+    assert isinstance(base, CourtsideMujocoEnv) and base.spec is not None
+    assert isinstance(base, EzPickle)
+    try:
+        if "episode_len" in base.spec.kwargs and limit != base.episode_len:
+            raise ValueError(
+                f"max_episode_steps={limit} conflicts with episode_len={base.episode_len}"
+            )
+        base.episode_len = limit
+    except (TypeError, ValueError):
+        env.close()
+        raise
+    # Gym wrappers cache their own EnvSpec copies. Keep recreations from
+    # the returned spec and EzPickle worker clones on the same horizon.
+    base._ezpickle_kwargs["episode_len"] = limit
+    inner.spec.kwargs["episode_len"] = limit
+    base.spec.kwargs["episode_len"] = limit
+    return inner
 
 
 def finite_nonnegative(name: str, value: float) -> float:

@@ -14,7 +14,7 @@ from courtside_dynamics.numerics import pin_cpu_numerics as _pin_cpu_numerics
 
 _pin_cpu_numerics()
 
-from gymnasium.envs.registration import register  # noqa: E402
+from gymnasium.envs.registration import WrapperSpec, register  # noqa: E402
 
 # 0.2.0: WallBall contact physics made realistic (ball contact priority
 # + solref tuned to regulation-like restitution; racket reaches a
@@ -128,18 +128,25 @@ __version__ = "0.25.0"
 
 # Register environments with gymnasium so they can be created via
 # ``gymnasium.make("CourtsideDynamics/BallBalance")`` etc.
-# ``max_episode_steps`` matches each env's internal ``episode_len``
-# default so the TimeLimit wrapper and the env's own truncation agree.
+# The environments settle their own rewards on the final step. Apply
+# explicit Gymnasium time limits inside that same boundary.
+_HORIZON = (
+    WrapperSpec(
+        name="internal_horizon",
+        entry_point="courtside_dynamics.envs._base:internal_horizon",
+        kwargs={},
+    ),
+)
 register(
     id="CourtsideDynamics/BallBalance",
     entry_point="courtside_dynamics.envs.ball_balance:BallBalanceEnv",
-    max_episode_steps=750,
+    additional_wrappers=_HORIZON,
 )
 
 register(
     id="CourtsideDynamics/BallBounce",
     entry_point="courtside_dynamics.envs.ball_bounce:BallBounceEnv",
-    max_episode_steps=1000,
+    additional_wrappers=_HORIZON,
 )
 
 # WallBall uses realistic ball restitution and a slide_z range that can
@@ -148,7 +155,7 @@ register(
 register(
     id="CourtsideDynamics/WallBall",
     entry_point="courtside_dynamics.envs.wall_ball:WallBallEnv",
-    max_episode_steps=750,
+    additional_wrappers=_HORIZON,
 )
 
 # PaddleTennis is the two-sided rung between wall-ball and humanoid
@@ -157,7 +164,7 @@ register(
 register(
     id="CourtsideDynamics/PaddleTennis",
     entry_point="courtside_dynamics.envs.paddle_tennis:PaddleTennisEnv",
-    max_episode_steps=1500,
+    additional_wrappers=_HORIZON,
 )
 
 register(
@@ -165,7 +172,7 @@ register(
     entry_point=(
         "courtside_dynamics.envs.humanoid_tennis:HumanoidTennisCoopEnv"
     ),
-    max_episode_steps=1000,
+    additional_wrappers=_HORIZON,
 )
 
 __all__ = ["__version__"]

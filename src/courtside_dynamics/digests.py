@@ -82,13 +82,13 @@ from courtside_dynamics.envs import (
     CourtSide,
     PaddleTennisEnv,
     WallBallEnv,
-    _linalg,
 )
 from courtside_dynamics.envs._paddle_court import (
     scripted_ground_opponent,
     scripted_lead_charge_opponent,
     scripted_reach_camper_witness,
 )
+from courtside_dynamics.envs.paddle_tennis import IneligibleDrill, is_drill_approach
 from courtside_dynamics.recipes import RECIPES
 from courtside_dynamics.scripted_policies import (
     ball_bounce_oracle_action,
@@ -247,9 +247,20 @@ class StreamCase:
         if self.recipe is not None:
             recipe = RECIPES[self.recipe]
             kwargs = {**recipe.env_kwargs, **overrides}
-            return recipe.env_cls(**kwargs)
-        assert self.env_cls is not None  # __post_init__ guarantees it
-        return self.env_cls(**overrides)
+            env = recipe.env_cls(**kwargs)
+        else:
+            assert self.env_cls is not None  # __post_init__ guarantees it
+            env = self.env_cls(**overrides)
+        if self.drill_library:
+            # The loader rejects blocked entries. Simulate post-load damage
+            # to exercise the final launch guard without publishing bad data.
+            base = env.unwrapped
+            assert isinstance(base, PaddleTennisEnv) and base._drill_entries
+            blocked = copy.deepcopy(base._drill_entries[0])
+            start = base._ball_qposadr
+            blocked["qpos"][start : start + 3] = blocked["head_a"]
+            base._drill_entries.append(blocked)
+        return env
 
     def reset_seed(self, seed: int, episode: int) -> int | None:
         """What ``env.reset(seed=...)`` gets for episode ``episode`` of
@@ -450,15 +461,6 @@ def _drill_snapshot(env: PaddleTennisEnv, obs: np.ndarray) -> dict[str, Any]:
     }
 
 
-def _drill_entry_is_clear(env: PaddleTennisEnv, entry: Mapping[str, Any]) -> bool:
-    """The launch-clearance test ``PaddleTennisEnv._launch_point`` applies."""
-    ball = entry["qpos"][env._ball_qposadr : env._ball_qposadr + 3]
-    return all(
-        _linalg.norm(entry[key] - ball) >= env._SERVE_CLEARANCE
-        for key in ("head_a", "head_b")
-    )
-
-
 def build_drill_library() -> dict[str, Any]:
     """A tiny k=2 drill library, harvested deterministically in-process.
 
@@ -468,10 +470,8 @@ def build_drill_library() -> dict[str, Any]:
     back over the net heading for A (the criterion of
     ``tools/paddle_tennis_k2_harvest.py`` and of the test suite's drill
     fixture). Entries carry what both launch arms read, so one library
-    serves the ``"feed"`` and ``"full"`` cases. A third entry copies
-    the first with the ball on side A's paddle head: it fails the
-    launch clearance, so the drill's loud fallback (a drawn serve,
-    counted in ``drill_fallback_count``) is digested too.
+    serves the ``"feed"`` and ``"full"`` cases. StreamCase.make_env
+    adds a blocked copy in memory to exercise ``drill_fallback_count``.
 
     Nothing here is written to the repository: the library is a pure
     function of the env code, rebuilt in every process that digests a
@@ -503,16 +503,18 @@ def build_drill_library() -> dict[str, Any]:
                 if not (
                     struck_b
                     and env._serving_side is CourtSide.B
-                    and ball_x > 0.05
-                    and ball_vx < -1.0
+                    and is_drill_approach(ball_x, ball_vx)
                 ):
                     continue
                 entry = _drill_snapshot(env, obs)
-                if _drill_entry_is_clear(env, entry):
-                    entries.append(entry)
-                    hit_a = struck_b = False
-                    if len(entries) == _DRILL_HARVEST_ENTRIES:
-                        break
+                try:
+                    env.validate_drill_entry(entry, context="full")
+                except IneligibleDrill:
+                    continue
+                entries.append(entry)
+                hit_a = struck_b = False
+                if len(entries) == _DRILL_HARVEST_ENTRIES:
+                    break
             if len(entries) == _DRILL_HARVEST_ENTRIES:
                 break
         else:
@@ -521,10 +523,6 @@ def build_drill_library() -> dict[str, Any]:
                 f"{_DRILL_HARVEST_SEEDS.start}-{_DRILL_HARVEST_SEEDS.stop - 1} "
                 f"with {len(entries)} of {_DRILL_HARVEST_ENTRIES} entries"
             )
-        blocked = copy.deepcopy(entries[0])
-        blocked["qpos"][env._ball_qposadr : env._ball_qposadr + 3] = blocked["head_a"]
-        assert not _drill_entry_is_clear(env, blocked)
-        entries.append(blocked)
     finally:
         env.close()
     return {
