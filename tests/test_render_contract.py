@@ -86,12 +86,16 @@ def test_replay_respects_frame_rate(tmp_path, monkeypatch, fps, expected):
     monkeypatch.setattr(env, "render", render)
     monkeypatch.setattr(video_record, "rendering_unavailable_reason", lambda: None)
     monkeypatch.setattr(video_record, "note_rendered", lambda: None)
-    monkeypatch.setattr(
-        nu.run_records,
-        "resolve_best_checkpoint",
-        lambda *a, **kw: SimpleNamespace(config={}),
+    checkpoint = nu.run_records.VerifiedCheckpoint(
+        model=tmp_path / "best_model.zip",
+        normalizer=None,
+        model_sha256="0" * 64,
+        normalizer_sha256=None,
+        config={"env": {"task_id": env.task_id, "observation_id": env.observation_id}},
+        step=2,
+        verified=True,
     )
-    monkeypatch.setattr(nu.run_records, "check_checkpoint_environment", lambda *a: None)
+    monkeypatch.setattr(nu.run_records, "resolve_best_checkpoint", lambda *a, **kw: checkpoint)
     model = SimpleNamespace(
         action_space=env.action_space,
         observation_space=env.observation_space,
