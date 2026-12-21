@@ -35,32 +35,44 @@ its behavior there is untrained noise), H2 stroke miscalibration only
 
 Usage::
 
-    # Reference row (local, no checkpoint):
+    # Continuous evaluation on the current recipe, with no checkpoint
     python tools/paddle_tennis_diagnosis_probe.py --oracle
 
-    # The learned checkpoint (run where the artifacts are mounted):
+    # Measure the checkpoint on its recorded evaluation task
     python tools/paddle_tennis_diagnosis_probe.py \
         --model .../model/best_model.zip \
         --vec-normalize .../model/best_vec_normalize.pkl
 
-Seeds default to calibration block **5200-5299** (recorded in the
-diagnosis snapshot's ledger); the reserved block 4100-4199 is never
-touched here.
+The standalone oracle uses the continuous PaddleTennis evaluation recipe.
+With a checkpoint, the recorded evaluation constructor defines the task
+and its scheduled diagnosis settings supply the default seed range.
+Use --one-point for a separate one-point probe and --json for the full
+machine-readable measurement. Without a recorded schedule, seeds default
+to calibration block **5200-5299** from the diagnosis snapshot's ledger.
+The reserved block 4100-4199 is never touched here.
 """
+
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from functools import partial
 
 from courtside_dynamics.envs._paddle_court import (
     scripted_ground_opponent,
 )
+from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
+from courtside_dynamics.experiments.records import resolve_checkpoint
+from courtside_dynamics.recipes import make_eval_env_fn
 from courtside_dynamics.seed_ledger import DIAGNOSIS_CALIBRATION, refuse_reserved
+from courtside_dynamics.training.algos import CheckpointPolicy
 from courtside_dynamics.training.paddle_diagnosis import (
     P_DIAG_EPISODES,
     P_DIAG_SEED_START,
-    native_checkpoint_policy,
-    report,
+    diagnosis_record,
+    evaluation_kwargs,
+    format_diagnosis,
     run_player,
 )
 
@@ -72,11 +84,12 @@ except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--episodes", type=int, default=P_DIAG_EPISODES)
+    parser.add_argument(
+        "--episodes", type=int, help="override the recorded episode count"
+    )
     parser.add_argument(
         "--seed-start",
         type=int,
-        default=P_DIAG_SEED_START,
         help="first calibration seed (see the snapshot's ledger)",
     )
     parser.add_argument(
@@ -85,25 +98,76 @@ def main(argv: list[str] | None = None) -> int:
         help="instrument the ground oracle (reference row; the "
         "default when no --model is given)",
     )
+    parser.add_argument(
+        "--one-point", action="store_true", help="end each episode at the first point"
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="write the complete diagnosis record to stdout",
+    )
     add_checkpoint_arguments(parser)
     args = parser.parse_args(argv)
+    if args.model and args.oracle:
+        parser.error("choose either --oracle or --model")
     if args.vec_normalize and not args.model:
         parser.error("--vec-normalize requires --model")
-    refuse_reserved(args.seed_start, args.episodes, allow=(DIAGNOSIS_CALIBRATION,))
+    checkpoint = None
+    schedule = None
+    if args.model:
+        checkpoint = resolve_checkpoint(
+            args.model,
+            normalizer_path=args.vec_normalize,
+            allow_legacy=args.allow_legacy,
+        )
+        schedule = checkpoint.config.get("train_config", {}).get("checkpoint_diagnosis")
+        if schedule is not None and not isinstance(schedule, dict):
+            parser.error("invalid checkpoint_diagnosis in config.json")
 
-    if not args.model:
+    episodes = args.episodes
+    if episodes is None:
+        episodes = (
+            schedule.get("episodes", 30) if schedule is not None else P_DIAG_EPISODES
+        )
+    if type(episodes) is not int or episodes <= 0:
+        parser.error("--episodes must be positive")
+    seed_start = args.seed_start
+    if seed_start is None:
+        seed_start = (schedule or {}).get("seed_start", P_DIAG_SEED_START)
+    refuse_reserved(seed_start, episodes, allow=(DIAGNOSIS_CALIBRATION,))
+
+    if checkpoint is None:
         policy = scripted_ground_opponent
+        env_fn = make_eval_env_fn(
+            "PaddleTennis",
+            env_overrides={"points_per_episode": 1} if args.one_point else None,
+        )
         label = "ground oracle (reference)"
     else:
-        policy = native_checkpoint_policy(
-            args.model, args.vec_normalize, algo=args.algo, allow_legacy=args.allow_legacy
-        )
+        kwargs = evaluation_kwargs(checkpoint.config)
+        policy = CheckpointPolicy(checkpoint, PaddleTennisEnv, algo=args.algo)
+        if args.one_point:
+            kwargs["points_per_episode"] = 1
+        env_fn = partial(PaddleTennisEnv, **kwargs)
         label = f"checkpoint:{args.model}"
 
     traces, travels = run_player(
-        policy, episodes=args.episodes, seed_start=args.seed_start
+        policy, episodes=episodes, seed_start=seed_start, env_fn=env_fn
     )
-    print(report(traces, label, interpoint_travels=travels))
+    record = diagnosis_record(
+        traces,
+        label,
+        interpoint_travels=travels,
+        step=checkpoint.step if checkpoint else None,
+        run_id=checkpoint.run_id if checkpoint else None,
+    )
+    if checkpoint:
+        record["model_sha256"] = checkpoint.model_sha256
+        record["normalizer_sha256"] = checkpoint.normalizer_sha256
+        record["bindings_verified"] = checkpoint.verified
+    print(
+        json.dumps(record, allow_nan=False) if args.json else format_diagnosis(record)
+    )
     return 0
 
 

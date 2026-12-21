@@ -720,6 +720,29 @@ exactly one return. It is not one bug — it is the confluence of rules 2, 3, an
 
 ## Training harness & instrumentation
 
+### Replay each decision from its own evidence · Implemented
+
+A stale cache from an earlier notebook session could enter a verdict
+after the selected runs had passed stricter checks. The same validator
+now checks every series against the source run, the exact requested
+artifacts and the evaluation settings. A missing manifest-listed
+checkpoint is a refusal. A quick sample or failed snapshot save is
+explicitly a preview. The shared selection rule rejects nonfinite or
+missing scores even on the first candidate.
+
+The August gate depends on **when** the policy first reaches a threshold.
+Two runs reaching 10% post-bounce contact at 500k and 600k can have
+identical final checkpoint readings. Only the first meets the deadline.
+The new campaign rule replays the scheduled measurements, checks their
+counts, and reports the winning steps for each bar. It records both
+thresholds at exactly 50% on M as ambiguous. No automatic branch can
+resolve a missing history or a middle result. A continuation binds the
+exact model and normalizer scored at the gate.
+
+These changes add a rule version to the best-model metadata and expand
+the diagnosis text and JSON evidence. See the
+[replay procedure](experiments.md#replaying-a-paddletennis-campaign).
+
 ### Resolve seeds before training and replay the recorded allocation · Implemented
 
 Two short PaddleTennis SAC runs requested seeds 10 and 20. A nested
@@ -3106,8 +3129,9 @@ silently rejected genuine improvements that offline within-block
 `experiments.select.select()` accepted. Evaluation 1 now rolls the confirmation
 block too and banks `_best_confirm_score` immediately, so every candidate is
 compared strictly within its own seed block and in-loop selection reproduces
-offline `select()` directly. `experiments.select.in_loop_select()` is retained
-as the legacy replay rule for auditing historical runs from before this change.
+offline `select()` directly. As of `courtside-selection/2`,
+`experiments.select.in_loop_select()` also uses this rule. Auditing an
+older cross-block decision requires its producing revision.
 This is a declared selection-rule era boundary (env physics and recipe configs
 are unchanged).
 

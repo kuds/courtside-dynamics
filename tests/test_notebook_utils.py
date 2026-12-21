@@ -360,6 +360,22 @@ def test_write_run_summary_records_the_stop_reason(tmp_path):
     assert "early_stop_patience" in text
 
 
+@pytest.mark.parametrize(
+    "contents",
+    ["", "train/loss\n", "time/total_timesteps,train/loss\n128,\n"],
+)
+def test_health_plot_skips_logs_without_training_data(tmp_path, capsys, contents):
+    from courtside_dynamics.notebook_utils import plot_training_health
+
+    path = tmp_path / "metrics/progress.csv"
+    path.parent.mkdir()
+    path.write_text(contents)
+    target = tmp_path / "health.png"
+    assert plot_training_health(tmp_path, show=False, save_path=str(target)) is None
+    assert not target.exists()
+    assert "progress.csv" in capsys.readouterr().out
+
+
 def test_plot_learning_curve_never_marks_a_series_peak_as_a_save(tmp_path):
     """Even a clear peak in evaluations.npz cannot prove that a save landed."""
     import matplotlib
@@ -1670,22 +1686,8 @@ def test_resolve_warm_start_branch_matrix():
     assert resolve_warm_start_branch(
         "FAIL", stage_run_dir="/runs/gate", fallback_run_dir=None
     ) == ("stop", None)
-    for undecided in ("MIDDLE", "NO_DATA"):
+    for undecided in ("MIDDLE", "REVIEW"):
         assert resolve_warm_start_branch(undecided, **kwargs) == ("stop", None)
-        assert resolve_warm_start_branch(
-            undecided, middle_action="continue", **kwargs
-        ) == ("continue", "/runs/gate")
-        assert resolve_warm_start_branch(
-            undecided, middle_action="fallback", **kwargs
-        ) == ("fallback", "/runs/ref")
-        assert resolve_warm_start_branch(
-            undecided,
-            middle_action="fallback",
-            stage_run_dir="/runs/gate",
-            fallback_run_dir=None,
-        ) == ("stop", None)
-    with pytest.raises(ValueError, match="middle_action"):
-        resolve_warm_start_branch("PASS", middle_action="punt", **kwargs)
     with pytest.raises(ValueError, match="unknown gate verdict"):
         resolve_warm_start_branch("RECORDED", **kwargs)
 
@@ -2410,7 +2412,9 @@ def test_score_paddle_stage_records_the_verified_pair(tmp_path, monkeypatch):
     model_bytes = (tmp_path / "model" / "best_model.zip").read_bytes()
     assert payload["policy"]["sha256"] == hashlib.sha256(model_bytes).hexdigest()
     assert payload["normalization"]["sha256"] == hashlib.sha256(b"pkl").hexdigest()
-    assert payload["verdict"] == "PASS"
+    assert payload["checkpoint_reading"]["verdict"] == "PASS"
+    assert payload["campaign"]["verdict"] == "REVIEW"
+    assert "verified run ID" in str(payload["campaign"]["issues"])
     report = json.loads((tmp_path / "reports" / "campaign_gate.json").read_text())
     assert report == payload
 
@@ -2478,7 +2482,10 @@ def test_score_paddle_stage_scores_a_real_ppo_checkpoint(tmp_path):
     }
     assert payload["environment"]["constructor_kwargs"]["episode_len"] == 40
     assert payload["evaluation"]["episodes"] == 1
-    assert payload["verdict"] in ("PASS", "MIDDLE", "FAIL", "NO_DATA")
+    assert payload["checkpoint_reading"]["verdict"] in ("PASS", "MIDDLE", "FAIL", "NO_DATA")
+    assert payload["campaign"]["verdict"] == "REVIEW"
+    assert "PaddleTennis SAC" in str(payload["campaign"]["issues"])
+    assert any("diagnosis_probe_128.json" in path for path in payload["campaign"]["evidence_sha256"])
     assert (tmp_path / "leg" / "reports" / "gate.json").is_file()
     # The in-run checkpoint diagnosis replayed the live PPO model too.
     assert list((tmp_path / "leg" / "reports" / "diagnosis").glob("*128*"))
@@ -3322,20 +3329,8 @@ def test_plot_eval_info_routes_any_headline_key_to_eval_headline_first(tmp_path)
 def test_paddle_campaign_metrics_counts_unsafe_physics_terminations():
     """notebook-utils-1: both nonfinite_state and unsafe_physics count as
     unsafe_terminations."""
-    from types import SimpleNamespace
-
-    from courtside_dynamics.notebook_utils import paddle_campaign_metrics
-
     def trace(termination: str):
-        return SimpleNamespace(
-            serve_side_is_policy=False,
-            policy_hits=1,
-            touched_after_bounce=[True],
-            ready_errors=[0.1],
-            recovery_travel=[0.2],
-            crossings=1,
-            termination=termination,
-        )
+        return _trace(serving=False, hits=1, touched=[True], termination=termination)
 
     metrics = paddle_campaign_metrics(
         [trace("out_of_bounds"), trace("nonfinite_state"), trace("unsafe_physics")]

@@ -408,6 +408,7 @@ BINDINGS_NOT_CHECKED = "not_checked"
 #: one is the headline evaluator's).
 REWARD_SELECTED = "reward"
 REWARD_SELECTION_KEY = "mean_reward"
+REWARD_RULE_VERSION = "sb3-mean-reward/1"
 
 #: The best-model triple's ``training.artifacts.RUN_LAYOUT`` names (a
 #: test pins the agreement). An unbound selection leaves all three out
@@ -504,7 +505,9 @@ def selection_from_best_model_meta(
             "bindings": BINDINGS_UNBOUND,
             "unbound_reason": unbound,
         }
+    version = meta.get("selection_rule_version")
     return {
+        **({"selection_rule_version": version} if isinstance(version, str) else {}),
         "timestep": meta.get("timestep"),
         "keys": list(keys) if isinstance(keys, list) else [],
         "values": dict(values) if isinstance(values, Mapping) else {},
@@ -1040,14 +1043,19 @@ def _checkpoint_record(
     return record
 
 
+def sealed_entries(root: Path, run_id: str) -> dict[str, tuple[int, str]]:
+    """Read the producer's file sizes and digests for one specific run."""
+    manifest = read_json_object(root / SYNC_MANIFEST_NAME)
+    if not run_id or manifest.get("run_id") != run_id:
+        raise ValueError("sync_manifest.json and run_record.json disagree on run_id")
+    return _manifest_entries(manifest)
+
+
 def _check_seal(
     root: Path, record: Mapping[str, Any], files: Mapping[Path, str]
 ) -> None:
     """Verify just the requested checkpoint and its evidence, not all media."""
-    manifest = read_json_object(root / SYNC_MANIFEST_NAME)
-    if manifest.get("run_id") != record["run_id"]:
-        raise ValueError("sync_manifest.json and run_record.json disagree on run_id")
-    entries = _manifest_entries(manifest)
+    entries = sealed_entries(root, record["run_id"])
     for path, digest in files.items():
         name = path.relative_to(root).as_posix()
         if name not in entries or entries[name][1] != digest:

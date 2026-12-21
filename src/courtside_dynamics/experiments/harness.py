@@ -33,6 +33,8 @@ and M3; ``docs/design_campaign_structure_20261016.md`` step L2.
   require explicit legacy mode. A torn or truncated zip is refused. A snapshot the run
   failed to save is a gap in the series (:func:`snapshot_gaps`), which
   the rescore CLI and the notebook print beside a ``select()`` pick.
+- :func:`validated_scores` checks each cached row against the current
+  protocol, run artifacts, seeds and runtime before reuse or reporting.
 - ``experiments.select.select`` picks a best from those rows.
 
 CLI: ``python -m courtside_dynamics.experiments.rescore --protocol
@@ -48,6 +50,7 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import platform
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -66,25 +69,36 @@ from courtside_dynamics.experiments.protocols import (
 )
 from courtside_dynamics.experiments.records import (
     RUN_RECORD_NAME,
+    SYNC_MANIFEST_NAME,
     check_checkpoint_environment,
     read_json_object,
     resolve_checkpoint,
+    sealed_entries,
+    sha256_file,
     temporary_path,
+)
+from courtside_dynamics.experiments.select import (
+    SCORE_SCHEMA,
+    SELECTION_RULE_VERSION,
+    selection_score,
 )
 from courtside_dynamics.experiments.snapshots import (
     MODEL_FILE_PATTERN,
     SNAPSHOT_INDEX_NAME,
     SNAPSHOTS_DIR_NAME,
+    SnapshotIndex,
     read_snapshot_index,
     unindexed_files,
 )
 
-#: A score row's schema tag.
-SCORE_SCHEMA = "courtside-score/1"
-
 #: The directory rescored rows go to (``records.POST_TRAINING_DIRS``
 #: tolerates it beside a sealed run).
 SCORES_DIR_NAME = "scores"
+
+# Per-run readers share a failure boundary, including truncated normalizers.
+RESCORE_ERRORS = (
+    OSError, KeyError, TypeError, ValueError, RuntimeError, EOFError, pickle.UnpicklingError
+)
 
 #: The evaluation blocks a protocol defines.
 BLOCKS = ("standard", "confirm")
@@ -399,30 +413,58 @@ class RunArtifact:
     run_id: str | None = None
 
 
+def _sealed_inventory(root: Path) -> dict[str, tuple[int, str]]:
+    if not (root / SYNC_MANIFEST_NAME).is_file():
+        return {}
+    run_id = read_json_object(root / RUN_RECORD_NAME).get("run_id")
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError(f"{RUN_RECORD_NAME}: missing run_id")
+    return sealed_entries(root, run_id)
+
+
+def _snapshot_index(root: Path) -> SnapshotIndex | None:
+    """Detect a vanished or emptied series even when there is no pair to resolve."""
+    directory = root / SNAPSHOTS_DIR_NAME
+    path = directory / SNAPSHOT_INDEX_NAME
+    index = read_snapshot_index(directory) if path.is_file() else None
+    if index is None or not index.entries:
+        relative = path.relative_to(root).as_posix()
+        entry = _sealed_inventory(root).get(relative)
+        if entry and (index is None or sha256_file(path) != entry[1]):
+            raise ValueError(f"missing or changed sealed {relative}")
+    return index
+
+
+def _periodic_models(root: Path) -> list[tuple[int, str, Path]]:
+    """Include sealed saves missing on disk and unlisted saves needing verification."""
+    from courtside_dynamics.training.artifacts import RUN_LAYOUT
+
+    relative = Path(RUN_LAYOUT["checkpoints_dir"])
+    directory = root / relative
+    paths = {path for path in directory.glob("*.zip") if path.is_file()}
+    paths.update(
+        root / name for name in _sealed_inventory(root) if Path(name).parent == relative
+    )
+    return sorted(
+        (int(match.group("step")), match.group("prefix"), path)
+        for path in paths
+        if (match := MODEL_FILE_PATTERN.match(path.name))
+    )
+
+
 def series_steps(run_dir: str | os.PathLike[str], kind: str) -> list[int]:
     """The env steps of a run's ``"snapshots"`` or ``"checkpoints"``, sorted.
 
-    Read from the snapshot index or the checkpoint file names, nothing
-    hashed: for choosing ``steps`` (:func:`run_artifacts`) before any
-    file is read. A malformed snapshot index raises ``ValueError``.
+    Read from the snapshot index or the checkpoint names on disk and
+    in the run manifest, without hashing files. A malformed index or
+    manifest raises ``ValueError``.
     """
-    from courtside_dynamics.training.artifacts import locate_artifact
-
     root = Path(run_dir)
     if kind == "snapshots":
-        directory = root / SNAPSHOTS_DIR_NAME
-        if not directory.is_dir():
-            return []
-        return sorted(entry.timestep for entry in read_snapshot_index(directory).entries)
+        index = _snapshot_index(root)
+        return sorted(entry.timestep for entry in index.entries) if index else []
     if kind == "checkpoints":
-        found = locate_artifact(root, "checkpoints_dir")
-        if found is None:
-            return []
-        return sorted(
-            int(match.group("step"))
-            for path in Path(found).iterdir()
-            if (match := MODEL_FILE_PATTERN.match(path.name)) and path.is_file()
-        )
+        return [step for step, _, _ in _periodic_models(root)]
     raise ValueError(f"kind must be 'snapshots' or 'checkpoints', got {kind!r}")
 
 
@@ -455,6 +497,21 @@ def snapshot_gaps(run_dir: str | os.PathLike[str]) -> list[str]:
             f"that the in-loop evaluation does not"
         )
     return notes
+
+
+def preview_reasons(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    sample: str | None = None,
+    gaps: Sequence[str] = (),
+) -> list[str]:
+    """Explain why a verified score file can only supply a preview."""
+    reasons = [sample] if sample else []
+    if any(row.get("bindings_verified") is not True for row in rows):
+        reasons.append("unverified checkpoint bindings")
+    if gaps:
+        reasons.append("snapshot gaps")
+    return reasons
 
 
 def _run_config(root: Path) -> dict[str, Any]:
@@ -605,21 +662,25 @@ def run_artifacts(
                     problems.append(f"{root.name}: selected best_model.zip is missing")
     if "snapshots" in kinds:
         directory = root / SNAPSHOTS_DIR_NAME
-        if directory.is_dir() and not (directory / SNAPSHOT_INDEX_NAME).is_file():
-            orphans = unindexed_files(directory, None)
-            if orphans:
-                problems.append(
-                    f"{root.name}: {SNAPSHOTS_DIR_NAME}/ holds {len(orphans)} "
-                    f"file(s) but no {SNAPSHOT_INDEX_NAME} (the first snapshot "
-                    f"was interrupted between its renames): none is bound, so "
-                    f"none is scored; rescore without snapshots"
-                )
-        elif directory.is_dir():
+        orphans = (
+            unindexed_files(directory, None)
+            if directory.is_dir() and not (directory / SNAPSHOT_INDEX_NAME).is_file()
+            else []
+        )
+        if orphans:
+            problems.append(
+                f"{root.name}: {SNAPSHOTS_DIR_NAME}/ holds {len(orphans)} "
+                f"file(s) but no {SNAPSHOT_INDEX_NAME} (the first snapshot "
+                f"was interrupted between its renames): none is bound, so "
+                f"none is scored; rescore without snapshots"
+            )
+        else:
             try:
-                index = read_snapshot_index(directory)
-            except ValueError as error:
+                index = _snapshot_index(root)
+            except (OSError, ValueError) as error:
                 problems.append(f"{root.name}: {error}")
-            else:
+                index = None
+            if index is not None:
                 for name in unindexed_files(directory, index):
                     match = _STEP_IN_NAME.search(name)
                     if match is not None and not kept(int(match.group("step"))):
@@ -635,16 +696,16 @@ def run_artifacts(
                         continue
                     pair("snapshot", directory / entry.model)
     if "checkpoints" in kinds:
-        directory_path = locate_artifact(root, "checkpoints_dir")
-        if directory_path is not None:
-            directory = Path(directory_path)
-            found = []
-            for path in directory.iterdir():
-                match = MODEL_FILE_PATTERN.match(path.name)
-                if match and path.is_file():
-                    found.append((int(match.group("step")), match.group("prefix"), path))
-            for step_value, _, path in sorted(found):
+        try:
+            models = _periodic_models(root)
+        except (OSError, ValueError) as error:
+            problems.append(f"{root.name}: {error}")
+        else:
+            for step_value, _, path in models:
                 if not kept(step_value):
+                    continue
+                if not path.is_file():
+                    problems.append(f"{root.name}: missing sealed checkpoint {relative(path)}")
                     continue
                 pair("checkpoint", path)
     if wanted is not None and wanted - seen_steps:
@@ -684,6 +745,76 @@ def _versions() -> dict[str, Any]:
         "libc": libc_version(),
         "cpu_numerics": cpu_numerics(),
     }
+
+
+def _score_identity(
+    root: Path,
+    artifact: RunArtifact,
+    protocol: EvalProtocol,
+    *,
+    algo: str,
+    device: str,
+    versions: Mapping[str, Any],
+    seeds: SeedBlock,
+    confirmed: bool,
+) -> dict[str, Any]:
+    """The evidence a fresh score writes and a cached score must match."""
+    return {
+        "schema": SCORE_SCHEMA,
+        "selection_rule_version": SELECTION_RULE_VERSION,
+        "run_id": artifact.run_id or root.resolve().name,
+        "artifact": artifact.kind,
+        "bindings_verified": artifact.verified,
+        "step": artifact.step,
+        "n_updates": artifact.n_updates,
+        "model": {"path": artifact.model, "sha256": artifact.model_sha256},
+        "normalizer": (
+            None
+            if artifact.normalizer is None
+            else {"path": artifact.normalizer, "sha256": artifact.normalizer_sha256}
+        ),
+        "algo": algo,
+        "protocol": protocol.id,
+        "protocol_fingerprint": protocol.fingerprint,
+        "device": device,
+        "n_episodes": protocol.n_episodes,
+        "seed_start": seeds.start,
+        "seed_source": seeds.source,
+        "confirm_seed_start": seeds.for_block(protocol, "confirm") if confirmed else None,
+        "versions": versions,
+    }
+
+
+def _resolve_protocol(root: Path, protocol: EvalProtocol | str) -> EvalProtocol:
+    if isinstance(protocol, EvalProtocol):
+        return protocol
+    return protocol_for_run(root) if protocol == INLOOP else get_protocol(protocol)
+
+
+def _score_blocks(protocol: EvalProtocol, blocks: Sequence[str] | None) -> tuple[str, ...]:
+    available = BLOCKS if protocol.confirm else ("standard",)
+    if blocks is None:
+        return available
+    if "standard" not in blocks or any(block not in available for block in blocks):
+        raise ValueError(
+            f"blocks {list(blocks)} must hold 'standard' and only blocks of "
+            f"protocol {protocol.id} ({', '.join(available)})"
+        )
+    return tuple(dict.fromkeys(blocks))
+
+
+def _check_score_metrics(
+    row: Mapping[str, Any], keys: Sequence[str], *, confirmed: bool, label: str
+) -> None:
+    for field in ("metrics", "confirm_metrics"):
+        if field == "confirm_metrics" and not confirmed:
+            if field not in row or row[field] is not None:
+                raise ValueError(f"{label}: expected null confirm_metrics")
+            continue
+        metrics = row.get(field)
+        if not isinstance(metrics, dict) or not metrics:
+            raise ValueError(f"{label}: missing or invalid {field}")
+        selection_score(metrics, keys, label=f"{label} {field}")
 
 
 def _write_rows(path: Path, rows: Sequence[Mapping[str, Any]]) -> Path:
@@ -823,12 +954,7 @@ def rescore(
     problems: list[str] = []
     for root in roots:
         try:
-            if isinstance(protocol, EvalProtocol):
-                resolved = protocol
-            elif protocol == INLOOP:
-                resolved = protocol_for_run(root)
-            else:
-                resolved = get_protocol(protocol)
+            resolved = _resolve_protocol(root, protocol)
         except (OSError, ValueError) as error:
             problems.append(f"{root.name}: {error}")
             continue
@@ -839,21 +965,8 @@ def rescore(
         device_problem = _device_problem(resolved, device)
         if device_problem is not None:
             problems.append(f"{root.name}: {device_problem}")
-        if blocks is not None and (
-            "standard" not in blocks
-            or any(block not in BLOCKS for block in blocks)
-            or ("confirm" in blocks and not resolved.confirm)
-        ):
-            problems.append(
-                f"{root.name}: blocks {list(blocks)} must hold 'standard' and "
-                f"only blocks of protocol {resolved.id} "
-                f"({'standard, confirm' if resolved.confirm else 'standard'})"
-            )
-            continue
-        run_blocks = tuple(
-            blocks if blocks is not None else (BLOCKS if resolved.confirm else ("standard",))
-        )
         try:
+            run_blocks = _score_blocks(resolved, blocks)
             config = _run_config(root)
             resolve_seed_block(
                 resolved, run_config=config, seed_start=seed_start, blocks=run_blocks
@@ -881,7 +994,6 @@ def rescore(
     combined: list[dict[str, Any]] = []
     combined_protocol: EvalProtocol | None = None
     for root, resolved, run_blocks, artifacts in planned:
-        run_id = artifacts[0].run_id or root.resolve().name
         eff_n_envs = _resolve_eval_n_envs(resolved, n_envs)
         shared_venv = (
             _make_base_eval_env(resolved, seed=0, n_envs=eff_n_envs)
@@ -903,38 +1015,26 @@ def rescore(
                     _shared_venv=shared_venv,
                     _planned=artifact,
                 )
-                rows.append(
-                    {
-                        "schema": SCORE_SCHEMA,
-                        "run_id": run_id,
-                        "artifact": artifact.kind,
-                        "bindings_verified": artifact.verified,
-                        "step": artifact.step,
-                        "n_updates": artifact.n_updates,
-                        "model": {"path": artifact.model, "sha256": artifact.model_sha256},
-                        "normalizer": (
-                            None
-                            if artifact.normalizer is None
-                            else {
-                                "path": artifact.normalizer,
-                                "sha256": artifact.normalizer_sha256,
-                            }
-                        ),
-                        "algo": scored.algo,
-                        "protocol": resolved.id,
-                        "protocol_fingerprint": resolved.fingerprint,
-                        "device": device,
-                        "seed_start": scored.seed_block.start,
-                        "seed_source": scored.seed_block.source,
-                        "versions": versions,
-                        "metrics": dict(scored.metrics["standard"]),
-                        "confirm_metrics": (
-                            dict(scored.metrics["confirm"])
-                            if "confirm" in scored.metrics
-                            else None
-                        ),
-                    }
+                identity = _score_identity(
+                    root, artifact, resolved,
+                    algo=scored.algo,
+                    device=device,
+                    versions=versions,
+                    seeds=scored.seed_block,
+                    confirmed="confirm" in run_blocks,
                 )
+                row = {
+                    **identity,
+                    "metrics": dict(scored.metrics["standard"]),
+                    "confirm_metrics": (
+                        dict(scored.metrics["confirm"]) if "confirm" in run_blocks else None
+                    ),
+                }
+                _check_score_metrics(
+                    row, resolved.selection_keys, confirmed="confirm" in run_blocks,
+                    label=f"{root.name}/{artifact.model}",
+                )
+                rows.append(row)
         finally:
             if shared_venv is not None:
                 shared_venv.close()
@@ -957,7 +1057,7 @@ def rescore(
 
 
 def read_scores(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
-    """The rows of a ``scores/<protocol>.jsonl`` file."""
+    """Parse rows only. Use :func:`validated_scores` for cache reuse."""
     rows: list[dict[str, Any]] = []
     with open(path, encoding="utf-8") as stream:
         for number, line in enumerate(stream, start=1):
@@ -967,4 +1067,74 @@ def read_scores(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
             if not isinstance(row, dict) or row.get("schema") != SCORE_SCHEMA:
                 raise ValueError(f"{path}:{number} is not a {SCORE_SCHEMA} row")
             rows.append(row)
+    return rows
+
+
+def validated_scores(
+    path: str | os.PathLike[str],
+    run_dir: str | os.PathLike[str],
+    protocol: EvalProtocol | str,
+    *,
+    which: Iterable[str],
+    steps: Collection[int] | None = None,
+    allow_legacy: bool = False,
+    device: str = "cpu",
+    seed_start: int | None = None,
+    required_metrics: Iterable[str] = (),
+    blocks: Sequence[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Read one complete, reusable score series for the specified run.
+
+    Recheck the artifact bindings and compare against the same evidence a
+    fresh rescore writes. A confirming protocol requires both batches on
+    every artifact, even if a particular candidate would never win. An
+    explicit standard-only query validates a partial report, never a pick.
+    ``required_metrics`` adds any plot or report inputs to the selection
+    metrics. An incomplete or stale series raises ``ValueError`` so the
+    caller can rescore or exclude that run independently.
+    """
+    from courtside_dynamics.training.algos import resolve_algo
+
+    rows = read_scores(path)
+    if not rows:
+        raise ValueError(f"{path}: empty score file")
+    root = Path(run_dir)
+    resolved = _resolve_protocol(root, protocol)
+    _check_device(resolved, device)
+    config = _run_config(root)
+    check_checkpoint_environment(config, resolved.env_cls)
+    run_blocks = _score_blocks(resolved, blocks)
+    seeds = resolve_seed_block(
+        resolved, run_config=config, seed_start=seed_start, blocks=run_blocks
+    )
+    artifacts, problems = run_artifacts(
+        root, which, config=config, steps=steps, allow_legacy=allow_legacy
+    )
+    if problems:
+        raise ValueError(f"{path}: " + "; ".join(problems))
+    if len(rows) != len(artifacts):
+        raise ValueError(f"{path}: expected {len(artifacts)} artifacts, found {len(rows)}")
+    # run_artifacts checks the model family against train_config.algo.
+    # Keep the concrete class name, including DemoSAC for SAC-family weights.
+    algo = resolve_algo(config["train_config"]["algo"]).__name__
+    versions = _versions()
+    keys = tuple(dict.fromkeys((*resolved.selection_keys, *required_metrics)))
+    seen: set[tuple[str, int | None]] = set()
+    for index, (row, artifact) in enumerate(zip(rows, artifacts, strict=True), start=1):
+        label = f"{path}:{index} ({artifact.kind} at step {artifact.step})"
+        key = (artifact.kind, artifact.step)
+        if key in seen:
+            raise ValueError(f"{label}: duplicate candidate")
+        seen.add(key)
+        expected = _score_identity(
+            root, artifact, resolved, algo=algo, device=device, versions=versions,
+            seeds=seeds, confirmed="confirm" in run_blocks,
+        )
+        for field, value in expected.items():
+            # Strict JSON types matter for flags and step/seed counts.
+            if field not in row or json.dumps(row[field], sort_keys=True) != json.dumps(
+                value, sort_keys=True
+            ):
+                raise ValueError(f"{label}: stale or missing {field}")
+        _check_score_metrics(row, keys, confirmed="confirm" in run_blocks, label=label)
     return rows

@@ -193,6 +193,8 @@ class _SaveBestOnNewBest(BaseCallback):
                 "callback_on_new_best, whose best_mean_reward its meta "
                 f"records; its parent holds {mean_reward!r}"
             )
+        if not math.isfinite(mean_reward):
+            raise ValueError("Cannot save a checkpoint with nonfinite mean_reward")
         get_vec_norm = getattr(self.model, "get_vec_normalize_env", None)
         vec_norm = get_vec_norm() if get_vec_norm is not None else None
         with run_records.ReplaceTogether(self.ledger) as staged:
@@ -218,6 +220,7 @@ class _SaveBestOnNewBest(BaseCallback):
                 )
             meta = {
                 "selected_by": run_records.REWARD_SELECTED,
+                "selection_rule_version": run_records.REWARD_RULE_VERSION,
                 "timestep": int(self.num_timesteps),
                 "selection_keys": [run_records.REWARD_SELECTION_KEY],
                 "selection_values": {
@@ -683,6 +686,22 @@ class _RunLifecycle:
             self.status = run_records.CRASHED
             self.stop_reason = "crashed: the run reported no outcome"
         status = self.status
+        if self.cfg.checkpoint_diagnosis is not None and self.model is not None:
+            # SB3 learns why training stopped after the checkpoint callbacks.
+            # Complete the last scheduled report before sealing or mirroring it.
+            try:
+                from courtside_dynamics.training.paddle_diagnosis import (
+                    finalize_diagnosis,
+                )
+
+                finalize_diagnosis(
+                    artifact_path(self.log_dir, "diagnosis_dir"),
+                    step=int(self.model.num_timesteps),
+                    stop_reason=self.stop_reason,
+                    run_id=self.run_id,
+                )
+            except (OSError, ValueError) as exc:
+                print(f"[train] could not finalize checkpoint diagnosis ({exc})")
         for label, action in (
             (
                 run_records.RUN_RECORD_NAME,
@@ -3156,13 +3175,9 @@ def _validate_eval_metric_keys(
 ) -> None:
     """Refuse selection, guard, headline, success and gate keys no eval emits.
 
-    ``InfoDictEvalCallback`` scores a missing selection key as
-    ``-inf``, so a typo (``headline_key = "corssings"``) trains
-    normally while selection silently degrades to the remaining keys
-    -- ultimately reward, the failure run 20260712_190054 exists to
-    prevent -- and a missing guard key keeps the degenerate stop
-    disarmed. Checked against ``info_keys`` (see
-    :func:`_probe_eval_info_keys`) before any training step.
+    A missing selection key invalidates the entire candidate. Catch
+    configuration errors before training by checking the keys produced
+    by :func:`_probe_eval_info_keys`.
     """
     wanted: list[tuple[str, str, str]] = []
     if cfg.headline_key:
@@ -4174,6 +4189,7 @@ def _train_in_log_dir(
 
             callbacks.append(
                 DiagnosisProbeCallback(
+                    run_id=run.run_id,
                     save_dir=artifact_path(cfg.log_dir, "diagnosis_dir"),
                     save_freq=_calls(cfg.checkpoint_freq),
                     episodes=int(diagnosis_cfg.get("episodes", 30)),
@@ -4309,8 +4325,8 @@ def _train_in_log_dir(
                 or cfg.success_key is not None
                 or cfg.performance_gate is not None
             ):
-                # Fail now, not as a -inf selection score at every
-                # evaluation of a multi-hour run. The gate stamps its
+                # Refuse a misspelled key before the first rollout.
+                # The gate stamps its
                 # stage index as a context metric at training start.
                 _validate_eval_metric_keys(
                     cfg,

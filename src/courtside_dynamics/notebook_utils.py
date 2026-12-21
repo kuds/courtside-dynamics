@@ -28,6 +28,7 @@ from numpy.typing import ArrayLike
 # Single source of truth for the Colab check (also used by colab_setup).
 from courtside_dynamics.colab_setup import _in_colab
 from courtside_dynamics.experiments import records as run_records
+from courtside_dynamics.experiments.campaign_report import campaign_report
 from courtside_dynamics.experiments.seeds import SeedPlan
 from courtside_dynamics.seed_ledger import validate_diagnosis_seeds, validate_seed_range
 
@@ -40,6 +41,10 @@ from courtside_dynamics.training.artifacts import (
     RUN_LAYOUT,
     artifact_path,
     locate_artifact,
+)
+from courtside_dynamics.training.paddle_diagnosis import (
+    evaluation_kwargs,
+    paddle_campaign_metrics,
 )
 
 
@@ -774,8 +779,8 @@ def plot_training_health(
     etc. A collapsing ``ent_coef`` or a diverging ``critic_loss``
     explains a stalled SAC run that the reward curve alone won't.
 
-    Returns ``None`` if ``progress.csv`` is missing or has no ``train/``
-    columns yet.
+    Returns ``None`` if ``progress.csv`` is missing or has no recorded
+    ``train/`` values yet.
     """
     import matplotlib.pyplot as plt
     import pandas as pd
@@ -784,8 +789,14 @@ def plot_training_health(
     if csv_path is None:
         print(f"[notebook_utils] no progress.csv under {log_dir}")
         return None
-    df = pd.read_csv(csv_path)
-    metric_cols = sorted(c for c in df.columns if c.startswith("train/"))
+    try:
+        df = pd.read_csv(csv_path)
+    except pd.errors.EmptyDataError:
+        print("[notebook_utils] progress.csv is empty. Skipping training health.")
+        return None
+    metric_cols = sorted(
+        c for c in df.columns if c.startswith("train/") and df[c].notna().any()
+    )
     if not metric_cols:
         print("[notebook_utils] progress.csv has no train/* metrics yet")
         return None
@@ -2428,104 +2439,6 @@ def campaign_leg_resume_point(
     return "score", run_dir
 
 
-def paddle_campaign_metrics(
-    traces: Sequence[Any], interpoint_travels: Sequence[float] | None = None
-) -> dict[str, Any]:
-    """Aggregate diagnosis traces into the campaign's scalar metrics.
-
-    ``traces`` are
-    :class:`courtside_dynamics.training.paddle_diagnosis.EpisodeTrace`
-    rows from ``run_player`` (accepted duck-typed so tests can build
-    lightweight stand-ins). The aggregation mirrors the instrument's
-    ``report()`` exactly -- a bar must read the same number a human
-    reads in the run's own ``diagnosis_probe_*.txt``:
-
-    - ``touched_after_bounce_rate`` pools the per-bounce touch flags;
-    - ``k{1,2,3}_{receiving,serving}_survival`` is the fraction of the
-      split's points with at least k policy hits (``None`` when the
-      split is empty);
-    - ``k{2,3}_either_survival`` takes the better parity (the
-      registered RK1/RK2 criteria are "either parity");
-    - ``ready_error_mean`` pools the bounce-time positional errors;
-    - ``recovery_hold_travel_{mean,p90}`` pool the per-hit hold-window
-      travels (the post-swing wander, the campaign's k=2 blocker
-      metric);
-    - ``interpoint_travel_mean`` is the R2 watch metric; when the
-      caller has no travels list (``None``) it and
-      ``interpoint_boundaries`` read ``None`` rather than a fabricated
-      zero;
-    - ``unsafe_terminations`` counts forced non-finite endings.
-    """
-    if not traces:
-        raise ValueError("at least one diagnosis trace is required")
-
-    receiving = [t for t in traces if not t.serve_side_is_policy]
-    serving = [t for t in traces if t.serve_side_is_policy]
-
-    def _survival(split: Sequence[Any], k: int) -> float | None:
-        if not split:
-            return None
-        return float(sum(t.policy_hits >= k for t in split) / len(split))
-
-    touched = [bool(flag) for t in traces for flag in t.touched_after_bounce]
-    ready = [float(x) for t in traces for x in t.ready_errors]
-    recovery = [float(x) for t in traces for x in t.recovery_travel]
-    travels = (
-        None
-        if interpoint_travels is None
-        else [float(x) for x in interpoint_travels]
-    )
-
-    metrics: dict[str, Any] = {
-        "points": len(traces),
-        "receiving_points": len(receiving),
-        "serving_points": len(serving),
-        "touched_after_bounce_rate": (
-            float(np.mean(touched)) if touched else None
-        ),
-        "touched_after_bounce_samples": len(touched),
-        "ready_error_mean": float(np.mean(ready)) if ready else None,
-        "ready_error_p90": (
-            float(np.percentile(ready, 90)) if ready else None
-        ),
-        "ready_error_samples": len(ready),
-        "recovery_hold_travel_mean": (
-            float(np.mean(recovery)) if recovery else None
-        ),
-        "recovery_hold_travel_p90": (
-            float(np.percentile(recovery, 90)) if recovery else None
-        ),
-        "recovery_hold_samples": len(recovery),
-        "crossings_mean": float(np.mean([t.crossings for t in traces])),
-        "unsafe_terminations": int(
-            sum(
-                t.termination in ("nonfinite_state", "unsafe_physics")
-                for t in traces
-            )
-        ),
-        "interpoint_travel_mean": (
-            float(np.mean(travels)) if travels else None
-        ),
-        "interpoint_boundaries": (
-            len(travels) if travels is not None else None
-        ),
-    }
-    for split_label, split in (("receiving", receiving), ("serving", serving)):
-        for k in (1, 2, 3):
-            metrics[f"k{k}_{split_label}_survival"] = _survival(split, k)
-    for k in (2, 3):
-        parities = [
-            value
-            for value in (
-                metrics[f"k{k}_receiving_survival"],
-                metrics[f"k{k}_serving_survival"],
-            )
-            if value is not None
-        ]
-        metrics[f"k{k}_either_survival"] = max(parities) if parities else None
-    return metrics
-
-
 def score_campaign_bars(
     metrics: Mapping[str, Any], bars: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, Any]:
@@ -2614,28 +2527,10 @@ def _paddle_stage_scoring_inputs(
     run_dir: str, *, allow_legacy: bool = False
 ) -> tuple[dict[str, Any], run_records.VerifiedCheckpoint]:
     """Shared checkpoint and evaluation-task checks for scoring and resume."""
-    from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
-
     checkpoint = run_records.resolve_best_checkpoint(run_dir, allow_legacy=allow_legacy)
     if checkpoint.meta is None:
         raise FileNotFoundError("stage scoring requires best_model_meta.json")
-    config = checkpoint.config
-    env_config = config.get("evaluation_env") or config.get("env") or {}
-    if not isinstance(env_config, Mapping):
-        env_config = {}
-    if env_config.get("class") != "PaddleTennisEnv":
-        raise ValueError(
-            "stage scoring requires a PaddleTennisEnv run; config.json "
-            f"records {env_config.get('class')!r}"
-        )
-    constructor_kwargs = env_config.get("constructor_kwargs")
-    if not isinstance(constructor_kwargs, Mapping):
-        raise ValueError(
-            "config.json records no evaluation constructor kwargs; the "
-            "instrument cannot rebuild the leg's environment"
-        )
-    run_records.check_checkpoint_environment(config, PaddleTennisEnv)
-    return dict(constructor_kwargs), checkpoint
+    return evaluation_kwargs(checkpoint.config), checkpoint
 
 
 def score_paddle_stage(
@@ -2660,10 +2555,9 @@ def score_paddle_stage(
     this report and the run's own ``diagnosis_probe_*.txt`` rows read
     the same instrument on the same seeds.
 
-    This is a **single-checkpoint reading**: a pre-registered
-    "at some checkpoint" bar is under-approximated here (the best
-    checkpoint is one of them), so a PASS is sound while a FAIL may
-    under-credit a run whose peak on that metric came elsewhere.
+    The selected checkpoint's scalar bars live under ``checkpoint_reading``.
+    The independent ``campaign`` verdict uses only the sealed, scheduled
+    history. A missing or unusable history requires review.
 
     The checkpoint loads through the algorithm the leg's
     ``config.json`` records (``algos.load_run_model``: ``SAC.load`` for
@@ -2701,7 +2595,7 @@ def score_paddle_stage(
     scored = score_campaign_bars(metrics, bars)
 
     payload: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "run_dir": run_dir,
         "policy": {
@@ -2733,9 +2627,8 @@ def score_paddle_stage(
             "episodes": int(episodes),
             "seed_start": int(seed_start),
         },
-        "metrics": metrics,
-        "bars": scored["bars"],
-        "verdict": scored["verdict"],
+        "checkpoint_reading": {"metrics": metrics, **scored},
+        "campaign": campaign_report(run_dir, run_id=checkpoint.run_id),
     }
     report_path = os.path.join(run_dir, "reports", report_name)
     _atomic_write_json(report_path, payload)
@@ -2743,7 +2636,9 @@ def score_paddle_stage(
         f"{name}={bar['verdict']}" for name, bar in scored["bars"].items()
     )
     print(
-        f"[campaign] {report_name}: verdict {scored['verdict']} ({bar_text})"
+        f"[campaign] {report_name} checkpoint {scored['verdict']} ({bar_text}), "
+        f"LS1 {payload['campaign']['verdict']}, "
+        f"registered {payload['campaign']['registered_verdict']}"
     )
     print(f"[campaign] wrote {report_path}")
     return payload
@@ -2754,38 +2649,17 @@ def resolve_warm_start_branch(
     *,
     stage_run_dir: str | Path,
     fallback_run_dir: str | Path | None,
-    middle_action: str = "stop",
 ) -> tuple[str, str | None]:
-    """Map a gate verdict to the main leg's warm-start source.
+    """Route a conclusive LS1 verdict to its warm-start directory.
 
-    Returns ``(branch, source_run_dir)``:
-
-    - ``PASS`` -> ``("continue", stage_run_dir)``: the from-scratch
-      lineage keeps going from its own best checkpoint.
-    - ``FAIL`` -> ``("fallback", fallback_run_dir)`` when a fallback
-      lineage is configured, else ``("stop", None)``: the from-scratch
-      attempt is booked FAIL, and with nowhere frozen to branch to the
-      campaign stops rather than improvising.
-    - ``MIDDLE`` / ``NO_DATA`` follow ``middle_action``: ``"stop"``
-      (the default -- a declared middle is a maintainer's call by
-      doctrine), ``"continue"``, or ``"fallback"`` (which also stops
-      when no fallback lineage is configured).
+    PASS uses the gate itself. FAIL allows a configured fallback. Every
+    other outcome requires a separate, recorded manual decision.
     """
-    if middle_action not in ("stop", "continue", "fallback"):
-        raise ValueError(
-            f"middle_action must be stop|continue|fallback: {middle_action!r}"
-        )
     if verdict == "PASS":
         return "continue", str(stage_run_dir)
-    if verdict == "FAIL":
-        if fallback_run_dir is None:
-            return "stop", None
+    if verdict == "FAIL" and fallback_run_dir is not None:
         return "fallback", str(fallback_run_dir)
-    if verdict in ("MIDDLE", "NO_DATA"):
-        if middle_action == "continue":
-            return "continue", str(stage_run_dir)
-        if middle_action == "fallback" and fallback_run_dir is not None:
-            return "fallback", str(fallback_run_dir)
+    if verdict in ("FAIL", "MIDDLE", "REVIEW"):
         return "stop", None
     raise ValueError(f"unknown gate verdict: {verdict!r}")
 

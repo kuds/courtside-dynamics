@@ -24,9 +24,13 @@ checkpoint.
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from itertools import groupby
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
@@ -42,6 +46,7 @@ from courtside_dynamics.envs.tennis_rules import (
     TerminationReason,
 )
 from courtside_dynamics.experiments import records
+from courtside_dynamics.experiments.campaign import DIAGNOSIS_SCHEMA
 from courtside_dynamics.seed_ledger import (
     DIAGNOSIS_CALIBRATION,
     validate_diagnosis_seeds,
@@ -103,6 +108,11 @@ class EpisodeTrace:
     recovery_travel: list[float]  # per policy hit: hold-window XY path (m)
     ready_errors: list[float]  # per incoming first bounce on policy side
     touched_after_bounce: list[bool]
+    episode_seed: int = 0
+    episode_step: int = 0
+    episode_end: str | None = None
+    episode_len: int = 0
+    points_per_episode: int | None = 1
 
 
 def _attribute_ender(
@@ -370,6 +380,17 @@ def run_episode(
                     recovery_travel=recovery_travel,
                     ready_errors=ready_errors,
                     touched_after_bounce=touched_after_bounce,
+                    episode_seed=seed,
+                    episode_step=int(env.step_number),
+                    episode_end=(
+                        "timeout"
+                        if truncated
+                        else str(info["termination_reason_name"])
+                        if terminated
+                        else None
+                    ),
+                    episode_len=env.episode_len,
+                    points_per_episode=env.points_per_episode,
                 )
             )
             point_crossings_start = int(info["crossings"])
@@ -404,25 +425,245 @@ def run_episode(
     return traces, interpoint_travels
 
 
-def _shot_row(shots: list[ShotRecord], label: str) -> str:
-    n = len(shots)
-    if n == 0:
-        return f"  {label:<26} n=0"
-    crossed = sum(s.crossed for s in shots)
-    landed = [s for s in shots if s.landed_in is not None]
-    landed_in = [s for s in shots if s.landed_in]
-    depths = [s.landing_depth for s in landed_in if s.landing_depth is not None]
-    out_depths = [
-        s.landing_depth
-        for s in landed
-        if s.landed_in is False and s.landing_depth is not None
-    ]
-    return (
-        f"  {label:<26} n={n:<4} crossed {crossed / n:4.0%} "
-        f"in {len(landed_in) / n:4.0%}"
-        + (f"  in-depth {float(np.mean(depths)):.2f}" if depths else "")
-        + (f"  out-depth {float(np.mean(out_depths)):.2f}" if out_depths else "")
+def evaluation_kwargs(config: Mapping[str, Any]) -> dict[str, Any]:
+    """Rebuild the recorded evaluation task for both CLI and notebook probes."""
+    profile = config.get("evaluation_env")
+    if not isinstance(profile, Mapping) or profile.get("class") != "PaddleTennisEnv":
+        raise ValueError(
+            "PaddleTennisEnv diagnosis requires recorded evaluation constructor kwargs"
+        )
+    kwargs = profile.get("constructor_kwargs")
+    if not isinstance(kwargs, Mapping):
+        raise ValueError("config.json records no evaluation constructor kwargs")
+    records.check_checkpoint_environment(config, PaddleTennisEnv)
+    return dict(kwargs)
+
+
+def paddle_campaign_metrics(
+    traces: Sequence[EpisodeTrace], interpoint_travels: Sequence[float] | None = None
+) -> dict[str, Any]:
+    """Reduce points once for the checkpoint report, plot and campaign bars.
+
+    Survival includes points cut short at the horizon. Contacts count legal
+    touches per playable incoming bounce. Unobserved rates are null.
+    """
+    if not traces:
+        raise ValueError("at least one diagnosis trace is required")
+
+    touched = [flag for t in traces for flag in t.touched_after_bounce]
+    successes = int(sum(touched))
+    metrics: dict[str, Any] = {
+        "points": len(traces),
+        "partial_points": sum(t.ender == "cap" for t in traces),
+        "unsafe_terminations": sum(
+            t.termination in ("nonfinite_state", "unsafe_physics") for t in traces
+        ),
+        "touched_after_bounce_count": successes,
+        "touched_after_bounce_samples": len(touched),
+        "touched_after_bounce_rate": successes / len(touched) if touched else None,
+        "crossings_mean": float(np.mean([t.crossings for t in traces])),
+    }
+    for label, serving in (("receiving", False), ("serving", True)):
+        split = [t for t in traces if t.serve_side_is_policy == serving]
+        metrics[f"{label}_points"] = len(split)
+        metrics[f"{label}_partial_points"] = sum(t.ender == "cap" for t in split)
+        for k in range(1, _MAX_EXCHANGE + 1):
+            count = sum(t.policy_hits >= k for t in split)
+            metrics[f"k{k}_{label}_count"] = count
+            metrics[f"k{k}_{label}_survival"] = count / len(split) if split else None
+    for k in (2, 3):
+        rates = [metrics[f"k{k}_{side}_survival"] for side in ("receiving", "serving")]
+        metrics[f"k{k}_either_survival"] = max(
+            (x for x in rates if x is not None), default=None
+        )
+
+    for name, denominator, values in (
+        (
+            "ready_error",
+            "ready_error_samples",
+            [x for t in traces for x in t.ready_errors],
+        ),
+        (
+            "recovery_hold_travel",
+            "recovery_hold_samples",
+            [x for t in traces for x in t.recovery_travel],
+        ),
+        ("interpoint_travel", "interpoint_boundaries", interpoint_travels),
+    ):
+        metrics[denominator] = len(values) if values is not None else None
+        # Preserve unsafe endings even when an invalid position made a
+        # distance undefined. Never write NaN or silently drop a sample.
+        if values is None or not len(values) or not np.isfinite(values).all():
+            metrics[f"{name}_mean"] = metrics[f"{name}_p90"] = None
+        else:
+            samples = np.asarray(values, dtype=np.float64)
+            metrics[f"{name}_mean"] = float(np.mean(samples))
+            metrics[f"{name}_p90"] = float(np.percentile(samples, 90))
+    return metrics
+
+
+def _shot_stats(shots: list[ShotRecord]) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "shots": len(shots),
+        "crossed": sum(s.crossed for s in shots),
+        "landed_in": sum(s.landed_in is True for s in shots),
+    }
+    for name, landed_in in (("in", True), ("out", False)):
+        depths = [
+            s.landing_depth
+            for s in shots
+            if s.landed_in is landed_in and s.landing_depth is not None
+        ]
+        result[f"{name}_depth_samples"] = len(depths)
+        result[f"{name}_depth_mean"] = (
+            float(np.mean(depths)) if depths and np.isfinite(depths).all() else None
+        )
+    return result
+
+
+def diagnosis_record(
+    traces: Sequence[EpisodeTrace],
+    label: str,
+    *,
+    interpoint_travels: Sequence[float] | None = None,
+    step: int | None = None,
+    run_id: str | None = None,
+    stop_reason: str | None = None,
+) -> dict[str, Any]:
+    """Build one JSON-compatible measurement, retaining point denominators."""
+    metrics = paddle_campaign_metrics(traces, interpoint_travels)
+    shot_ledger = {
+        "policy, all": _shot_stats(
+            [s for t in traces for s in t.shots if s.hitter is CourtSide.A]
+        )
+    }
+    for name, serving in (("receiving", False), ("serving", True)):
+        shots = [
+            s
+            for t in traces
+            if t.serve_side_is_policy == serving
+            for s in t.shots
+            if s.hitter is CourtSide.A
+        ]
+        for k in (1, 2, 3):
+            shot_ledger[f"policy {name}, hit #{k}"] = _shot_stats(
+                [s for s in shots if s.exchange_index == k]
+            )
+    shot_ledger["opponent, all"] = _shot_stats(
+        [s for t in traces for s in t.shots if s.hitter is CourtSide.B]
     )
+
+    episodes: list[dict[str, Any]] = []
+    for seed, group in groupby(traces, key=lambda t: t.episode_seed):
+        points = list(group)
+        if seed != traces[0].episode_seed + len(episodes):
+            raise ValueError("diagnosis needs consecutive episode seeds")
+        episodes.append(
+            {
+                "seed": seed,
+                "steps": points[-1].episode_step,
+                "stop_reason": points[-1].episode_end,
+                "points": [
+                    {
+                        "end_step": t.episode_step,
+                        "server": "A" if t.serve_side_is_policy else "B",
+                        "legal_hits_a": t.policy_hits,
+                        "crossings": t.crossings,
+                        "touches": sum(t.touched_after_bounce),
+                        "bounce_opportunities": len(t.touched_after_bounce),
+                        "partial": t.ender == "cap",
+                        "termination": t.termination,
+                        "ender": t.ender,
+                    }
+                    for t in points
+                ],
+            }
+        )
+    limit = traces[0].points_per_episode
+    mode = (
+        "continuous"
+        if limit is None
+        else ("one_point" if limit == 1 else "fixed_points")
+    )
+    return {
+        "schema": DIAGNOSIS_SCHEMA,
+        "run_id": run_id,
+        "player": label,
+        "step": step,
+        "stop_reason": stop_reason,
+        "mode": mode,
+        "episode_len": traces[0].episode_len,
+        "points_per_episode": limit,
+        "episodes": len(episodes),
+        "seed_start": traces[0].episode_seed,
+        "seed_stop": traces[-1].episode_seed + 1,
+        "metrics": metrics,
+        "episode_records": episodes,
+        "shot_ledger": shot_ledger,
+        "enders": dict(Counter(t.ender for t in traces).most_common()),
+        "terminations": dict(Counter(t.termination for t in traces).most_common()),
+    }
+
+
+def format_diagnosis(record: Mapping[str, Any]) -> str:
+    """Render the same counts and rates the campaign decision consumes."""
+    m = record["metrics"]
+    lines = [
+        f"player: {record['player']}  ({m['points']} points)",
+        f"{record['mode']} · {record['episodes']} episodes · seeds "
+        f"{record['seed_start']}–{record['seed_stop'] - 1} · "
+        f"{m['partial_points']} partial points · {m['unsafe_terminations']} unsafe endings",
+    ]
+    if record["stop_reason"] is not None:
+        lines.append(f"training stop: {record['stop_reason']}")
+    lines.append("shot ledger:")
+    for label, stats in record["shot_ledger"].items():
+        n = stats["shots"]
+        line = f"  {label:<26} n={n}"
+        if n:
+            line += f"  crossed {stats['crossed'] / n:4.0%} in {stats['landed_in'] / n:4.0%}"
+            for name in ("in", "out"):
+                depth = stats[f"{name}_depth_mean"]
+                if depth is not None:
+                    line += f"  {name}-depth {depth:.2f}"
+        lines.append(line)
+    for side in ("receiving", "serving"):
+        n = m[f"{side}_points"]
+        if n:
+            rates = []
+            for k in range(1, _MAX_EXCHANGE + 1):
+                count = m[f"k{k}_{side}_count"]
+                rate = m[f"k{k}_{side}_survival"]
+                rates.append(f"k={k}:{rate:.0%} ({count}/{n})")
+            lines.append(
+                f"exchange survival, policy {side} ({n} points): " + "  ".join(rates)
+            )
+
+    lines.append(
+        "point enders: " + ", ".join(f"{k} {v}" for k, v in record["enders"].items())
+    )
+    for label, name, denominator in (
+        ("recovery hold", "recovery_hold_travel", "recovery_hold_samples"),
+        ("ready position", "ready_error", "ready_error_samples"),
+        ("inter-point recovery", "interpoint_travel", "interpoint_boundaries"),
+    ):
+        mean = m[f"{name}_mean"]
+        if mean is not None:
+            lines.append(
+                f"{label}: mean {mean:.2f} m (p90 {m[f'{name}_p90']:.2f}) "
+                f"over {m[denominator]} samples"
+            )
+    rate = m["touched_after_bounce_rate"]
+    if rate is not None:
+        lines.append(
+            f"touched after bounce {rate:.0%} "
+            f"({m['touched_after_bounce_count']}/{m['touched_after_bounce_samples']})"
+        )
+    lines.append(
+        f"crossings mean {m['crossings_mean']:.2f} · terminations "
+        + ", ".join(f"{k} {v}" for k, v in record["terminations"].items())
+    )
+    return "\n".join(lines)
 
 
 def report(
@@ -431,78 +672,89 @@ def report(
     *,
     interpoint_travels: list[float] | None = None,
 ) -> str:
-    lines = [f"player: {label}  ({len(traces)} points)"]
-
-    policy_shots = [s for t in traces for s in t.shots if s.hitter is CourtSide.A]
-    opponent_shots = [s for t in traces for s in t.shots if s.hitter is CourtSide.B]
-    lines.append("shot ledger:")
-    lines.append(_shot_row(policy_shots, "policy, all"))
-    receive = [t for t in traces if not t.serve_side_is_policy]
-    serving = [t for t in traces if t.serve_side_is_policy]
-    for split_label, split in (("receiving", receive), ("serving", serving)):
-        split_shots = [s for t in split for s in t.shots if s.hitter is CourtSide.A]
-        for k in (1, 2, 3):
-            lines.append(
-                _shot_row(
-                    [s for s in split_shots if s.exchange_index == k],
-                    f"policy {split_label}, hit #{k}",
-                )
-            )
-    lines.append(_shot_row(opponent_shots, "opponent, all"))
-
-    # Survival split by serve side: when receiving, hit #1 is the
-    # solved feed return; when serving, hit #1 additionally requires
-    # the opponent's feed return to succeed first. Pooling the halves
-    # smears the exchange-2 cliff the H1 verdict looks for.
-    for split_label, split in (("receiving", receive), ("serving", serving)):
-        if not split:
-            continue
-        survival = [
-            sum(t.policy_hits >= k for t in split) / len(split)
-            for k in range(1, _MAX_EXCHANGE + 1)
-        ]
-        lines.append(
-            f"exchange survival, policy {split_label} "
-            f"({len(split)} points): "
-            + "  ".join(f"k={k}:{p:.0%}" for k, p in enumerate(survival, 1))
-        )
-
-    enders = Counter(t.ender for t in traces)
-    lines.append(
-        "point enders: " + ", ".join(f"{k} {v}" for k, v in enders.most_common())
+    return format_diagnosis(
+        diagnosis_record(traces, label, interpoint_travels=interpoint_travels)
     )
 
-    travel = [x for t in traces for x in t.recovery_travel]
-    ready = [x for t in traces for x in t.ready_errors]
-    touched = [x for t in traces for x in t.touched_after_bounce]
-    if travel:
-        lines.append(
-            f"recovery hold (post-swing, while own shot is away): "
-            f"travel mean {np.mean(travel):.2f} m "
-            f"(p90 {np.percentile(travel, 90):.2f})"
-        )
-    if ready:
-        lines.append(
-            f"ready position: bounce-time error mean "
-            f"{np.mean(ready):.2f} m (p90 {np.percentile(ready, 90):.2f}); "
-            f"touched after bounce {np.mean(touched):.0%} "
-            f"of {len(touched)}"
-        )
-    if interpoint_travels:
-        lines.append(
-            f"inter-point recovery (point end to next feed arrival): "
-            f"travel mean {np.mean(interpoint_travels):.2f} m "
-            f"(p90 {np.percentile(interpoint_travels, 90):.2f}) "
-            f"over {len(interpoint_travels)} boundaries"
-        )
-    lines.append(
-        f"crossings mean {np.mean([t.crossings for t in traces]):.2f}; "
-        "terminations: "
-        + ", ".join(
-            f"{k} {v}" for k, v in Counter(t.termination for t in traces).most_common(4)
-        )
+
+def plot_diagnosis(probes: Iterable[Mapping[str, Any]]):
+    """Plot one run's measurements in step order. Missing rates stay gaps."""
+    import matplotlib.pyplot as plt
+
+    rows = list(probes)
+    if not rows or any(
+        row.get("schema") != DIAGNOSIS_SCHEMA or type(row.get("step")) is not int
+        for row in rows
+    ):
+        raise ValueError("provide scheduled diagnosis records with integer steps")
+    rows.sort(key=lambda row: row["step"])
+    keys = (
+        "run_id",
+        "mode",
+        "episode_len",
+        "points_per_episode",
+        "seed_start",
+        "seed_stop",
     )
-    return "\n".join(lines)
+    if any(row[key] != rows[0][key] for row in rows for key in keys):
+        raise ValueError("cannot mix diagnosis tasks, runs or seed ranges")
+    steps = [row["step"] for row in rows]
+    if len(set(steps)) != len(steps):
+        raise ValueError("duplicate diagnosis step")
+
+    fig, (rates, errors) = plt.subplots(
+        2, 1, sharex=True, figsize=(9, 6), layout="constrained"
+    )
+    for key, label in (
+        ("touched_after_bounce_rate", "Touch after bounce"),
+        ("k1_receiving_survival", "Receiving k=1"),
+        ("k1_serving_survival", "Serving k=1"),
+        ("k2_either_survival", "Either side k=2"),
+    ):
+        rates.plot(
+            steps, [row["metrics"][key] for row in rows], marker="o", label=label
+        )
+    rates.set(
+        ylabel="Point or bounce fraction",
+        ylim=(-0.02, 1.02),
+        title=f"PaddleTennis · {rows[0]['mode']}",
+    )
+    rates.legend(ncol=2, fontsize="small")
+    errors.plot(steps, [row["metrics"]["ready_error_mean"] for row in rows], marker="o")
+    errors.set(ylabel="Mean ready error (m)", xlabel="Training steps")
+    return fig
+
+
+def _write_probe(path: Path, record: Mapping[str, Any]) -> None:
+    """Publish the strict JSON last, once the human report is complete."""
+    data = json.dumps(record, allow_nan=False, indent=2)
+    records.write_text_atomic(path.with_suffix(".txt"), format_diagnosis(record) + "\n")
+    records.write_text_atomic(path, data + "\n")
+
+
+def finalize_diagnosis(
+    save_dir: str | os.PathLike[str],
+    *,
+    step: int,
+    stop_reason: str | None,
+    run_id: str | None = None,
+) -> None:
+    """Stamp a stop only at its real step, leaving earlier probes unchanged."""
+    path = Path(save_dir) / f"diagnosis_probe_{step}.json"
+    if not path.is_file() or stop_reason is None:
+        return
+    record = records.read_json_object(path)
+    if (
+        record.get("step") != step
+        or record.get("run_id") != run_id
+        or record.get("schema") != DIAGNOSIS_SCHEMA
+    ):
+        raise ValueError("cannot finalize a diagnosis record from another run or step")
+    record["stop_reason"] = stop_reason
+    try:
+        _write_probe(path, record)
+    except (KeyError, AttributeError, TypeError, ZeroDivisionError) as error:
+        raise ValueError(f"malformed diagnosis evidence in {path}") from error
 
 
 def run_player(
@@ -517,6 +769,8 @@ def run_player(
     One trace per point (== one per episode under the frozen
     one-point default, where the travel list is always empty).
     """
+    if episodes <= 0:
+        raise ValueError("episodes must be positive")
     validate_diagnosis_seeds(seed_start, episodes)
     env = env_fn()
     traces: list[EpisodeTrace] = []
@@ -538,8 +792,8 @@ class DiagnosisProbeCallback(BaseCallback):
     steps, matching ``CheckpointCallback``). The oracle reference row
     is measured once, lazily, at the first trigger (it is
     policy-independent). Reports land in ``save_dir`` as
-    ``diagnosis_probe_<num_timesteps>.txt`` plus
-    ``diagnosis_probe_oracle.txt``.
+    ``diagnosis_probe_<num_timesteps>`` and ``diagnosis_probe_oracle``,
+    each in JSON and text.
 
     ``env_fn`` is the probe-env factory; ``train()`` passes the run's
     resolved evaluation factory so a TOML ``[env]`` override reaches
@@ -568,6 +822,7 @@ class DiagnosisProbeCallback(BaseCallback):
         episodes: int = 30,
         seed_start: int = P_DIAG_SEED_START,
         env_fn: Callable[[], PaddleTennisEnv] = PaddleTennisEnv,
+        run_id: str | None = None,
         verbose: int = 0,
     ) -> None:
         super().__init__(verbose)
@@ -576,6 +831,7 @@ class DiagnosisProbeCallback(BaseCallback):
         if episodes <= 0:
             raise ValueError("episodes must be positive")
         validate_diagnosis_seeds(seed_start, episodes)
+        self.run_id = run_id
         self.save_dir = save_dir
         self.save_freq = int(save_freq)
         self.episodes = int(episodes)
@@ -602,43 +858,27 @@ class DiagnosisProbeCallback(BaseCallback):
 
         return act
 
-    def _write(self, filename: str, text: str) -> None:
-        os.makedirs(self.save_dir, exist_ok=True)
-        path = os.path.join(self.save_dir, filename)
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(text + "\n")
-
-    def _run_probe(self) -> None:
-        if not self._oracle_written:
-            traces, travels = run_player(
-                scripted_ground_opponent,
-                episodes=self.episodes,
-                seed_start=self.seed_start,
-                env_fn=self.env_fn,
-            )
-            self._write(
-                "diagnosis_probe_oracle.txt",
-                report(
-                    traces,
-                    "ground oracle (reference)",
-                    interpoint_travels=travels,
-                ),
-            )
-            self._oracle_written = True
+    def _measure(
+        self, policy: Callable[[np.ndarray], np.ndarray], step: int | None
+    ) -> None:
         traces, travels = run_player(
-            self._policy(),
+            policy,
             episodes=self.episodes,
             seed_start=self.seed_start,
             env_fn=self.env_fn,
         )
-        self._write(
-            f"diagnosis_probe_{self.num_timesteps}.txt",
-            report(
-                traces,
-                f"checkpoint@{self.num_timesteps}",
-                interpoint_travels=travels,
-            ),
+        label = "ground oracle (reference)" if step is None else f"checkpoint@{step}"
+        record = diagnosis_record(
+            traces, label, interpoint_travels=travels, step=step, run_id=self.run_id
         )
+        suffix = "oracle" if step is None else str(step)
+        _write_probe(Path(self.save_dir) / f"diagnosis_probe_{suffix}.json", record)
+
+    def _run_probe(self) -> None:
+        if not self._oracle_written:
+            self._measure(scripted_ground_opponent, None)
+            self._oracle_written = True
+        self._measure(self._policy(), self.num_timesteps)
         if self.verbose:
             print(f"[diagnosis] wrote probe report at {self.num_timesteps} steps")
 

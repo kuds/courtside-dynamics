@@ -8,14 +8,21 @@ the instrumented observations.
 """
 from __future__ import annotations
 
+import json
+
 import numpy as np
+import pytest
 
 from courtside_dynamics.envs._paddle_court import (
     GROUND_WAIT_MARGIN,
     scripted_ground_opponent,
 )
 from courtside_dynamics.envs.tennis_rules import CourtSide
-from tools.paddle_tennis_diagnosis_probe import (
+from courtside_dynamics.training.paddle_diagnosis import (
+    diagnosis_record,
+    finalize_diagnosis,
+    format_diagnosis,
+    plot_diagnosis,
     report,
     run_player,
 )
@@ -70,6 +77,10 @@ class TestDiagnosisInstrument:
         skipped past the baseline, inverting H1 evidence into H3."""
         statue = lambda observation: np.zeros(3)  # noqa: E731
         traces, _travels = run_player(statue, episodes=6, seed_start=1000)
+        metrics = diagnosis_record(traces, "statue")["metrics"]
+        assert metrics["touched_after_bounce_samples"] > 0
+        assert metrics["touched_after_bounce_count"] == 0
+        assert metrics["touched_after_bounce_rate"] == 0
         receiving = [t for t in traces if not t.serve_side_is_policy]
         assert receiving
         for trace in receiving:
@@ -108,6 +119,11 @@ class TestDiagnosisInstrument:
         assert len(traces) == 1
         assert traces[0].termination == "nonfinite_state"
         assert traces[0].ender == "nonfinite_state"
+        probe = diagnosis_record(traces, "unsafe fixture")
+        assert probe["metrics"]["unsafe_terminations"] == 1
+        assert probe["metrics"]["partial_points"] == 0
+        assert probe["episode_records"][0]["stop_reason"] == "nonfinite_state"
+        json.dumps(probe, allow_nan=False)
 
     def test_fault_touches_are_not_hits(self):
         """Adversarial regression (review 2026-08-08): the frozen
@@ -182,7 +198,9 @@ class TestDiagnosisProbeCallback:
         names = {p.name for p in tmp_path.iterdir()}
         assert names == {
             "diagnosis_probe_oracle.txt",
+            "diagnosis_probe_oracle.json",
             "diagnosis_probe_200.txt",
+            "diagnosis_probe_200.json",
         }
         oracle_text = (tmp_path / "diagnosis_probe_oracle.txt").read_text()
         assert "ground oracle" in oracle_text
@@ -194,7 +212,37 @@ class TestDiagnosisProbeCallback:
         assert callback._on_step() is True
         names = {p.name for p in tmp_path.iterdir()}
         assert "diagnosis_probe_400.txt" in names
-        assert len(names) == 3
+        assert len(names) == 6
+        record = json.loads((tmp_path / "diagnosis_probe_400.json").read_text())
+        assert record["step"] == 400
+        assert record["mode"] == "one_point"
+        assert record["episodes"] == 2
+        assert record["seed_start"] == 1000 and record["seed_stop"] == 1002
+        assert record["stop_reason"] is None
+        assert record["metrics"]["points"] == 2
+        assert record["metrics"]["touched_after_bounce_count"] == 0
+        assert record["metrics"]["touched_after_bounce_samples"] > 0
+        assert record["metrics"]["k1_receiving_count"] == 0
+        assert record["metrics"]["k1_receiving_survival"] == 0
+        assert (tmp_path / "diagnosis_probe_400.txt").read_text() == format_diagnosis(record) + "\n"
+        finalize_diagnosis(tmp_path, step=450, stop_reason="guard")
+        assert record == json.loads((tmp_path / "diagnosis_probe_400.json").read_text())
+        finalize_diagnosis(tmp_path, step=400, stop_reason="guard")
+        final = json.loads((tmp_path / "diagnosis_probe_400.json").read_text())
+        assert final["stop_reason"] == "guard"
+        assert (tmp_path / "diagnosis_probe_400.txt").read_text() == format_diagnosis(final) + "\n"
+        first = json.loads((tmp_path / "diagnosis_probe_200.json").read_text())
+        assert first["stop_reason"] is None
+        with pytest.raises(ValueError, match="another run"):
+            finalize_diagnosis(tmp_path, step=200, run_id="wrong", stop_reason="guard")
+        import matplotlib.pyplot as plt
+
+        fig = plot_diagnosis([final, first])
+        try:
+            np.testing.assert_equal(fig.axes[0].lines[0].get_xdata(), [200, 400])
+            np.testing.assert_equal(fig.axes[0].lines[0].get_ydata(), [0, 0])
+        finally:
+            plt.close(fig)
 
     def test_probes_through_the_provided_env_factory(self, tmp_path):
         """Both rows (oracle + checkpoint) run on env_fn's env, so a
@@ -295,3 +343,108 @@ class TestDiagnosisProbeCallback:
         callback.num_timesteps = 1000
         assert callback._on_step() is True
         assert not (tmp_path / "diagnosis_probe_1000.txt").exists()
+
+
+def test_continuous_diagnosis_reconciles_point_and_episode_counts(capsys):
+    """Every time-limited point remains in its server's denominator."""
+    from tools.paddle_tennis_diagnosis_probe import main
+
+    assert main(["--oracle", "--episodes", "2", "--seed-start", "5200", "--json"]) == 0
+    row = json.loads(capsys.readouterr().out)
+    assert row["mode"] == "continuous"
+    episodes = row["episode_records"]
+    assert [e["seed"] for e in episodes] == [5200, 5201]
+    assert [e["steps"] for e in episodes] == [1500, 1500]
+    assert all(e["stop_reason"] == "timeout" for e in episodes)
+    points = [p for e in episodes for p in e["points"]]
+    m = row["metrics"]
+    assert m["points"] == len(points)
+    assert m["interpoint_boundaries"] == len(points) - len(episodes)
+    assert m["partial_points"] == sum(p["partial"] for p in points)
+    assert m["unsafe_terminations"] == 0
+    assert m["touched_after_bounce_count"] == sum(p["touches"] for p in points)
+    assert m["touched_after_bounce_samples"] == sum(
+        p["bounce_opportunities"] for p in points
+    )
+    for side, server in (("receiving", "B"), ("serving", "A")):
+        split = [p for p in points if p["server"] == server]
+        assert m[f"{side}_points"] == len(split)
+        assert m[f"{side}_partial_points"] == sum(p["partial"] for p in split)
+        for k in (1, 2, 3):
+            hits = sum(p["legal_hits_a"] >= k for p in split)
+            assert m[f"k{k}_{side}_count"] == hits
+            assert m[f"k{k}_{side}_survival"] == hits / len(split)
+    assert (
+        main(
+            [
+                "--oracle",
+                "--episodes",
+                "1",
+                "--seed-start",
+                "1000",
+                "--one-point",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    single = json.loads(capsys.readouterr().out)
+    assert single["mode"] == "one_point"
+    assert single["metrics"]["points"] == 1
+
+
+def test_cli_replays_the_scheduled_measurement_under_recorded_task(tmp_path, capsys):
+    """A real, verified periodic policy reproduces all on-disk point evidence."""
+    from courtside_dynamics.experiments.records import verify_run_dir
+    from courtside_dynamics.training import train
+    from tests._helpers import TINY_EPISODE_LEN, tiny_paddle_config
+    from tools.paddle_tennis_diagnosis_probe import main
+
+    cfg = tiny_paddle_config("PPO", tmp_path)
+    cfg.total_timesteps = cfg.checkpoint_freq = cfg.eval_freq = 128
+    cfg.checkpoint_diagnosis = {"episodes": 2, "seed_start": 1000}
+    train(cfg)
+    capsys.readouterr()
+    assert verify_run_dir(tmp_path).complete
+    record = json.loads((tmp_path / "run_record.json").read_text())
+    folder = tmp_path / "reports/diagnosis"
+    scheduled = json.loads((folder / "diagnosis_probe_128.json").read_text())
+    assert scheduled["step"] == 128
+    assert scheduled["run_id"] == record["run_id"]
+    assert scheduled["stop_reason"] == record["stop_reason"]
+    assert scheduled["mode"] == "continuous"
+    assert scheduled["episode_len"] == TINY_EPISODE_LEN
+    (checkpoint,) = (tmp_path / "checkpoints").glob("*_128_steps.zip")
+    assert main(["--model", str(checkpoint), "--json"]) == 0
+    rescored = json.loads(capsys.readouterr().out)
+    assert rescored["bindings_verified"]
+    for key in (
+        "step",
+        "run_id",
+        "mode",
+        "episode_len",
+        "seed_start",
+        "seed_stop",
+        "episode_records",
+        "metrics",
+        "shot_ledger",
+    ):
+        assert rescored[key] == scheduled[key]
+
+
+def test_no_opportunity_is_distinct_from_no_touches():
+    from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
+
+    traces, travels = run_player(
+        scripted_ground_opponent,
+        episodes=1,
+        seed_start=1000,
+        env_fn=lambda: PaddleTennisEnv(episode_len=1, points_per_episode=None),
+    )
+    probe = diagnosis_record(traces, "oracle", interpoint_travels=travels)
+    assert probe["metrics"]["partial_points"] == 1
+    assert probe["metrics"]["touched_after_bounce_samples"] == 0
+    assert probe["metrics"]["touched_after_bounce_rate"] is None
+    assert probe["metrics"]["k1_receiving_survival"] is None
+    assert probe["metrics"]["k1_serving_survival"] == 0
+    assert "nan" not in json.dumps(probe, allow_nan=False).lower()

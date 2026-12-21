@@ -211,11 +211,20 @@ pip-installed sessions can bootstrap a config without cloning the repo.
   Colab driver for every recipe.
 - [`notebooks/humanoid_tennis_training.ipynb`](notebooks/humanoid_tennis_training.ipynb)
   runs the gated Stage 0–2 PPO transfer curriculum.
+- [`notebooks/paddle_tennis_campaign.ipynb`](notebooks/paddle_tennis_campaign.ipynb)
+  records the selected checkpoint and replays campaign decisions from
+  the run's [scheduled diagnosis history](docs/experiments.md#replaying-a-paddletennis-campaign).
 - [`notebooks/rescore_runs.ipynb`](notebooks/rescore_runs.ipynb) re-scores a
   Drive runs folder's best models and checkpoints under an evaluation
   protocol on CPU (by default the August PaddleTennis runs under
   `paddle-npoint@v3`), into a scores folder beside `training_runs/`, with
-  per-checkpoint curves and a `select()` verdict per run.
+  per-checkpoint curves and a verdict for each verified series.
+  Partial samples and unbound archives can supply previews only.
+
+The campaign and rescoring notebooks require the new campaign and cache
+readers. Their current Colab install pins predate these changes. For local
+development install this checkout with `pip install -e '.[train,notebooks]'`
+and skip the Colab install cell.
 
 The humanoid notebook advances after a passing canonical evaluation. It
 warm-starts the next stage from the passing policy and its matching observation
@@ -349,6 +358,7 @@ enabled.
 | `media/videos/` | Milestone rollout recordings |
 | `snapshots/` | With `TrainConfig.snapshot_evals` (on in the PaddleTennis recipe): the policy and normalizer at every evaluation (not `checkpoints/`: those follow `checkpoint_freq` and nothing binds them), bound by sha256 in `snapshots/index.json`, for offline re-scoring |
 | `scores/` | Written after training by `python -m courtside_dynamics.experiments.rescore --protocol <id> <run_dir>`: one row per scored model under an evaluation protocol |
+| `reports/diagnosis/` | Scheduled PaddleTennis JSON and text measurements with per-episode and per-point evidence, partial points and unsafe endings |
 | `reports/` | `curriculum_stages.json` (per-stage entry/exit, promotion windows, per-stage bests), `ladder_certification.json` (the startup scripted sweep of the gate's stages, 0.23.0+), the held-out long-horizon audit (`best_model_long_horizon_eval.json` and its per-episode CSV), and the diagnostic plots |
 
 `courtside_dynamics.notebook_utils` can replay the stage summary, audit a run
