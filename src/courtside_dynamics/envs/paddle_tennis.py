@@ -1508,7 +1508,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                 raise ValueError(f"field {name!r} must be a finite array of shape {shape}")
 
         quat = entry["qpos"][self._ball_qposadr + 3 : self._ball_qposadr + 7]
-        if not np.isclose(np.linalg.norm(quat), 1.0, rtol=0.0, atol=1e-8):
+        if not np.isclose(_linalg.norm(quat), 1.0, rtol=0.0, atol=1e-8):
             raise ValueError("drill ball orientation must be a unit quaternion")
 
         state = mujoco.MjData(self.model)
