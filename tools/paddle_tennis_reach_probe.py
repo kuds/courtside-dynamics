@@ -51,22 +51,14 @@ from courtside_dynamics.envs._paddle_court import (
     scripted_statue_witness,
 )
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
-
-try:
-    from tools._seed_ledger import refuse_reserved
-except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
-    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
+from courtside_dynamics.seed_ledger import REACH_CALIBRATION, refuse_reserved
 
 #: Reserved for this probe (docs/design_paddle_tennis_reach_shaping.md
 #: §3): fresh calibration block. 5200-5299 is the diagnosis block,
 #: 5300-5399 the contact-shaping block, 5400-5499 the n-point block;
 #: 4100-4199 and 4300-4399 stay reserved.
-PROBE_SEED_START = 5500
+PROBE_SEED_START = REACH_CALIBRATION[0]
 PROBE_EPISODES = 100
-#: The RS1 block this probe burned: re-running on it reproduces the
-#: booked battery. Every other ledger block (tools/_seed_ledger.py) is
-#: refused.
-_OWN_BLOCK = (5500, 5599)
 REACH = 0.25
 RADIUS = 3.0
 
@@ -178,7 +170,7 @@ def main() -> None:
     parser.add_argument("--episodes", type=int, default=PROBE_EPISODES)
     parser.add_argument("--seed-start", type=int, default=PROBE_SEED_START)
     args = parser.parse_args()
-    refuse_reserved(args.seed_start, args.episodes, allow=(_OWN_BLOCK,))
+    refuse_reserved(args.seed_start, args.episodes, allow=(REACH_CALIBRATION,))
 
     witnesses: list[tuple[str, Callable[[np.ndarray], np.ndarray], bool]] = [
         ("statue", scripted_statue_witness, False),

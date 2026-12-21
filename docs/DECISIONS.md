@@ -158,8 +158,8 @@ remembering:
   observation-name fingerprint refuse old checkpoints loudly.
 - **Seed blocks.** Derived paired evaluation seeds are ≥ 1,000,000.
   The installed `courtside_dynamics.seed_ledger` checks the whole range
-  after offsets, including explicit evaluation seeds. The command-line
-  tools share it through `tools/_seed_ledger.py`.
+  after offsets, including explicit evaluation seeds. Command-line tools
+  import their calibration ranges and validator directly from this module.
   - It adds the consumed k=2 scratch blocks 9030–9099, 9148–9167 and
     9168–9187.
   - It keeps 6400–6499 reserved, because D-G re-booked it after its
@@ -719,6 +719,25 @@ exactly one return. It is not one bug — it is the confluence of rules 2, 3, an
 ---
 
 ## Training harness & instrumentation
+
+### Resolve seeds before training and replay the recorded allocation · Implemented
+
+Two short PaddleTennis SAC runs requested seeds 10 and 20. A nested
+`model_kwargs.seed = 777` overrode both and the two policies learned
+identical parameters. The trainer now rejects that second seed, allocates
+the workers and evaluation batches once, and checks SB3's actual seed.
+Repeating seed 10 reproduced the policy and rescored metrics. Seed 20
+changed both.
+
+The version 2 run record separates `seeds.requested` and `seeds.effective`.
+The trainer, offline scorer and WallBall audit share the plan in
+`config.json`. This removes the second evaluation seed table and the
+audit's estimate of block width from the largest configured evaluation.
+The audit uses the actual selection batch size and excludes every
+worker seed. For example, a training seed of 9998 and one worker put the
+unpaired info worker at 10000, the first default WallBall audit seed.
+Unpaired evaluation uses one worker because each additional worker
+would add a separate random stream. A missing plan cannot establish a run's in-loop protocol.
 
 ### CPU scores pin MKL's numerics — *implemented (unreleased, 2026-11-27)*
 CPU re-scores depended on the host (review 2026-11-27, N2). torch's CPU

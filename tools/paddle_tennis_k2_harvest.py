@@ -50,24 +50,15 @@ import numpy as np
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide
 from courtside_dynamics.experiments.records import sha256_file
+from courtside_dynamics.seed_ledger import K2_HARVEST, refuse_reserved
 from courtside_dynamics.training.paddle_diagnosis import native_checkpoint_policy
 
 try:
     from tools._checkpoint import add_checkpoint_arguments
-    from tools._seed_ledger import refuse_reserved
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
     from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
-    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
 
 SCHEMA = "k2-drill-library-v0"
-
-# Every reserved/burned ledger block, the sealed gate, the diagnosis
-# calibration block (train-on-test refusal), and already-consumed
-# scratch ranges are refused through the shared ledger
-# (tools/_seed_ledger.py). The one allowance is the registered
-# library's own source block, so the default reproduces that library;
-# any other harvest draws only from unconsumed scratch.
-_REGISTERED_LIBRARY_BLOCK = (9030, 9099)
 
 
 def _git_sha() -> str:
@@ -289,12 +280,12 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     add_checkpoint_arguments(parser, required=True)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--seed-start", type=int, default=9030)
+    parser.add_argument("--seed-start", type=int, default=K2_HARVEST[0])
     parser.add_argument("--episodes", type=int, default=70)
     parser.add_argument("--continuation-steps", type=int, default=200)
     args = parser.parse_args(argv)
     refuse_reserved(
-        args.seed_start, args.episodes, allow=(_REGISTERED_LIBRARY_BLOCK,)
+        args.seed_start, args.episodes, allow=(K2_HARVEST,)
     )
     library = harvest(
         args.model,

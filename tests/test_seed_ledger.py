@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 from courtside_dynamics import seed_ledger
-from tools._seed_ledger import RESERVED_BLOCKS, refuse_reserved
+from courtside_dynamics.seed_ledger import RESERVED_BLOCKS, refuse_reserved
 
 REPOSITORY_ROOT = Path(__file__).parents[1]
 TOOLS_DIR = REPOSITORY_ROOT / "tools"
@@ -55,28 +55,28 @@ _SEALED_GATE = (4100, 4199)
 # --- the ledger itself ------------------------------------------------
 
 
-def test_ledger_blocks_are_sorted_disjoint_and_cited():
+def test_ledger_blocks_are_sorted_disjoint_and_labeled():
     previous_high = -1
     for block in RESERVED_BLOCKS:
         assert block.low <= block.high
         assert block.low > previous_high, f"{block} overlaps or is unsorted"
         assert block.note
         previous_high = block.high
-    assert RESERVED_BLOCKS is seed_ledger.RESERVED_BLOCKS
-    source = Path(seed_ledger.__file__).read_text()
-    # Every DECISIONS-booked block is cited by its DECISIONS line, and
-    # the recorded scratch consumption by the docs that record it.
-    for citation in (
-        "DECISIONS.md:554",
-        "DECISIONS.md:420",
-        "DECISIONS.md:285",
-        "DECISIONS.md:125",
-        "DECISIONS.md:126",
-        "design_paddle_tennis_k2_drill.md section 7",
-        "paddle_tennis_prefreeze_diagnostics_20260830.md",
-        "design_paddle_tennis_demo_injection.md section 7",
+
+
+def test_ledger_covers_the_blocks_booked_in_decisions():
+    decisions = (REPOSITORY_ROOT / "docs" / "DECISIONS.md").read_text()
+    decisions = " ".join(decisions.replace("–", "-").split())
+    ledger = {(block.low, block.high) for block in RESERVED_BLOCKS}
+    for booking, held in (
+        ("once on held-out seeds 3000-3099", (3000, 3099)),
+        ("certification on fresh seeds 4000-4099", (4000, 4099)),
+        ("Held-out block 4100-4199 not opened", _SEALED_GATE),
+        ("(D-G) battery block 6400-6499", (6400, 6499)),
+        ("scratch extension 9200-9299", (9200, 9269)),
     ):
-        assert citation in source
+        assert booking in decisions
+        assert held in ledger
 
 
 def test_ledger_is_the_union_of_the_former_tool_tables():
@@ -261,7 +261,7 @@ def test_offline_seed_schedules_refuse_before_checkpoint_or_env(tmp_path):
 
 def _tool_sources():
     for path in sorted(TOOLS_DIR.glob("*.py")):
-        if path.name in ("__init__.py", "_seed_ledger.py"):
+        if path.name == "__init__.py":
             continue
         yield path, ast.parse(path.read_text(), filename=str(path))
 
@@ -291,8 +291,7 @@ def _passed_allowances(module, module_name: str) -> tuple[int, set]:
     """The ``refuse_reserved`` call sites in a tool's source, and the
     allowance blocks they pass, resolved against the imported module.
 
-    ``allow=`` must be a tuple of module-level names or literal pairs,
-    so the resolved values are exactly what the tool hands the ledger.
+    Each allowance must use the named block from the installed ledger.
     """
     tree = ast.parse((TOOLS_DIR / f"{module_name}.py").read_text())
     calls = [
@@ -309,11 +308,10 @@ def _passed_allowances(module, module_name: str) -> tuple[int, set]:
                 continue
             assert isinstance(keyword.value, ast.Tuple), ast.dump(keyword.value)
             for element in keyword.value.elts:
-                if isinstance(element, ast.Name):
-                    value = getattr(module, element.id)
-                else:
-                    value = ast.literal_eval(element)
-                passed.add(tuple(value))
+                assert isinstance(element, ast.Name), ast.dump(element)
+                value = getattr(module, element.id)
+                assert value is getattr(seed_ledger, element.id), element.id
+                passed.add(value)
     return len(calls), passed
 
 
@@ -338,15 +336,14 @@ def test_guarded_tools_refuse_through_the_shared_ledger(module_name, allowed):
     assert _SEALED_GATE not in passed
 
 
-def test_allowance_check_reads_the_tool_constants(monkeypatch):
-    """The check above follows the tool's own constants: drifting one
-    (here to the sealed gate) is caught."""
+def test_allowance_check_rejects_local_redefinitions(monkeypatch):
+    """A probe cannot silently substitute a different calibration block."""
     import importlib
 
     module = importlib.import_module("tools.paddle_tennis_hold_probe")
-    monkeypatch.setattr(module, "_OWN_BLOCK", _SEALED_GATE)
-    _calls, passed = _passed_allowances(module, "paddle_tennis_hold_probe")
-    assert passed == {_SEALED_GATE}
+    monkeypatch.setattr(module, "HOLD_CALIBRATION", _SEALED_GATE)
+    with pytest.raises(AssertionError, match="HOLD_CALIBRATION"):
+        _passed_allowances(module, "paddle_tennis_hold_probe")
 
 
 def _fail_if_reached(*_args, **_kwargs):
@@ -360,6 +357,14 @@ def test_serve_grid_checks_every_advance_before_making_a_scene(monkeypatch):
     # The last of 36 configurations would cross into the reserved block.
     with pytest.raises(SystemExit, match="3000-3099"):
         paddle_tennis_probes.main(["--points", "1", "--seed-start", "2965"])
+
+
+def test_python_certification_checks_the_whole_block_before_creating_an_env(monkeypatch):
+    from tools import paddle_tennis_probes
+
+    monkeypatch.setattr(paddle_tennis_probes, "PaddleTennisEnv", _fail_if_reached)
+    with pytest.raises(SystemExit, match="4100-4199"):
+        paddle_tennis_probes.certify_frozen_env(seed_start=4199, episodes=2)
 
 
 def test_certification_and_standalone_scorers_check_before_loading(monkeypatch):
@@ -407,7 +412,7 @@ def test_certification_and_standalone_scorers_check_before_loading(monkeypatch):
                 "--certify-episodes",
                 "1",
             ],
-            "certify_frozen_env",
+            "PaddleTennisEnv",
         ),
     ],
 )
@@ -481,6 +486,7 @@ def test_hold_probe_script_refuses_the_block_it_used_to_accept():
         timeout=240,
     )
     assert result.returncode == 1
+    assert "Traceback" not in result.stderr
     assert "reserved/burned block 6300-6399" in result.stderr
 
 

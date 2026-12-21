@@ -55,6 +55,7 @@ import sys
 from courtside_dynamics.envs._paddle_court import (
     scripted_ground_opponent,
 )
+from courtside_dynamics.seed_ledger import DIAGNOSIS_CALIBRATION, refuse_reserved
 from courtside_dynamics.training.paddle_diagnosis import (
     P_DIAG_EPISODES,
     P_DIAG_SEED_START,
@@ -65,15 +66,8 @@ from courtside_dynamics.training.paddle_diagnosis import (
 
 try:
     from tools._checkpoint import add_checkpoint_arguments
-    from tools._seed_ledger import refuse_reserved
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
     from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
-    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
-
-#: The shared diagnosis calibration block (diagnosis-side tools only).
-#: Every other ledger block (the shared tools/_seed_ledger.py) is
-#: refused.
-_DIAGNOSIS_BLOCK = (5200, 5299)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -95,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.vec_normalize and not args.model:
         parser.error("--vec-normalize requires --model")
-    refuse_reserved(args.seed_start, args.episodes, allow=(_DIAGNOSIS_BLOCK,))
+    refuse_reserved(args.seed_start, args.episodes, allow=(DIAGNOSIS_CALIBRATION,))
 
     if not args.model:
         policy = scripted_ground_opponent

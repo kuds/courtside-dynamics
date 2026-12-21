@@ -56,6 +56,7 @@ import numpy as np
 from courtside_dynamics.envs._paddle_court import scripted_ground_opponent
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide
+from courtside_dynamics.seed_ledger import K2_REPLAY_RESET
 from courtside_dynamics.training.artifacts import (
     env_observation_names,
     observation_names_sha256,
@@ -66,7 +67,7 @@ ORACLE = "scripted_ground_opponent"
 #: The step-0 tool's discarded-draw reset convention: the reset's
 #: serve draw is overwritten by the launch, so the seed carries no
 #: statistical content and is reused by every launch instrument.
-RESET_SEED = 9147
+RESET_SEED = K2_REPLAY_RESET[0]
 
 #: The standing training-recipe env shape (the demos' reward stream
 #: must be the stream the pilot trains on).

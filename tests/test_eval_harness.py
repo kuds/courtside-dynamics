@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 from collections import defaultdict
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +48,7 @@ from courtside_dynamics.recipes import (
     make_env_fn,
     make_eval_env_fn,
 )
-from courtside_dynamics.training.train import TrainConfig, train
+from courtside_dynamics.training.train import TrainConfig, resolve_seed_plan, train
 from tests._helpers import (
     TINY_BUDGET,
     TINY_EPISODE_LEN,
@@ -1106,6 +1107,11 @@ def test_a_record_holding_object_reprs_cannot_rebuild_its_env(tmp_path):
         from_run_config(config, id="x")
 
 
+def _seed_config(**settings):
+    cfg = TrainConfig(env_fn=lambda: None, headline_key="score", **settings)
+    return {"seed_plan": asdict(resolve_seed_plan(cfg))}
+
+
 def test_seed_blocks_resolve_from_the_run_or_refuse():
     paired = get_protocol("paddle-npoint@v2")
     unpaired = get_protocol("ball-balance-inloop@v1")
@@ -1114,30 +1120,26 @@ def test_seed_blocks_resolve_from_the_run_or_refuse():
     assert (explicit.start, explicit.source) == (6500, "explicit")
     assert explicit.for_block(paired, "confirm") == 106_500
     assert resolve_seed_block(paired.derive("x@v1", seed_start=7)).source == "protocol"
-    recorded = {
-        "train_config": {"seed": 4, "eval_seed": None, "n_envs": 8},
-        "evaluation_seeding": {"paired": True, "selection_batch_seed_start": 77},
-    }
-    assert resolve_seed_block(paired, run_config=recorded).start == 77
-    configured = {"train_config": {"seed": 4, "eval_seed": 9, "n_envs": 8}}
-    assert resolve_seed_block(paired, run_config=configured).source == "run_eval_seed"
-    august = {"train_config": {"seed": 4, "eval_seed": None, "n_envs": 8}}
-    block = resolve_seed_block(paired, run_config=august)
-    assert (block.start, block.source) == (1_000_004, "run_seed_offset")
-    block = resolve_seed_block(unpaired, run_config=august)
+    recorded = _seed_config(seed=4, eval_seed=77, n_envs=8)
+    recorded["train_config"] = {"seed": 8, "eval_seed": 42, "n_envs": 1}
+    # Both replay paths use the recorded allocation, never requested values.
+    block = resolve_seed_block(paired, run_config=recorded)
+    assert (block.start, block.source) == (77, "run_paired_block")
+    block = resolve_seed_block(unpaired, run_config=recorded)
     assert (block.start, block.source) == (13, "run_info_eval_env")
-    current = {**august, "seed_plan": {"info_workers": [41]}}
-    assert resolve_seed_block(unpaired, run_config=current).start == 41
+    # A paired protocol applied to an unpaired run defines a fresh measurement.
+    unpaired_run = _seed_config(seed=4)
+    block = resolve_seed_block(paired, run_config=unpaired_run)
+    assert (block.start, block.source) == (1_000_004, "run_seed_offset")
     with pytest.raises(ValueError, match="pass seed_start"):
-        resolve_seed_block(unpaired, run_config={**august, "seed_plan": {}})
-    with pytest.raises(ValueError, match="unseeded"):
-        resolve_seed_block(
-            unpaired, run_config={**august, "seed_plan": {"info_workers": [None]}}
-        )
-    with pytest.raises(ValueError, match="pass seed_start"):
-        resolve_seed_block(paired)
-    with pytest.raises(ValueError, match="unseeded"):
-        resolve_seed_block(paired, run_config={"train_config": {"seed": None}})
+        resolve_seed_block(unpaired, run_config={"train_config": {"seed": 4, "n_envs": 8}})
+    for protocol in (paired, unpaired):
+        with pytest.raises(ValueError, match="seed_plan"):
+            resolve_seed_block(protocol, run_config={"seed_plan": {}})
+        with pytest.raises(ValueError, match="unseeded"):
+            resolve_seed_block(protocol, run_config=_seed_config())
+        with pytest.raises(ValueError, match="pass seed_start"):
+            resolve_seed_block(protocol)
     with pytest.raises(ValueError, match="block must be"):
         explicit.for_block(paired, "held_out")
 
@@ -1151,11 +1153,7 @@ def test_ledger_checks_resolved_standard_and_confirmation_ranges():
         "offset@v1", n_episodes=2, run_seed_offset=2000, confirm_seed_offset=1000
     )
     # All inputs below are dummy metadata. No environment is constructed.
-    for config in (
-        {"train_config": {"seed": 999}},
-        {"train_config": {"eval_seed": 2999}},
-        {"evaluation_seeding": {"paired": True, "selection_batch_seed_start": 2999}},
-    ):
+    for config in (_seed_config(seed=999), _seed_config(eval_seed=2999, n_eval_episodes=1)):
         with pytest.raises(ValueError, match="3000-3099"):
             resolve_seed_block(paired, run_config=config)
     with pytest.raises(ValueError, match="3000-3099"):
@@ -1165,10 +1163,32 @@ def test_ledger_checks_resolved_standard_and_confirmation_ranges():
     with pytest.raises(ValueError, match="3000-3099"):
         resolve_seed_block(paired, seed_start=1999, blocks=harness.BLOCKS)
     unpaired = get_protocol("ball-balance-inloop@v1")
+    tampered = _seed_config(seed=4)
+    tampered["seed_plan"]["info_workers"] = [4100]
     with pytest.raises(ValueError, match="4100-4199"):
-        resolve_seed_block(
-            unpaired, run_config={"train_config": {"seed": 4097, "n_envs": 2}}
-        )
+        resolve_seed_block(unpaired, run_config=tampered)
+
+
+def test_protocol_rebuild_requires_the_recorded_allocation(tmp_path):
+    from courtside_dynamics.training.artifacts import write_run_config
+
+    cfg = build_train_config("PaddleTennis", log_dir=str(tmp_path), seed=0)
+    write_run_config(cfg, str(tmp_path))
+    config = json.loads((tmp_path / "config.json").read_text())
+    plan = config.pop("seed_plan")
+    with pytest.raises(ValueError, match="seed_plan"):
+        from_run_config(config, id="x")
+    config["seed_plan"] = plan
+    plan["info_episodes"] += 1
+    with pytest.raises(ValueError, match="episode count"):
+        from_run_config(config, id="x")
+    plan["info_episodes"] -= 1
+    plan["streams"]["eval_info_confirmation"] += 1
+    with pytest.raises(ValueError, match="confirmation offset"):
+        from_run_config(config, id="x")
+    del plan["streams"]["eval_info_confirmation"]
+    with pytest.raises(ValueError, match="confirmation differs"):
+        from_run_config(config, id="x")
 
 
 def test_probe_and_rescore_refuse_before_any_rollout(monkeypatch, tmp_path, capsys):
@@ -1794,6 +1814,7 @@ def test_from_run_config_preserves_int_enum_kwargs_fingerprint(tmp_path):
         ("missing_manifest", "sync_manifest.json"),
         ("missing_meta", "best_model_meta.json"),
         ("bad_record", "run_record.json"),
+        ("old_schema", "unsupported record schema"),
         ("wrong_task", "task.env_class"),
         ("wrong_layout", "observation_names_sha256"),
         ("changed_config", "config.json"),
@@ -1839,6 +1860,10 @@ def test_direct_and_batch_scoring_reject_the_same_damaged_best(
         meta_path.unlink()
     elif damage == "bad_record":
         rec_path.write_text("[]")
+    elif damage == "old_schema":
+        record["schema"] = "courtside-run-record/1"
+        records.write_run_record(run, record)
+        records.write_sync_manifest(run, run_id=record["run_id"])
     elif damage in ("wrong_task", "wrong_layout"):
         key = "env_class" if damage == "wrong_task" else "observation_names_sha256"
         record["task"][key] = "different"

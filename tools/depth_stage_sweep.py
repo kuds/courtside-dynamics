@@ -76,12 +76,7 @@ from typing import cast
 
 import numpy as np
 
-from courtside_dynamics.seed_ledger import LADDER_CALIBRATION
-
-try:
-    from tools._seed_ledger import refuse_reserved
-except ModuleNotFoundError:  # run as a script
-    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
+from courtside_dynamics.seed_ledger import LADDER_CALIBRATION, refuse_reserved
 
 MAPPING = (-4.7, 0.3)
 MAP_HOME = -1.7

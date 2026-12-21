@@ -42,10 +42,13 @@ from courtside_dynamics.envs.tennis_rules import (
     TerminationReason,
 )
 from courtside_dynamics.experiments import records
-from courtside_dynamics.seed_ledger import validate_diagnosis_seeds
+from courtside_dynamics.seed_ledger import (
+    DIAGNOSIS_CALIBRATION,
+    validate_diagnosis_seeds,
+)
 from courtside_dynamics.training.algos import CheckpointPolicy
 
-P_DIAG_SEED_START = 5200
+P_DIAG_SEED_START = DIAGNOSIS_CALIBRATION[0]
 P_DIAG_EPISODES = 100
 
 #: Exchange-survival table depth (policy hits per point worth reporting).

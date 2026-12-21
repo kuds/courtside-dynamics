@@ -83,6 +83,7 @@ from courtside_dynamics.callbacks.video_record import (
     VideoRecordCallback,
 )
 from courtside_dynamics.experiments import records as run_records
+from courtside_dynamics.experiments.seeds import SeedPlan, info_episode_count
 from courtside_dynamics.experiments.snapshots import (
     SNAPSHOT_INDEX_NAME,
     SnapshotWriter,
@@ -95,11 +96,7 @@ from courtside_dynamics.experiments.sync import (
     SyncError,
     validate_sync_target,
 )
-from courtside_dynamics.seed_ledger import (
-    validate_confirmation_offset,
-    validate_diagnosis_seeds,
-    validate_seed_range,
-)
+from courtside_dynamics.seed_ledger import validate_diagnosis_seeds
 from courtside_dynamics.training.algos import (
     OFF_POLICY_ALGOS as _OFF_POLICY_ALGOS,
 )
@@ -1386,7 +1383,7 @@ class TrainConfig:
         ``eval_reset_options=None`` (TOML ``"none"``) therefore opts a
         recipe out of derived pairing. The reward ``EvalCallback`` and
         the closing evaluation stay unpaired. The resolved seed is
-        recorded in ``config.json`` (``evaluation_seeding``).
+        recorded in ``config.json`` (``seed_plan.streams``).
     monitor_info_keywords:
         Scalar ``info`` keys the training workers' SB3 ``Monitor``
         appends as extra columns of every ``*.monitor.csv`` row, read
@@ -1807,9 +1804,7 @@ def evaluation_stream_seeding(cfg: TrainConfig) -> dict[str, int | None]:
     ``closing_eval``
         The end-of-training ``evaluate_policy`` pass, unpaired.
 
-    ``config.json``'s ``evaluation_seeding`` block is derived from this
-    map, so it records the streams that run -- not a block for every
-    stream a paired run could have.
+    The plan records this map directly in ``config.json``.
     """
     eval_seed = resolve_eval_seed(cfg)
     headline_selection = bool(cfg.info_dict_eval and cfg.headline_key)
@@ -1844,66 +1839,30 @@ def _offset_seed(seed: int | None, offset: int) -> int | None:
     return None if seed is None else seed + offset
 
 
-@dataclass(frozen=True)
-class SeedPlan:
-    """Seeds passed to SB3, worker factories and paired episode resets.
-
-    Worker seeds initialize environments. Paired resets then address
-    episodes by index, independent of which worker draws them. None
-    means the caller left that RNG unseeded.
-    """
-
-    trainer: int | None
-    train_workers: tuple[int | None, ...]
-    reward_and_closing_worker: int | None
-    info_workers: tuple[int | None, ...]
-    final_info_worker: int | None
-    video: int | None
-    info_episodes: int
-    streams: dict[str, int | None]
-
-
 def resolve_seed_plan(cfg: TrainConfig) -> SeedPlan:
     """Allocate and check complete worker and episode ranges before any reset."""
     streams = evaluation_stream_seeding(cfg)
     episodes = 0
     workers = 0
     if cfg.info_dict_eval:
-        episodes = (
-            cfg.n_eval_episodes
-            if cfg.headline_key
-            else max(1, cfg.n_eval_episodes // 4)
-        )
+        episodes = info_episode_count(cfg.n_eval_episodes, selecting=bool(cfg.headline_key))
         workers = _resolved_eval_n_envs(
             cfg, paired=streams["eval_info"] is not None, n_episodes=episodes
         )
-        if streams.get("eval_info_confirmation") is not None:
-            validate_confirmation_offset(episodes, CONFIRMATION_SEED_OFFSET)
-        for start in streams.values():
-            if start is not None:
-                validate_seed_range(start, episodes)
 
-    def worker_seed(offset: int, count: int = 1) -> int | None:
-        start = _offset_seed(cfg.seed, offset)
-        if start is not None:
-            validate_seed_range(start, count)
-        return start
-
-    # SB3 assigns worker i the vector's initial seed + i. Keep the
-    # historical video slot even when info evaluation is disabled.
-    trainer = worker_seed(0, cfg.n_envs)
-    info_start = worker_seed(cfg.n_envs + 1, workers) if workers else None
-    video_offset = cfg.n_envs + 1 + max(workers, 1)
+    # SB3 assigns worker i the vector's initial seed + i.
+    info_offset = cfg.n_envs + 1
+    video_offset = info_offset + workers
     return SeedPlan(
-        trainer=trainer,
-        train_workers=tuple(_offset_seed(trainer, i) for i in range(cfg.n_envs)),
-        reward_and_closing_worker=worker_seed(cfg.n_envs),
-        info_workers=tuple(_offset_seed(info_start, i) for i in range(workers)),
+        trainer=cfg.seed,
+        train_workers=tuple(_offset_seed(cfg.seed, i) for i in range(cfg.n_envs)),
+        reward_and_closing_worker=_offset_seed(cfg.seed, cfg.n_envs),
+        info_workers=tuple(_offset_seed(cfg.seed, info_offset + i) for i in range(workers)),
         final_info_worker=(
-            worker_seed(video_offset + 1) if "eval_info_final" in streams else None
+            _offset_seed(cfg.seed, video_offset + 1) if "eval_info_final" in streams else None
         ),
         video=(
-            worker_seed(video_offset)
+            _offset_seed(cfg.seed, video_offset)
             if cfg.record_video and cfg.video_freq > 0
             else None
         ),
