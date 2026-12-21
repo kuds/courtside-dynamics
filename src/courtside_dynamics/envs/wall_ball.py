@@ -194,6 +194,9 @@ _RESET_MODE_NAMES = {
 class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Rally with a 10-degree upward-pitched face and three target actions."""
 
+    task_id = "wall-ball/2"
+    observation_id = "wall-ball-observation/2"
+
     live_settings = CourtsideMujocoEnv.live_settings | {
         "court_style",
         "paddle_home_x",
@@ -1340,6 +1343,9 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         for substep_index in range(n_frames):
             ball_vz = float(self.data.qvel[self._ball_dofadr + 2])
             mujoco.mj_step(self.model, self.data)
+            # Stop before a later substep can auto-reset a failed solve.
+            if not self._physics_state_is_finite():
+                return
             (
                 face_force,
                 wall_force,
@@ -1416,13 +1422,13 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
                 f"action must have shape {self.action_space.shape}, "
                 f"got {action.shape}"
             )
-        if not bool(np.isfinite(action).all()):
-            # A nonfinite action means the policy or a wrapper upstream
-            # has blown up. Stepping MuJoCo with it would corrupt the
-            # physics state; end the episode instead, without physics.
+        self.step_number += 1
+        if not np.isfinite(action).all() or not self._physics_state_is_finite():
+            # MuJoCo may reset corrupted state on the very next step.
             return self._nonfinite_termination()
         self.do_simulation(action, self.frame_skip)
-        self.step_number += 1
+        if not self._physics_state_is_finite():
+            return self._nonfinite_termination()
 
         wall_touch = self._substep_wall_touch
         paddle_touch = self._substep_paddle_touch
@@ -1894,7 +1900,14 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # instead (the episode is terminating via term_nonfinite). A
         # single NaN obs ingested by VecNormalize's running statistics
         # would silently corrupt every subsequent normalized step.
-        obs = self._record_or_echo_observation(obs, obs_nonfinite)
+        if obs_nonfinite:
+            obs = self._nonfinite_observation()
+        else:
+            if terminated or truncated:
+                # The earlier observation checked the end state for NaNs.
+                # Publish the ledger after refunding both advances.
+                obs = self._get_obs(ball_pos, paddle_head_pos)
+            self._remember_finite_observation(obs)
 
         info = {
             # Backward-compat keys consumed by callbacks/CSV writers.
@@ -1993,8 +2006,18 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         }
         return obs, reward, terminated, truncated, info
 
+    def _nonfinite_observation(self) -> np.ndarray:
+        """Echo the last finite physical state with the settled balance."""
+        obs = (
+            self._last_finite_observation.copy()
+            if self._last_finite_observation is not None
+            else np.zeros(len(self.observation_names), dtype=np.float64)
+        )
+        obs[self.observation_names.index("pending_advance")] = 0.0
+        return obs
+
     def _nonfinite_termination(self):
-        """Terminal transition for a nonfinite action, without physics.
+        """Terminal transition for a nonfinite action or simulator state.
 
         Mirrors ``step``'s terminal bookkeeping: pending advances are
         refunded, the observation is the last finite one, and the cause
@@ -2007,11 +2030,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         rew_paddle = -self._pending_bonus
         self._pending_shaping = 0.0
         self._pending_bonus = 0.0
-        obs = (
-            self._last_finite_observation.copy()
-            if self._last_finite_observation is not None
-            else self._get_obs()
-        )
+        obs = self._nonfinite_observation()
         info = {
             "sensor_data": 0.0,
             "bounce_count": self.bounce_count,

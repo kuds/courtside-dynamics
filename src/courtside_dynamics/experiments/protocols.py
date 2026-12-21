@@ -1062,9 +1062,9 @@ RECIPE_PROTOCOLS: dict[str, str] = {
         "humanoid-tennis-stage2-randomized-return-inloop@v1"
     ),
     "PaddleTennis": "paddle-npoint@v4",
-    "WallBall": "wall-ball-inloop@v1",
-    "WallBallBaseline": "wall-ball-baseline-inloop@v1",
-    "WallBallVolley": "wall-ball-volley-inloop@v1",
+    "WallBall": "wall-ball-inloop@v2",
+    "WallBallBaseline": "wall-ball-baseline-inloop@v2",
+    "WallBallVolley": "wall-ball-volley-inloop@v2",
 }
 
 #: The recipes whose ``train()`` runs a performance gate: their in-loop
@@ -1104,14 +1104,14 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
     "humanoid-tennis-stage2-randomized-return-inloop@v1": (
         "b16361080411a4d6ed725914fb5627e23860a0721e3dff6d8d4cc3e8900c2937"
     ),
-    "wall-ball-inloop@v1": (
-        "e72a2238f8b7c3e1ed4e9903128cc429c66600baaf1946868cc35cfaf062a3b3"
+    "wall-ball-inloop@v2": (
+        "89e2bf0e8ee3313aaf41248982806ff9aa335ff216818d45f4b8bf2d5d41e097"
     ),
-    "wall-ball-baseline-inloop@v1": (
-        "2b386484cacbe2c669c2efeee7264c79fdf9e91f15b324ef0f9e16af94b845d2"
+    "wall-ball-baseline-inloop@v2": (
+        "7e27cd12f46e67959d83526dcdff1fad3246788fbcf9873fe66717817c6640bb"
     ),
-    "wall-ball-volley-inloop@v1": (
-        "b4d730b7e42af16ffa5e0f5222d71b390b9a83165e7dfa232050473d9918ea07"
+    "wall-ball-volley-inloop@v2": (
+        "3dfe4e34ee0be957f0122e0c9c0641a5fed0fd8ed6887456b2b8fe4962f95f93"
     ),
 }
 
