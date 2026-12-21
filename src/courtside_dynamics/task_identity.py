@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
+
+#: Env options added after run records and protocol fingerprints existed.
+#: The env records one only when it differs from this default, so older
+#: records and fingerprints still match, and an absent one means this value.
+UNRECORDED_ENV_DEFAULTS: Mapping[str, Any] = MappingProxyType({"reach_mode": "bounce"})
 
 
 def task_identity(source: Any) -> dict[str, str]:

@@ -42,6 +42,13 @@ policies. Rebuild normalization statistics on the new task.
   `paddle-shaped@v4` for the shaped control. The new initial-server
   field distinguishes the paired schedule from the final point's server.
   See the [migration notes](docs/paddle_tennis_world_spin.md).
+- **PaddleTennis reach reward option.** `reach_mode = "approach"` pays
+  the paddle for closing in on the ball after its bounce and refunds
+  nothing. The default, `"bounce"`, is the existing reward, and default
+  runs, stream digests and `paddle-npoint@v4` are unchanged. The recipe
+  resets the option for evaluation, which the recipe snapshot now records.
+  Run plans, demo libraries and probe overrides read a missing value as
+  `"bounce"`. See the [comparison](docs/paddle_reach_reward.md).
 - **Training reports.** Evaluation rows reach the progress log and
   TensorBoard at their measured step, including the final partial rollout.
   SAC and PPO report the update count of each evaluated policy and their

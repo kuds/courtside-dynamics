@@ -881,6 +881,24 @@ def test_paddle_npoint_v4_is_control_without_the_training_aids():
     assert restored.fingerprint == control.fingerprint
 
 
+def test_derive_accepts_an_option_the_env_records_only_when_changed():
+    """``reach_mode`` is absent from the registered kwargs: a probe can
+    still set it, and its default leaves the fingerprint alone."""
+    control = get_protocol("paddle-shaped@v4")
+    assert "reach_mode" not in control.env_kwargs
+    same = control.derive("same@v1", env_overrides={"reach_mode": "bounce"})
+    assert same.fingerprint == control.fingerprint
+    other = control.derive("other@v1", env_overrides={"reach_mode": "approach"})
+    assert other.env_kwargs["reach_mode"] == "approach"
+    assert other.fingerprint != control.fingerprint
+    # An env without the option still refuses it.
+    humanoid = get_protocol(
+        next(p for p in protocols.registered_protocols() if p.startswith("humanoid"))
+    )
+    with pytest.raises(ValueError, match="env takes no"):
+        humanoid.derive("x@v1", env_overrides={"reach_mode": "approach"})
+
+
 def test_eval_protocol_record_names_the_registered_protocol_or_none():
     from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 

@@ -30,7 +30,10 @@ from courtside_dynamics.experiments import records as run_records
 from courtside_dynamics.experiments.campaign_report import campaign_report
 from courtside_dynamics.experiments.seeds import SeedPlan
 from courtside_dynamics.seed_ledger import validate_diagnosis_seeds, validate_seed_range
-from courtside_dynamics.task_identity import check_task_identity
+from courtside_dynamics.task_identity import (
+    UNRECORDED_ENV_DEFAULTS,
+    check_task_identity,
+)
 
 # Shared run-directory layout registry: writers resolve output paths via
 # ``artifact_path`` (always the new layout), readers via
@@ -3026,6 +3029,7 @@ def _kwargs_subset_mismatches(
                 f"{absent_label}"
             )
         return mismatches
+    recorded_kwargs = {**UNRECORDED_ENV_DEFAULTS, **recorded_kwargs}
     for name in sorted(wanted_kwargs):
         wanted_value = wanted_kwargs[name]
         if name not in recorded_kwargs:

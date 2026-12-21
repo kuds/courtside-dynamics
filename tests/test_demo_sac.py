@@ -825,6 +825,43 @@ class TestDemoSACTrack22Hardening:
                 **_SMALL,
             )._ensure_demo_loaded()
 
+    @pytest.mark.parametrize(
+        ("library_mode", "env_mode", "accepted"),
+        [
+            (None, None, True),
+            ("bounce", None, True),
+            (None, "approach", False),
+            ("approach", None, False),
+            ("approach", "approach", True),
+        ],
+    )
+    def test_demo_library_reach_mode_must_match(
+        self, tmp_path, library_mode, env_mode, accepted
+    ):
+        """An absent ``reach_mode`` means "bounce" on either side."""
+        env_kwargs = {"episode_len": 750, "reach_shaping": 0.25}
+        library_kwargs = dict(env_kwargs)
+        if library_mode is not None:
+            library_kwargs["reach_mode"] = library_mode
+        if env_mode is not None:
+            env_kwargs["reach_mode"] = env_mode
+        from courtside_dynamics.envs import PaddleTennisEnv
+
+        venv = make_vec_env(lambda: PaddleTennisEnv(**env_kwargs), n_envs=1, seed=0)
+        try:
+            path, _ = _synthetic_library(tmp_path / "lib.pkl", venv)
+            model = DemoSAC(
+                "MlpPolicy", venv, demo_library=str(path), demo_fraction=0.25, **_SMALL
+            )
+            library = {"env_kwargs": library_kwargs}
+            if accepted:
+                model._check_env_kwargs(library, str(path))
+            else:
+                with pytest.raises(ValueError, match="different env_kwargs.*reach_mode"):
+                    model._check_env_kwargs(library, str(path))
+        finally:
+            venv.close()
+
     @pytest.mark.parametrize("bad_confirm_step", [-1, 12, 99, True, "3", None])
     def test_to_confirm_window_rejects_invalid_confirm_step(
         self, venv, tmp_path, bad_confirm_step

@@ -108,7 +108,11 @@ from courtside_dynamics.seed_ledger import (
     validate_confirmation_offset,
     validate_seed_range,
 )
-from courtside_dynamics.task_identity import check_task_identity, task_identity
+from courtside_dynamics.task_identity import (
+    UNRECORDED_ENV_DEFAULTS,
+    check_task_identity,
+    task_identity,
+)
 
 #: ``callbacks.info_dict_eval.CONFIRMATION_SEED_OFFSET`` and
 #: ``training.train.EVAL_SEED_OFFSET``, written as data here: a
@@ -435,13 +439,19 @@ class EvalProtocol:
         For probes (``experiments.probe``'s ``--env``): the result is not
         registered, and its fingerprint says what it scores.
         """
-        unknown = sorted(set(env_overrides or {}) - set(self.env_kwargs))
+        accepted = set(self.env_kwargs) | (
+            set(UNRECORDED_ENV_DEFAULTS) & set(inspect.signature(self.env_cls).parameters)
+        )
+        unknown = sorted(set(env_overrides or {}) - accepted)
         if unknown:
             raise ValueError(
                 f"{self.id}'s env takes no {unknown}; its kwargs are "
-                f"{sorted(self.env_kwargs)}"
+                f"{sorted(accepted)}"
             )
         kwargs = {**self.env_kwargs, **(env_overrides or {})}
+        for key, default in UNRECORDED_ENV_DEFAULTS.items():
+            if kwargs.get(key) == default:
+                del kwargs[key]  # as the env itself records it
         return dataclasses.replace(
             self,
             id=id,

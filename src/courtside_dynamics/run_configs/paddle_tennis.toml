@@ -72,3 +72,9 @@ eval_freq = 32_768
 
 # [env]
 # court_style = "tennis"  # render-only presentation for videos
+#
+# How the reach reward pays (docs/paddle_reach_reward.md). "bounce" is
+# the recipe's: once, by distance to the bounce spot, refunded without a
+# legal hit. "approach" pays for closing in on the ball after its bounce
+# and keeps what it paid. Evaluation is unaffected.
+# reach_mode = "approach"

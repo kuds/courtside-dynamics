@@ -3369,3 +3369,28 @@ def test_local_leg_bookings_recovers_from_corrupt_json(tmp_path, capsys):
     manifest = {"stages": {}}
     assert adopt_local_leg_bookings(manifest, tmp_path) == ["leg1"]
     assert manifest["stages"]["leg1"]["status"] == "unsynced"
+
+
+@pytest.mark.parametrize(
+    ("recorded", "planned", "matches"),
+    [
+        ({}, "bounce", True),
+        ({}, "approach", False),
+        ({"reach_mode": "approach"}, "approach", True),
+        ({"reach_mode": "approach"}, "bounce", False),
+    ],
+)
+def test_plan_reads_an_unrecorded_reach_mode_as_its_default(
+    tmp_path, recorded, planned, matches
+):
+    """The env records ``reach_mode`` only when it is not "bounce"."""
+    config = _plan_run_config()
+    config["env"]["constructor_kwargs"].update(recorded)
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(config))
+    plan = {"env_kwargs": {"reach_mode": planned}}
+    if matches:
+        validate_run_config_against_plan(path, plan)
+    else:
+        with pytest.raises(RunConfigPlanMismatch, match="reach_mode"):
+            validate_run_config_against_plan(path, plan)

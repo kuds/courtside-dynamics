@@ -1358,6 +1358,10 @@ RECIPES: dict[str, Recipe] = {
             "drill_fraction": 0.0,
             "contact_shaping": 0.0,
             "reach_shaping": 0.0,
+            # Inert at reach_shaping 0. Reset so that a run training
+            # with [env] reach_mode = "approach" still evaluates under
+            # the registered paddle-npoint@v4.
+            "reach_mode": "bounce",
             "hold_shaping": 0.0,
         },
         default_total_timesteps=2_000_000,

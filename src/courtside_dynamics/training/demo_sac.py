@@ -65,7 +65,10 @@ from stable_baselines3.common.type_aliases import ReplayBufferSamples
 from stable_baselines3.common.utils import polyak_update
 from torch.nn import functional as F
 
-from courtside_dynamics.task_identity import check_task_identity
+from courtside_dynamics.task_identity import (
+    UNRECORDED_ENV_DEFAULTS,
+    check_task_identity,
+)
 from courtside_dynamics.training.artifacts import (
     observation_fingerprint_mismatch,
     vec_env_observation_names,
@@ -546,6 +549,8 @@ class DemoSAC(SAC):
                 f"demo_library {path!r}'s env_kwargs could not be verified"
             )
             return
+        recorded = {**UNRECORDED_ENV_DEFAULTS, **recorded}
+        actual_kwargs = {**UNRECORDED_ENV_DEFAULTS, **actual_kwargs}
         mismatches: list[str] = []
         for key, expected in sorted(recorded.items()):
             if key in _RENDER_ONLY_ENV_KWARGS:
