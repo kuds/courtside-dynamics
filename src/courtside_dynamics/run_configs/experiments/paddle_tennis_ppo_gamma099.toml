@@ -1,0 +1,46 @@
+# Day-0 PPO gamma = 0.99 control on PaddleTennis
+# (docs/repo_review_20261127.md §4.4 & §10.1 item 3b; booked in
+# docs/DECISIONS.md).
+#
+# Identical to paddle_tennis_ppo_reference.toml except gamma = 0.99
+# (matching all August SAC runs), so the Day-0 PPO reading table separates
+# algorithm (PPO vs SAC) from discount factor (gamma = 0.995 vs 0.99).
+# Run 1-2 seeds alongside the 3-seed gamma = 0.995 Day-0 PPO reference.
+
+[train]
+total_timesteps = 10_000_000
+n_envs = 8
+vec_env = "subproc"
+eval_n_envs = 8
+early_stop_patience = "none"
+early_stop_degenerate_evals = 0
+record_video = false
+normalize_reward = false
+
+[train.algo.ppo]
+eval_freq = 245_760
+checkpoint_freq = 491_520
+early_stop_degenerate_evals = 0
+normalize_reward = false
+
+[train.algo.ppo.model_kwargs]
+n_steps = 1024
+batch_size = 2048
+n_epochs = 5
+learning_rate = 3e-4
+clip_range = 0.2
+target_kl = 0.02
+gamma = 0.99
+gae_lambda = 0.95
+use_sde = true
+sde_sample_freq = 32
+ent_coef = 0.0
+device = "cpu"
+
+[train.algo.ppo.model_kwargs.policy_kwargs]
+log_std_init = -1.0
+ortho_init = true
+
+[train.algo.ppo.model_kwargs.policy_kwargs.net_arch]
+pi = [256, 256]
+vf = [256, 256]

@@ -1,0 +1,58 @@
+# Day-0 PPO reference on PaddleTennis
+# (docs/design_env_ladder_and_structure_20261016.md §7 item 1; booked in
+# docs/DECISIONS.md per docs/repo_review_20261127.md §10.1 items 3/3a).
+#
+# This is the design-literal pre-registered Day-0 PPO reference — NOT the
+# unprobed PaddleTennis PPO recipe profile:
+#   - 8 subproc workers x 1,024 steps (rollout = 8,192), batch 2,048, 5 epochs
+#   - gamma = 0.995, gae_lambda = 0.95, clip_range = 0.2, target_kl = 0.02
+#   - gSDE resampled every 32 steps, 256x256 pi/vf, log_std_init = -1.0,
+#     ortho_init = true (explicit so recipe's ortho_init = false is overridden)
+#   - 10M step budget; eval every 245,760 steps (30 rollouts); checkpoints
+#     (with 30-episode diagnosis probes) every 491,520 steps (60 rollouts)
+#   - Early stopping off (both patience and degenerate-eval guard) so the
+#     run reaches its pre-registered 3M and 10M readouts uninterrupted
+#   - record_video = false (CPU run, no GL display), normalize_reward = false,
+#     and eval_n_envs = 8 for bit-identical vectorized subproc evaluation.
+#
+# Run seeds 0, 1, 2 (3 x 10M) and compare with the gamma = 0.99 control
+# (paddle_tennis_ppo_gamma099.toml). Report best models under both
+# experiments.select.select() and the in-loop selection rule.
+
+[train]
+total_timesteps = 10_000_000
+n_envs = 8
+vec_env = "subproc"
+eval_n_envs = 8
+early_stop_patience = "none"
+early_stop_degenerate_evals = 0
+record_video = false
+normalize_reward = false
+
+[train.algo.ppo]
+eval_freq = 245_760
+checkpoint_freq = 491_520
+early_stop_degenerate_evals = 0
+normalize_reward = false
+
+[train.algo.ppo.model_kwargs]
+n_steps = 1024
+batch_size = 2048
+n_epochs = 5
+learning_rate = 3e-4
+clip_range = 0.2
+target_kl = 0.02
+gamma = 0.995
+gae_lambda = 0.95
+use_sde = true
+sde_sample_freq = 32
+ent_coef = 0.0
+device = "cpu"
+
+[train.algo.ppo.model_kwargs.policy_kwargs]
+log_std_init = -1.0
+ortho_init = true
+
+[train.algo.ppo.model_kwargs.policy_kwargs.net_arch]
+pi = [256, 256]
+vf = [256, 256]
