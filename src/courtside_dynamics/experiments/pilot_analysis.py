@@ -184,10 +184,10 @@ def forecast(benchmark: Mapping[str, Any]) -> dict[str, float]:
     }
 
 
-def summary(report: Mapping[str, Any]) -> str:
+def job_table(report: Mapping[str, Any], *, title: str) -> list[str]:
     """A reviewable decision sheet alongside the machine-readable evidence."""
     lines = [
-        f"# PaddleTennis PPO decision · {report['decision']}",
+        f"# {title} · {report['decision']}",
         "",
         report["recommendation"],
         "",
@@ -220,6 +220,11 @@ def summary(report: Mapping[str, Any]) -> str:
         lines.extend(
             ("", "Time is unavailable for " + ", ".join(report["missing_timing"]) + ".")
         )
+    return lines
+
+
+def summary(report: Mapping[str, Any]) -> str:
+    lines = job_table(report, title="PaddleTennis PPO decision")
     lines.extend(
         (
             "",
