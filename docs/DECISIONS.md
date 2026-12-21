@@ -84,6 +84,28 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Settle continuous play before truncation · Implemented
+
+External truncation used to strand a reach advance. The registered
+environment now consumes the Gymnasium limit on construction and
+enforces the same clock as a direct instance. In continuous play with
+both shaping amounts at 0.25, B serving, seed 0 and zero actions, step
+347 now closes at −2 with no pending balance. A separate outer wrapper
+cannot provide this guarantee. See the [construction instructions](../README.md#quick-start).
+
+An unsafe transition after a fault retains the point's reason and
+reward, applies the safety penalty once and prevents relaunch.
+`contact_peak_*` covers the episode and `point_contact_peak_*` restarts
+with each point. The launcher validates the serve and every drill.
+Seeds 23–25 produced three valid receiving examples. At seed 23 the
+additional A-served example is ineligible because A is already serving.
+
+On the court-spin task these fixes change PaddleTennis info fields
+and the hashes of records containing them. Expect a stream change if
+a trajectory encounters an invalid launch or a previously mis-settled
+ending. Compare with the [court-spin fixtures](https://github.com/kuds/courtside-dynamics/tree/19ed15297ab1ef2638f95aee329eb313fb32ea82)
+using the previous revision's matching artifacts.
+
 ### Express spin in each player's court frame · Implemented
 
 A free joint stores spin in the ball frame. A policy that cannot see

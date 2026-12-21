@@ -17,6 +17,12 @@ statistics, and learning curves all remain comparable with 0.25.0.
 The ground rules now have a new observation version. Keep earlier
 results and the exact code that produced them together.
 
+- **Episode endings and drill eligibility.** All five environments now
+  own the horizon. Gymnasium's `max_episode_steps` sets the internal
+  clock, and `env.spec.max_episode_steps` is unset. PaddleTennis settles
+  faults and shaping once, even on a simultaneous unsafe stop. Point
+  and episode contact peaks now have distinct scopes. Reharvest drills
+  to exclude serves by the policy and invalid or overlapping launches.
 - **PaddleTennis observations.** Inputs 6–8 now express ball spin in the
   player's court frame. Start fresh policies, normalization statistics,
   demonstrations and drill libraries for `paddle-tennis-ground/2` and
