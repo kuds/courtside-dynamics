@@ -1052,7 +1052,7 @@ def _paddle_npoint_v4() -> EvalProtocol:
 #: performance-gated recipes (:data:`GATED_RECIPES`) have none.
 RECIPE_PROTOCOLS: dict[str, str] = {
     "BallBalance": "ball-balance-inloop@v1",
-    "BallBounce": "ball-bounce-inloop@v1",
+    "BallBounce": "ball-bounce-inloop@v2",
     "HumanoidTennisCoopSmoke": "humanoid-tennis-coop-smoke-inloop@v1",
     "HumanoidTennisStage0Intercept": "humanoid-tennis-stage0-intercept-inloop@v1",
     "HumanoidTennisStage1AnchoredReturn": (
@@ -1089,8 +1089,8 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
     "ball-balance-inloop@v1": (
         "fe5c579495647297fdcdf6ad7cc256d36756145d45497ad22936950804b7c25c"
     ),
-    "ball-bounce-inloop@v1": (
-        "049645eafc421195d3a82ab4802b2760c27372e8b261e1ecaa3a6b65e850c2cf"
+    "ball-bounce-inloop@v2": (
+        "b289e007ac5771cf7a8d1fa70690856c3b923500ae4fb9780103a799b09c2b36"
     ),
     "humanoid-tennis-coop-smoke-inloop@v1": (
         "03aa1eee91c986073962ff31185764ee160e8c4e71a1c7b8dd30ebb61456d513"
