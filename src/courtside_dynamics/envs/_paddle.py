@@ -134,6 +134,14 @@ class PaddleInterface:
         """Per-instance slide damping; ``None`` keeps the XML value."""
         return self._joint_damping
 
+    def position(self, data) -> np.ndarray:
+        """Read the current head pose without exposing a mutable MuJoCo view."""
+        return data.body(self.head_body_name).xpos.copy()
+
+    def velocity(self, data) -> np.ndarray:
+        """The x, y and z slides carry the head's world-frame velocity."""
+        return data.qvel[list(self._dofadrs)]
+
     def world_x(self, data) -> float:
         """Current world x of the paddle head."""
         return self._x_origin + float(data.qpos[self._x_qposadr])

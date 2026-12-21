@@ -422,3 +422,40 @@ class TestP3Harness:
             np.array([-1.7, 0.0, 1.2]),
         )
         assert charging[0] > 0.0
+
+
+@pytest.mark.parametrize("side", list(CourtSide))
+def test_probe_and_live_court_share_physical_channels_and_controls(side):
+    """Both sides keep their own XML limits and the same local calibration."""
+    from courtside_dynamics.envs import PaddleTennisEnv
+    from courtside_dynamics.envs._paddle_court import PADDLE_COURT_OBSERVATION_NAMES
+
+    scene = PaddleCourtScene()
+    with PaddleTennisEnv() as env:
+        env.reset(seed=42)
+        assert env.observation_names[:24] == PADDLE_COURT_OBSERVATION_NAMES
+        offset = 0 if side is CourtSide.A else 3
+        sign = 1 if side is CourtSide.A else -1
+        for value in (-1.0, -0.5, 0.0, 0.5, 1.0):
+            action = np.full(3, value)
+            action.flags.writeable = False
+            env._apply_side_action(side, action)
+            measured = scene.apply_action(side, action)
+            np.testing.assert_array_equal(env.data.ctrl[offset : offset + 3], measured)
+            expected = np.array([
+                sign * (4.7 if value < 0 else 1.6), sign * 3.0, 0.9 if value < 0 else 2.0
+            ]) * value
+            np.testing.assert_allclose(measured, expected, atol=1e-14, rtol=0)
+
+        for _ in range(8):
+            env.step(np.array([0.1, 0.2, -0.1]))
+            # Match the cached body poses as well as qpos and qvel.
+            mujoco.mj_forward(env.model, env.data)
+            scene.data.qpos[:] = env.data.qpos
+            scene.data.qvel[:] = env.data.qvel
+            mujoco.mj_forward(scene.model, scene.data)
+            before = scene.data.qvel.copy()
+            np.testing.assert_array_equal(
+                scene.observation(side), env.observation_for_side(side)[:24]
+            )
+            np.testing.assert_array_equal(scene.data.qvel, before)

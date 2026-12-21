@@ -79,14 +79,15 @@ from courtside_dynamics.envs._base import (
     finite_nonnegative,
     finite_positive,
 )
-from courtside_dynamics.envs._paddle import PaddleInterface
 from courtside_dynamics.envs._paddle_court import (
     PADDLE_COURT,
     PADDLE_COURT_OBSERVATION_NAMES,
-    PADDLE_HOME_X,
     SERVE_CLEARANCE,
     SERVE_REDRAWS,
     PaddleCourtServe,
+    apply_court_action,
+    court_physical_observation,
+    make_court_paddles,
     scripted_ground_opponent,
     scripted_lead_charge_opponent,
 )
@@ -484,40 +485,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         self.action_space = Box(low=-1.0, high=1.0, shape=(3,), dtype=np.float32)
 
         mujoco.mj_forward(self.model, self.data)
-        self._paddles = {
-            CourtSide.A: PaddleInterface(
-                self.model,
-                self.data,
-                home_x=-PADDLE_HOME_X,
-                joint_names=(
-                    "player_a_slide_x",
-                    "player_a_slide_y",
-                    "player_a_slide_z",
-                ),
-                actuator_names=(
-                    "player_a_target_x",
-                    "player_a_target_y",
-                    "player_a_target_z",
-                ),
-                head_body_name="player_a_head",
-            ),
-            CourtSide.B: PaddleInterface(
-                self.model,
-                self.data,
-                home_x=PADDLE_HOME_X,
-                joint_names=(
-                    "player_b_slide_x",
-                    "player_b_slide_y",
-                    "player_b_slide_z",
-                ),
-                actuator_names=(
-                    "player_b_target_x",
-                    "player_b_target_y",
-                    "player_b_target_z",
-                ),
-                head_body_name="player_b_head",
-            ),
-        }
+        self._paddles = make_court_paddles(self.model, self.data)
         self._index = TennisSceneContactIndex.from_model(
             self.model, require_robots=False
         )
@@ -655,47 +623,19 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         return ball_world_spin(self.data, self._ball_qposadr, self._ball_dofadr)
 
     def _paddle_position(self, side: CourtSide) -> np.ndarray:
-        head = "player_a_head" if side is CourtSide.A else "player_b_head"
-        return np.asarray(self.data.body(head).xpos, dtype=np.float64).copy()
-
-    def _paddle_velocity(self, side: CourtSide) -> np.ndarray:
-        joints = (
-            ("player_a_slide_x", "player_a_slide_y", "player_a_slide_z")
-            if side is CourtSide.A
-            else (
-                "player_b_slide_x",
-                "player_b_slide_y",
-                "player_b_slide_z",
-            )
-        )
-        return np.array(
-            [
-                float(self.data.qvel[int(self.model.joint(name).dofadr[0])])
-                for name in joints
-            ],
-            dtype=np.float64,
-        )
+        return self._paddles[side].position(self.data)
 
     def observation_for_side(self, side: CourtSide) -> np.ndarray:
         """The full side-local observation (the policy reads side A)."""
         side = CourtSide(side)
-        opponent = side.opponent
         snapshot = self._rules.snapshot()
-
-        physical = np.concatenate(
-            (
-                mirror_for_side(self._ball_position(), side),
-                mirror_for_side(self._ball_velocity(), side),
-                mirror_for_side(self._ball_angular_velocity(), side),
-                mirror_for_side(self._paddle_position(side), side),
-                mirror_for_side(self._paddle_velocity(side), side),
-                mirror_for_side(self._paddle_position(opponent), side),
-                mirror_for_side(self._paddle_velocity(opponent), side),
-                mirror_for_side(
-                    self._ball_position() - self._paddle_position(side),
-                    side,
-                ),
-            )
+        physical = court_physical_observation(
+            self.data,
+            self._paddles,
+            side,
+            ball_position=self._ball_position(),
+            ball_velocity=self._ball_velocity(),
+            ball_spin=self._ball_angular_velocity(),
         )
 
         phase_one_hot = np.zeros(len(RallyPhase), dtype=np.float64)
@@ -737,10 +677,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     # -- stepping ----------------------------------------------------------
 
     def _apply_side_action(self, side: CourtSide, local_action: np.ndarray) -> None:
-        world_action = mirror_for_side(
-            np.asarray(local_action, dtype=np.float64).copy(), side
-        )
-        self._paddles[side].apply(self.data, world_action)
+        apply_court_action(self.data, self._paddles, side, local_action)
 
     def _step_mujoco_simulation(self, ctrl, n_frames) -> None:
         """Step substep-by-substep, sampling contact/crossing events.
