@@ -29,15 +29,12 @@ Registered protocols (:func:`get_protocol`):
     A control for the same task with contact and reach shaping enabled.
     These escrows are absent from the observations. Under the same policy
     and seeds only reward measurements should change.
-``<recipe>-inloop@v1``
-    One per other ungated recipe: its in-loop info-dict evaluator as
-    ``train()`` wires it today (``RECIPE_PROTOCOLS``), so the harness is
-    not paddle-only. These are derived from the live recipe and
-    checked against fingerprints pinned at registration
-    (``_PINNED_FINGERPRINTS``): once a recipe's in-loop evaluation
-    changes, its protocol refuses to load rather than silently score
-    something else. Declare the old version literally (as
-    ``paddle-shaped@v4`` is) before changing such a recipe.
+``<recipe>-inloop@v2``
+    Each other ungated recipe has its own in-loop info evaluator in
+    ``RECIPE_PROTOCOLS``. Its derived evaluation settings must match
+    ``_PINNED_FINGERPRINTS`` before scoring. Version 2 records the
+    corrected environment identities. Use the producing revision to
+    replay historical runs.
 
 **Performance-gated runs have no in-loop protocol.** A gate
 (``TrainConfig.performance_gate``) writes each stage's env attributes
