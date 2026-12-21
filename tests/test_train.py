@@ -4040,6 +4040,7 @@ def test_progress_and_tensorboard_publish_every_evaluation_together(
             algo=algo,
             n_eval_episodes=4,
             headline_key="steps_alive" if headline else None,
+            early_stop_patience=None if headline else 1,
             final_info_eval=final,
             final_eval_episodes=3 if final else None,
             total_timesteps=160,
@@ -4052,7 +4053,10 @@ def test_progress_and_tensorboard_publish_every_evaluation_together(
         )
     )
     root = tmp_path / "metrics"
-    steps = [40, 80, 120, 160]
+    # SB3's patience callback stops on the third evaluation. The two
+    # reporting streams must still finish and flush at that same step.
+    steps = [40, 80, 120, 160] if headline else [40, 80, 120]
+    assert model.num_timesteps == steps[-1]
     with (root / "progress.csv").open() as stream:
         rows = [r for r in csv.DictReader(stream) if r.get("eval/mean_reward")]
     assert [int(r["time/total_timesteps"]) for r in rows] == steps
@@ -4064,7 +4068,7 @@ def test_progress_and_tensorboard_publish_every_evaluation_together(
         assert [event.step for event in events] == steps
         assert [event.value for event in events] == pytest.approx(expected)
 
-    updates = [0, 1, 2, 3] if algo == "PPO" else [0] * 4
+    updates = [0, 1, 2, 3] if algo == "PPO" else [0] * len(steps)
     assert model._n_updates == (4 if algo == "PPO" else 0)
     with np.load(root / "evaluations.npz") as payload:
         assert list(payload["timesteps"]) == steps
