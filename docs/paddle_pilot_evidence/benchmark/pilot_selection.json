@@ -1,0 +1,249 @@
+{
+  "plan_sha256": "5f2de4facbab642d3f5cd66fd5450c9b196d44d939d24b95e15beeb9d0f5f294",
+  "measurements": [
+    {
+      "step": 32768,
+      "optimizer_steps": 25,
+      "n_updates": 3,
+      "standard": {
+        "episode_rally_returns_a_ep_mean": 0.0,
+        "success_rate": 0.0,
+        "episode_reward_mean": -4.233333333333333,
+        "episode_length": 1500.0,
+        "term_nonfinite_ep_mean": 0.0,
+        "rew_unsafe_ep_sum_mean": 0.0,
+        "initial_serve_side_is_policy_ep_mean": 0.5
+      },
+      "confirmation": {
+        "episode_rally_returns_a_ep_mean": 0.0,
+        "success_rate": 0.0,
+        "episode_reward_mean": -3.933333333333333,
+        "episode_length": 1500.0,
+        "term_nonfinite_ep_mean": 0.0,
+        "rew_unsafe_ep_sum_mean": 0.0,
+        "initial_serve_side_is_policy_ep_mean": 0.5
+      }
+    }
+  ],
+  "closing_episodes": [
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    },
+    {
+      "length": 1500,
+      "term_nonfinite": 0.0,
+      "rew_unsafe": 0.0,
+      "term_timeout": 1.0,
+      "truncated": true
+    }
+  ],
+  "training_first_serves": [
+    "aaaaaaaa",
+    "bbbbbbbb",
+    "aaaaaaaa"
+  ],
+  "final": {
+    "optimizer_steps": 36,
+    "n_updates": 4
+  }
+}

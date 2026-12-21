@@ -84,6 +84,18 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Stop the corrected-task PPO pilot before replication
+
+The two selected policies made a legal hit on 9/105 and 23/101 fresh
+receiving points. Both fell short of the registered 50% threshold.
+No point reached a second legal hit. Across 60 scheduled evaluations,
+task reward distinguished policies even as both rally metrics stayed
+at zero. Keep the physics corrections and measure reach and shot quality
+separately in any follow-up. See the [decision and evidence](paddle_pilot_results.md).
+
+**Status** — Pilot complete. The rule excluded a third pilot and all
+replication runs. The protected holdout remains unused.
+
 ### Freeze the PPO pilot before training
 
 Use the [pilot protocol](paddle_ppo_pilot.md) to freeze the software,

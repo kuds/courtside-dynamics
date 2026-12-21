@@ -1,0 +1,690 @@
+{
+  "frozen_at": "2026-12-21T05:59:09+00:00",
+  "sha256": "5f2de4facbab642d3f5cd66fd5450c9b196d44d939d24b95e15beeb9d0f5f294",
+  "registration": {
+    "schema": "paddle-ppo-pilot/2",
+    "source_sha256": "bbb0cfd3f61cca01bba0cf583c914a5f917b101bde8683cd9d3f12d0368e095c",
+    "hardware": {
+      "machine": "x86_64",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "logical_cpus": 5,
+      "threads": {
+        "MKL_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1"
+      },
+      "cpu.max": "400000 100000",
+      "memory.max": "17179869184"
+    },
+    "profile": {
+      "train_config": {
+        "algo": "PPO",
+        "name_prefix": "paddle_tennis_ppo",
+        "n_envs": 8,
+        "verbose": 0,
+        "eval_verbose": 1,
+        "eval_freq": 32768,
+        "checkpoint_freq": 0,
+        "video_freq": 0,
+        "n_eval_episodes": 30,
+        "final_eval_episodes": null,
+        "early_stop_patience": null,
+        "video_length": 10000,
+        "record_video": false,
+        "normalize_obs": true,
+        "normalize_reward": false,
+        "clip_obs": 10.0,
+        "clip_reward": 10.0,
+        "normalize_obs_excluded_indices": [
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47
+        ],
+        "policy": "MlpPolicy",
+        "model_kwargs": {
+          "n_steps": 1024,
+          "batch_size": 256,
+          "n_epochs": 10,
+          "learning_rate": 0.0003,
+          "gae_lambda": 0.95,
+          "clip_range": 0.2,
+          "target_kl": 0.02,
+          "use_sde": true,
+          "sde_sample_freq": 64,
+          "policy_kwargs": {
+            "log_std_init": -2.0,
+            "ortho_init": false
+          },
+          "ent_coef": 0.0,
+          "device": "cpu"
+        },
+        "warm_start": null,
+        "csv_header": [
+          "serve_side_name",
+          "serve_side_is_policy",
+          "initial_serve_side_is_policy",
+          "ball_side",
+          "expected_returner",
+          "rally_phase",
+          "rally_count",
+          "legal_hit_count",
+          "bounce_count",
+          "net_crossing_count",
+          "crossings",
+          "event_valid_racket_hit",
+          "event_valid_return",
+          "event_first_bounce",
+          "termination_reason",
+          "termination_reason_name",
+          "term_timeout",
+          "rew_return",
+          "rew_fault",
+          "rew_unsafe",
+          "rew_shaping",
+          "rew_shaping_clawback",
+          "rew_reach",
+          "rew_reach_clawback",
+          "rew_hold",
+          "rew_hold_clawback",
+          "points_played",
+          "completed_point_crossings",
+          "point_serve_nudged",
+          "episode_legal_hit_count_a",
+          "episode_valid_return_count_a",
+          "episode_rally_returns_a",
+          "contact_depth_a",
+          "episode_contact_depth_sum_a",
+          "episode_mean_contact_depth_a",
+          "episode_deep_returns_a",
+          "reward",
+          "total_reward",
+          "done"
+        ],
+        "info_dict_eval": true,
+        "info_eval_keys": [
+          "crossings",
+          "rally_count",
+          "legal_hit_count",
+          "legal_hit_count_a",
+          "bounce_count",
+          "episode_legal_hit_count_a",
+          "episode_valid_return_count_a",
+          "episode_rally_returns_a",
+          "contact_depth_a",
+          "episode_mean_contact_depth_a",
+          "episode_deep_returns_a",
+          "rew_return",
+          "rew_fault",
+          "rew_unsafe",
+          "rew_shaping",
+          "rew_shaping_clawback",
+          "rew_reach",
+          "rew_reach_clawback",
+          "rew_hold",
+          "rew_hold_clawback"
+        ],
+        "info_eval_terminal_keys": [
+          "duplicate_contact_suppressed_count",
+          "duplicate_event_suppressed_count",
+          "stale_event_suppressed_count",
+          "serve_side_is_policy",
+          "initial_serve_side_is_policy",
+          "term_out_of_bounds",
+          "term_ball_net",
+          "term_second_bounce",
+          "term_failed_to_cross",
+          "term_illegal_hit",
+          "term_net_touch",
+          "term_volley",
+          "term_nonfinite",
+          "term_timeout",
+          "points_played",
+          "completed_point_crossings",
+          "point_serve_nudged",
+          "point_end_out_of_bounds",
+          "point_end_ball_net",
+          "point_end_second_bounce",
+          "point_end_failed_to_cross",
+          "point_end_illegal_hit",
+          "point_end_net_touch",
+          "point_end_volley",
+          "episode_legal_hit_count_a",
+          "episode_valid_return_count_a",
+          "episode_rally_returns_a",
+          "episode_deep_returns_a",
+          "episode_contact_depth_sum_a",
+          "episode_mean_contact_depth_a"
+        ],
+        "info_eval_distribution_keys": [
+          "crossings",
+          "episode_rally_returns_a",
+          "episode_legal_hit_count_a"
+        ],
+        "info_eval_survival_thresholds": {},
+        "success_key": "episode_rally_returns_a",
+        "success_threshold": 1.0,
+        "headline_key": "episode_rally_returns_a",
+        "phase_key": "rally_phase",
+        "phase_labels": {
+          "0": "initial_feed",
+          "1": "awaiting_return",
+          "2": "return_in_flight",
+          "3": "terminal"
+        },
+        "env_attr_schedules": [],
+        "best_metric_keys": null,
+        "best_metric_min_delta": {
+          "episode_rally_returns_a_ep_mean": 0.016666666666666666,
+          "success_rate": 0.016666666666666666,
+          "episode_reward_mean": 0.25
+        },
+        "confirm_best_eval": true,
+        "early_stop_degenerate_evals": 0,
+        "degenerate_guard_keys": [
+          "episode_legal_hit_count_a_ep_mean"
+        ],
+        "degenerate_flat_keys": [
+          "episode_rally_returns_a_ep_mean"
+        ],
+        "degenerate_min_evals": null,
+        "eval_seed": null,
+        "eval_reset_options": [
+          {
+            "serve_side": "a"
+          },
+          {
+            "serve_side": "b"
+          }
+        ],
+        "monitor_info_keywords": [
+          "episode_legal_hit_count_a",
+          "episode_valid_return_count_a",
+          "episode_rally_returns_a",
+          "crossings"
+        ],
+        "reuse_log_dir": false,
+        "performance_gate": null,
+        "ladder_certification": null,
+        "checkpoint_diagnosis": null,
+        "final_info_eval": false,
+        "require_device": null,
+        "min_policy_updates_before_stop": 20,
+        "vec_env": "dummy",
+        "eval_n_envs": 1,
+        "sync_dir": null,
+        "snapshot_evals": true
+      },
+      "env": {
+        "class": "PaddleTennisEnv",
+        "observation_shape": [
+          48
+        ],
+        "action_shape": [
+          3
+        ],
+        "task_id": "paddle-tennis-ground/2",
+        "observation_id": "paddle-world-spin/2",
+        "observation_names": [
+          "ball_position_x",
+          "ball_position_y",
+          "ball_position_z",
+          "ball_linear_velocity_x",
+          "ball_linear_velocity_y",
+          "ball_linear_velocity_z",
+          "ball_court_spin_x",
+          "ball_court_spin_y",
+          "ball_court_spin_z",
+          "own_paddle_position_x",
+          "own_paddle_position_y",
+          "own_paddle_position_z",
+          "own_paddle_velocity_x",
+          "own_paddle_velocity_y",
+          "own_paddle_velocity_z",
+          "opponent_paddle_position_x",
+          "opponent_paddle_position_y",
+          "opponent_paddle_position_z",
+          "opponent_paddle_velocity_x",
+          "opponent_paddle_velocity_y",
+          "opponent_paddle_velocity_z",
+          "ball_minus_own_paddle_x",
+          "ball_minus_own_paddle_y",
+          "ball_minus_own_paddle_z",
+          "rally_phase_initial_feed",
+          "rally_phase_awaiting_return",
+          "rally_phase_return_in_flight",
+          "rally_phase_terminal",
+          "own_is_serving",
+          "expected_returner_is_own",
+          "ball_side_is_own",
+          "feed_crossed_net",
+          "pending_return_crossed_net",
+          "bounce_count",
+          "rally_count",
+          "episode_remaining_fraction",
+          "contact_latched_own_racket",
+          "contact_latched_opponent_racket",
+          "contact_latched_court",
+          "contact_latched_net",
+          "contact_latched_own_racket_net",
+          "contact_latched_opponent_racket_net",
+          "contact_release_progress_own_racket",
+          "contact_release_progress_opponent_racket",
+          "contact_release_progress_court",
+          "contact_release_progress_net",
+          "contact_release_progress_own_racket_net",
+          "contact_release_progress_opponent_racket_net"
+        ],
+        "observation_names_sha256": "db1484383754ca70954fcbccf5e678b28a916943135a400cc0dad98bee42c65e",
+        "constructor_kwargs": {
+          "episode_len": 1500,
+          "serve_config": null,
+          "opponent_controller": null,
+          "court_style": "diagnostic",
+          "volley_rule": "fault",
+          "return_reward": 1.0,
+          "fault_penalty": 1.0,
+          "unsafe_physics_penalty": 2.0,
+          "contact_shaping": 0.25,
+          "reach_shaping": 0.25,
+          "reach_shaping_radius": 3.0,
+          "hold_shaping": 0.0,
+          "hold_shaping_travel": 4.0,
+          "points_per_episode": null,
+          "drill_library": null,
+          "drill_fraction": 0.0,
+          "drill_context": "feed",
+          "deep_contact_depth": 5.5,
+          "render_mode": "rgb_array"
+        }
+      },
+      "evaluation_env": {
+        "class": "PaddleTennisEnv",
+        "observation_shape": [
+          48
+        ],
+        "action_shape": [
+          3
+        ],
+        "task_id": "paddle-tennis-ground/2",
+        "observation_id": "paddle-world-spin/2",
+        "observation_names": [
+          "ball_position_x",
+          "ball_position_y",
+          "ball_position_z",
+          "ball_linear_velocity_x",
+          "ball_linear_velocity_y",
+          "ball_linear_velocity_z",
+          "ball_court_spin_x",
+          "ball_court_spin_y",
+          "ball_court_spin_z",
+          "own_paddle_position_x",
+          "own_paddle_position_y",
+          "own_paddle_position_z",
+          "own_paddle_velocity_x",
+          "own_paddle_velocity_y",
+          "own_paddle_velocity_z",
+          "opponent_paddle_position_x",
+          "opponent_paddle_position_y",
+          "opponent_paddle_position_z",
+          "opponent_paddle_velocity_x",
+          "opponent_paddle_velocity_y",
+          "opponent_paddle_velocity_z",
+          "ball_minus_own_paddle_x",
+          "ball_minus_own_paddle_y",
+          "ball_minus_own_paddle_z",
+          "rally_phase_initial_feed",
+          "rally_phase_awaiting_return",
+          "rally_phase_return_in_flight",
+          "rally_phase_terminal",
+          "own_is_serving",
+          "expected_returner_is_own",
+          "ball_side_is_own",
+          "feed_crossed_net",
+          "pending_return_crossed_net",
+          "bounce_count",
+          "rally_count",
+          "episode_remaining_fraction",
+          "contact_latched_own_racket",
+          "contact_latched_opponent_racket",
+          "contact_latched_court",
+          "contact_latched_net",
+          "contact_latched_own_racket_net",
+          "contact_latched_opponent_racket_net",
+          "contact_release_progress_own_racket",
+          "contact_release_progress_opponent_racket",
+          "contact_release_progress_court",
+          "contact_release_progress_net",
+          "contact_release_progress_own_racket_net",
+          "contact_release_progress_opponent_racket_net"
+        ],
+        "observation_names_sha256": "db1484383754ca70954fcbccf5e678b28a916943135a400cc0dad98bee42c65e",
+        "constructor_kwargs": {
+          "episode_len": 1500,
+          "serve_config": null,
+          "opponent_controller": null,
+          "court_style": "diagnostic",
+          "volley_rule": "fault",
+          "return_reward": 1.0,
+          "fault_penalty": 1.0,
+          "unsafe_physics_penalty": 2.0,
+          "contact_shaping": 0.0,
+          "reach_shaping": 0.0,
+          "reach_shaping_radius": 3.0,
+          "hold_shaping": 0.0,
+          "hold_shaping_travel": 4.0,
+          "points_per_episode": null,
+          "drill_library": null,
+          "drill_fraction": 0.0,
+          "drill_context": "feed",
+          "deep_contact_depth": 5.5,
+          "render_mode": "rgb_array"
+        }
+      },
+      "algorithm": {
+        "name": "PPO",
+        "family": "PPO",
+        "implementation": "sb3==2.9.2"
+      },
+      "versions": {
+        "python": "3.12.16",
+        "numpy": "2.5.5",
+        "stable_baselines3": "2.9.2",
+        "gymnasium": "1.4.0",
+        "mujoco": "3.15.0",
+        "torch": "2.16.0+cpu",
+        "courtside_dynamics": "0.25.0",
+        "libc": "glibc 2.41",
+        "mkl_cbwr": "COMPATIBLE"
+      },
+      "git_sha": "cdb9eda04fa1916ef703d0c0b3bb5e2836f8a2d1",
+      "comparability_key": {
+        "task": "PaddleTennis",
+        "eval_protocol": {
+          "id": "paddle-npoint@v4",
+          "fingerprint": "326535bca06a59bf4c99b4e7a0ebda81e7151c241df9ee9d49994b169186a8a6",
+          "device": "cpu"
+        },
+        "algo_family": "PPO",
+        "task_id": "paddle-tennis-ground/2",
+        "observation_id": "paddle-world-spin/2"
+      }
+    },
+    "selection_rule_version": "courtside-selection/2",
+    "protocol_fingerprint": "326535bca06a59bf4c99b4e7a0ebda81e7151c241df9ee9d49994b169186a8a6",
+    "jobs": {
+      "benchmark": {
+        "steps": 32768,
+        "seeds": {
+          "trainer": 8000000,
+          "train_workers": [
+            8000000,
+            8000001,
+            8000002,
+            8000003,
+            8000004,
+            8000005,
+            8000006,
+            8000007
+          ],
+          "reward_and_closing_worker": 8000008,
+          "info_workers": [
+            8000009
+          ],
+          "final_info_worker": null,
+          "video": null,
+          "info_episodes": 30,
+          "streams": {
+            "eval_info": 9000000,
+            "eval_info_confirmation": 9100000,
+            "closing_eval": null
+          }
+        },
+        "fresh_inclusive": null
+      },
+      "pilot-1": {
+        "steps": 983040,
+        "seeds": {
+          "trainer": 8001000,
+          "train_workers": [
+            8001000,
+            8001001,
+            8001002,
+            8001003,
+            8001004,
+            8001005,
+            8001006,
+            8001007
+          ],
+          "reward_and_closing_worker": 8001008,
+          "info_workers": [
+            8001009
+          ],
+          "final_info_worker": null,
+          "video": null,
+          "info_episodes": 30,
+          "streams": {
+            "eval_info": 9001000,
+            "eval_info_confirmation": 9101000,
+            "closing_eval": null
+          }
+        },
+        "fresh_inclusive": [
+          60000000,
+          60000029
+        ]
+      },
+      "pilot-2": {
+        "steps": 983040,
+        "seeds": {
+          "trainer": 8002000,
+          "train_workers": [
+            8002000,
+            8002001,
+            8002002,
+            8002003,
+            8002004,
+            8002005,
+            8002006,
+            8002007
+          ],
+          "reward_and_closing_worker": 8002008,
+          "info_workers": [
+            8002009
+          ],
+          "final_info_worker": null,
+          "video": null,
+          "info_episodes": 30,
+          "streams": {
+            "eval_info": 9002000,
+            "eval_info_confirmation": 9102000,
+            "closing_eval": null
+          }
+        },
+        "fresh_inclusive": [
+          60000100,
+          60000129
+        ]
+      },
+      "pilot-3": {
+        "steps": 983040,
+        "seeds": {
+          "trainer": 8003000,
+          "train_workers": [
+            8003000,
+            8003001,
+            8003002,
+            8003003,
+            8003004,
+            8003005,
+            8003006,
+            8003007
+          ],
+          "reward_and_closing_worker": 8003008,
+          "info_workers": [
+            8003009
+          ],
+          "final_info_worker": null,
+          "video": null,
+          "info_episodes": 30,
+          "streams": {
+            "eval_info": 9003000,
+            "eval_info_confirmation": 9103000,
+            "closing_eval": null
+          }
+        },
+        "fresh_inclusive": [
+          60000200,
+          60000229
+        ]
+      },
+      "replication-1": {
+        "steps": 983040,
+        "seeds": {
+          "trainer": 8004000,
+          "train_workers": [
+            8004000,
+            8004001,
+            8004002,
+            8004003,
+            8004004,
+            8004005,
+            8004006,
+            8004007
+          ],
+          "reward_and_closing_worker": 8004008,
+          "info_workers": [
+            8004009
+          ],
+          "final_info_worker": null,
+          "video": null,
+          "info_episodes": 30,
+          "streams": {
+            "eval_info": 9004000,
+            "eval_info_confirmation": 9104000,
+            "closing_eval": null
+          }
+        },
+        "fresh_inclusive": [
+          60000300,
+          60000329
+        ]
+      },
+      "replication-2": {
+        "steps": 983040,
+        "seeds": {
+          "trainer": 8005000,
+          "train_workers": [
+            8005000,
+            8005001,
+            8005002,
+            8005003,
+            8005004,
+            8005005,
+            8005006,
+            8005007
+          ],
+          "reward_and_closing_worker": 8005008,
+          "info_workers": [
+            8005009
+          ],
+          "final_info_worker": null,
+          "video": null,
+          "info_episodes": 30,
+          "streams": {
+            "eval_info": 9005000,
+            "eval_info_confirmation": 9105000,
+            "closing_eval": null
+          }
+        },
+        "fresh_inclusive": [
+          60000400,
+          60000429
+        ]
+      },
+      "replication-3": {
+        "steps": 983040,
+        "seeds": {
+          "trainer": 8006000,
+          "train_workers": [
+            8006000,
+            8006001,
+            8006002,
+            8006003,
+            8006004,
+            8006005,
+            8006006,
+            8006007
+          ],
+          "reward_and_closing_worker": 8006008,
+          "info_workers": [
+            8006009
+          ],
+          "final_info_worker": null,
+          "video": null,
+          "info_episodes": 30,
+          "streams": {
+            "eval_info": 9006000,
+            "eval_info_confirmation": 9106000,
+            "closing_eval": null
+          }
+        },
+        "fresh_inclusive": [
+          60000500,
+          60000529
+        ]
+      }
+    },
+    "analysis": {
+      "episodes": 30,
+      "horizon": 1500,
+      "pilot_receiving_k1": 0.5,
+      "pilot_passes": 2,
+      "pilot_max_seeds": 3,
+      "replication_receiving_k2": 0.1,
+      "replication_passes": 3,
+      "partial_points_included": true,
+      "evaluation_first_serve_order": [
+        "A",
+        "B"
+      ],
+      "training_first_serve_order": [
+        "A",
+        "B"
+      ],
+      "receiving_denominator": "all points served by B",
+      "numerator": "points with at least k legal A hits",
+      "failure": "pause on unsafe, incomplete or unverifiable evidence",
+      "extension": "one third pilot only on a split",
+      "acceptance": "inclusive point estimates for each seed",
+      "scale_automatically": false,
+      "cluster": "episode",
+      "bootstrap_draws": 10000,
+      "bootstrap_seed": 732,
+      "interval": [
+        0.025,
+        0.975
+      ]
+    }
+  }
+}

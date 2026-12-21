@@ -1,0 +1,215 @@
+{
+  "schema": "courtside-run-record/2",
+  "run_id": "train-1cb299b7",
+  "created_at": "2026-12-21T06:01:49+00:00",
+  "finished_at": "2026-12-21T06:43:06+00:00",
+  "status": "completed",
+  "stop_reason": null,
+  "budget": {
+    "total_timesteps": 983040,
+    "trained_timesteps": 983040,
+    "n_updates": 134
+  },
+  "progress": null,
+  "algo": {
+    "name": "PPO",
+    "family": "PPO",
+    "impl": "sb3==2.9.2"
+  },
+  "recipe": "PaddleTennis",
+  "task": {
+    "task_id": "paddle-tennis-ground/2",
+    "observation_id": "paddle-world-spin/2",
+    "env_class": "PaddleTennisEnv",
+    "constructor_kwargs_sha256": "8c168b9bca9f81ced210ed813e54c81268765cad5b58d076fc716a1ddebe31cc",
+    "evaluation_env_class": "PaddleTennisEnv",
+    "evaluation_constructor_kwargs_sha256": "0bd943b5f5ea661e91e468d76c895ffae30e954d15e7800f7e898b3c74e8cce9",
+    "observation_names_sha256": "db1484383754ca70954fcbccf5e678b28a916943135a400cc0dad98bee42c65e",
+    "eval_protocol": {
+      "id": "paddle-npoint@v4",
+      "fingerprint": "326535bca06a59bf4c99b4e7a0ebda81e7151c241df9ee9d49994b169186a8a6",
+      "device": "cpu"
+    }
+  },
+  "comparability_key": {
+    "task": "PaddleTennis",
+    "eval_protocol": {
+      "id": "paddle-npoint@v4",
+      "fingerprint": "326535bca06a59bf4c99b4e7a0ebda81e7151c241df9ee9d49994b169186a8a6",
+      "device": "cpu"
+    },
+    "algo_family": "PPO",
+    "task_id": "paddle-tennis-ground/2",
+    "observation_id": "paddle-world-spin/2"
+  },
+  "seeds": {
+    "requested": {
+      "seed": 8001000,
+      "eval_seed": null
+    },
+    "effective": {
+      "trainer": 8001000,
+      "train_workers": [
+        8001000,
+        8001001,
+        8001002,
+        8001003,
+        8001004,
+        8001005,
+        8001006,
+        8001007
+      ],
+      "reward_and_closing_worker": 8001008,
+      "info_workers": [
+        8001009
+      ],
+      "final_info_worker": null,
+      "video": null,
+      "info_episodes": 30,
+      "streams": {
+        "eval_info": 9001000,
+        "eval_info_confirmation": 9101000,
+        "closing_eval": null
+      }
+    }
+  },
+  "git": {
+    "sha": "cdb9eda04fa1916ef703d0c0b3bb5e2836f8a2d1",
+    "dirty": false
+  },
+  "versions": {
+    "python": "3.12.16",
+    "numpy": "2.5.5",
+    "stable_baselines3": "2.9.2",
+    "gymnasium": "1.4.0",
+    "mujoco": "3.15.0",
+    "torch": "2.16.0+cpu",
+    "courtside_dynamics": "0.25.0",
+    "libc": "glibc 2.41",
+    "mkl_cbwr": "COMPATIBLE"
+  },
+  "warm_start": null,
+  "selection": {
+    "selection_rule_version": "courtside-selection/2",
+    "timestep": 688128,
+    "keys": [
+      "episode_rally_returns_a_ep_mean",
+      "success_rate",
+      "episode_reward_mean"
+    ],
+    "values": {
+      "episode_rally_returns_a_ep_mean": 0.0,
+      "success_rate": 0.0,
+      "episode_reward_mean": -3.2
+    },
+    "n_updates": 97,
+    "bindings": "verified",
+    "unbound_reason": null
+  },
+  "wall_clock": {
+    "total_seconds": 2476.428,
+    "periodic_eval_seconds": 1735.933,
+    "closing_eval_seconds": 41.71,
+    "eval_share": 0.7178
+  },
+  "preflight_warnings": [],
+  "sync": null,
+  "snapshots": {
+    "index": "snapshots/index.json",
+    "count": 30,
+    "timesteps": [
+      32768,
+      65536,
+      98304,
+      131072,
+      163840,
+      196608,
+      229376,
+      262144,
+      294912,
+      327680,
+      360448,
+      393216,
+      425984,
+      458752,
+      491520,
+      524288,
+      557056,
+      589824,
+      622592,
+      655360,
+      688128,
+      720896,
+      753664,
+      786432,
+      819200,
+      851968,
+      884736,
+      917504,
+      950272,
+      983040
+    ],
+    "failures": [],
+    "unindexed": []
+  },
+  "experiment": {
+    "id": null,
+    "parent": null,
+    "lever": null,
+    "kind": null
+  },
+  "artifacts": [
+    {
+      "name": "config",
+      "path": "config.json"
+    },
+    {
+      "name": "stage_summary",
+      "path": "stage_summary.txt"
+    },
+    {
+      "name": "best_model",
+      "path": "model/best_model.zip"
+    },
+    {
+      "name": "best_vec_normalize",
+      "path": "model/best_vec_normalize.pkl"
+    },
+    {
+      "name": "best_model_meta",
+      "path": "model/best_model_meta.json"
+    },
+    {
+      "name": "final_model",
+      "path": "model/final_model.zip"
+    },
+    {
+      "name": "vec_normalize",
+      "path": "model/vec_normalize.pkl"
+    },
+    {
+      "name": "monitor_dir",
+      "path": "metrics/monitor"
+    },
+    {
+      "name": "tensorboard_dir",
+      "path": "metrics/tensorboard"
+    },
+    {
+      "name": "progress_csv",
+      "path": "metrics/progress.csv"
+    },
+    {
+      "name": "evaluations",
+      "path": "metrics/evaluations.npz"
+    },
+    {
+      "name": "eval_info_csv",
+      "path": "metrics/eval_info.csv"
+    },
+    {
+      "name": "snapshots_dir",
+      "path": "snapshots"
+    }
+  ]
+}

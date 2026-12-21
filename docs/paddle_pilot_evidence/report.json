@@ -1,0 +1,269 @@
+{
+  "plan_sha256": "5f2de4facbab642d3f5cd66fd5450c9b196d44d939d24b95e15beeb9d0f5f294",
+  "decision": "STOP",
+  "eligible": [],
+  "recommendation": "Fewer than two pilots reached receiving k=1. Inspect first-hit traces, reward gradients and PPO settings before another experiment.",
+  "jobs": {
+    "benchmark": {
+      "closing_episodes": 30,
+      "run_id": "train-1b758405",
+      "training_seed": 8000000,
+      "training_steps": 32768,
+      "plan_sha256": "5f2de4facbab642d3f5cd66fd5450c9b196d44d939d24b95e15beeb9d0f5f294",
+      "manifest_sha256": "5370ca5f36a884c0a708a84c3240a2f8af4ae29dc47a4a93880f3d95f7f0c33f",
+      "model_sha256": "d88854d4227b63a4a317a8f0cd53aff65cdc37650e9628d30ba29dfc2994b33f",
+      "normalizer_sha256": "bfa4d08aca5be7e004421bd1cd7772d5670da756944aa63ed765196cdf4c9fe0",
+      "selected": {
+        "step": 32768,
+        "optimizer_steps": 25,
+        "n_updates": 3,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -4.233333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.933333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        }
+      },
+      "final": {
+        "optimizer_steps": 36,
+        "n_updates": 4
+      },
+      "evaluations": 1,
+      "confirmations": 1,
+      "seconds": {
+        "total_seconds": 134.798,
+        "periodic_eval_seconds": 68.861,
+        "closing_eval_seconds": 42.651,
+        "eval_share": 0.8273,
+        "training_and_overhead": 23.286
+      },
+      "status": "COMPLETE",
+      "job_seconds": 134.857,
+      "estimated_training_and_eval_seconds_per_job": {
+        "one_confirmation": 1808.577,
+        "every_confirmation": 2807.061
+      }
+    },
+    "pilot-1": {
+      "closing_episodes": 30,
+      "run_id": "train-1cb299b7",
+      "training_seed": 8001000,
+      "training_steps": 983040,
+      "plan_sha256": "5f2de4facbab642d3f5cd66fd5450c9b196d44d939d24b95e15beeb9d0f5f294",
+      "manifest_sha256": "a05926ba5edad5c56db517f613ad273b68bab607d2161a00b5285100831fef71",
+      "model_sha256": "94c917fe30a9f1f3bb23a475db03188f6b18fddf5458cc684c5982fe8bb87442",
+      "normalizer_sha256": "194335f49eda69916e710f6d2071d9ec9e2cf8ed74ce08feab9e8173ad007089",
+      "selected": {
+        "step": 688128,
+        "optimizer_steps": 1658,
+        "n_updates": 97,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.2,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.1333333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        }
+      },
+      "final": {
+        "optimizer_steps": 2129,
+        "n_updates": 134
+      },
+      "evaluations": 30,
+      "confirmations": 17,
+      "seconds": {
+        "total_seconds": 2476.428,
+        "periodic_eval_seconds": 1735.933,
+        "closing_eval_seconds": 41.71,
+        "eval_share": 0.7178,
+        "training_and_overhead": 698.785
+      },
+      "status": "COMPLETE",
+      "job_seconds": 2517.202,
+      "fresh_sha256": "50e35aaca0c9069297434eee24593bff2f3e5522025e3b3259ff0638fe75cdc6",
+      "fresh_seconds": 40.594,
+      "analysis": {
+        "episodes": 30,
+        "episode_rally_returns_a_ep_mean": 0.0,
+        "headline_ci95": [
+          0.0,
+          0.0
+        ],
+        "success_rate": 0.0,
+        "serving": {
+          "points": 106,
+          "partial_points": 16,
+          "k1": {
+            "count": 2,
+            "rate": 0.018867924528301886,
+            "ci95": [
+              0.0,
+              0.04672897196261682
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          }
+        },
+        "receiving": {
+          "points": 105,
+          "partial_points": 14,
+          "k1": {
+            "count": 9,
+            "rate": 0.08571428571428572,
+            "ci95": [
+              0.029411764705882353,
+              0.14953271028037382
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          }
+        }
+      }
+    },
+    "pilot-2": {
+      "closing_episodes": 30,
+      "run_id": "train-13f7abee",
+      "training_seed": 8002000,
+      "training_steps": 983040,
+      "plan_sha256": "5f2de4facbab642d3f5cd66fd5450c9b196d44d939d24b95e15beeb9d0f5f294",
+      "manifest_sha256": "3a712adeb877cf2e51288ee338092eeef6f9320d2cd9c5f68d0028be9b6c0994",
+      "model_sha256": "8b6bf2fa3c26959cb16745cbf59c828931c4743d17eeffc33103f0e7cb9fbfa1",
+      "normalizer_sha256": "288eb4aac4b12e94d49a7c452ba81367c25a56920bd0d82a67c0978794eb722b",
+      "selected": {
+        "step": 884736,
+        "optimizer_steps": 2483,
+        "n_updates": 136,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.933333333333333,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.8,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        }
+      },
+      "final": {
+        "optimizer_steps": 2720,
+        "n_updates": 150
+      },
+      "evaluations": 30,
+      "confirmations": 7,
+      "seconds": {
+        "total_seconds": 2151.335,
+        "periodic_eval_seconds": 1374.869,
+        "closing_eval_seconds": 45.762,
+        "eval_share": 0.6603,
+        "training_and_overhead": 730.704
+      },
+      "status": "COMPLETE",
+      "job_seconds": 2190.494,
+      "fresh_sha256": "75108b822bb6c6956799f576ac348ebed04d6f681461dc776a748957cf21882c",
+      "fresh_seconds": 38.965,
+      "analysis": {
+        "episodes": 30,
+        "episode_rally_returns_a_ep_mean": 0.0,
+        "headline_ci95": [
+          0.0,
+          0.0
+        ],
+        "success_rate": 0.0,
+        "serving": {
+          "points": 103,
+          "partial_points": 17,
+          "k1": {
+            "count": 19,
+            "rate": 0.18446601941747573,
+            "ci95": [
+              0.1111111111111111,
+              0.27
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          }
+        },
+        "receiving": {
+          "points": 101,
+          "partial_points": 13,
+          "k1": {
+            "count": 23,
+            "rate": 0.22772277227722773,
+            "ci95": [
+              0.15,
+              0.3137254901960784
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          }
+        }
+      }
+    }
+  },
+  "unexpected_attempts": [],
+  "missing_timing": [],
+  "reported_job_seconds": 4842.553000000001
+}
