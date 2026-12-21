@@ -29,7 +29,7 @@ scratch remainder (9188–9199, or the 9270–9299 extension remainder) —
 consumed harvest ranges may be reused only to reproduce their own
 library.
 
-The library is a single pickle file (schema ``k2-drill-library-v0``).
+The library is a single pickle file (schema ``k2-drill-library-v1``).
 
 Usage::
 
@@ -51,6 +51,7 @@ from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide
 from courtside_dynamics.experiments.records import sha256_file
 from courtside_dynamics.seed_ledger import K2_HARVEST, refuse_reserved
+from courtside_dynamics.task_identity import task_identity
 from courtside_dynamics.training.paddle_diagnosis import native_checkpoint_policy
 
 try:
@@ -58,7 +59,7 @@ try:
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
     from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
 
-SCHEMA = "k2-drill-library-v0"
+SCHEMA = PaddleTennisEnv.DRILL_LIBRARY_SCHEMA
 
 
 def _git_sha() -> str:
@@ -96,6 +97,7 @@ def _snapshot_env(env: PaddleTennisEnv, obs: np.ndarray) -> dict:
         "rules": copy.deepcopy(env._rules),
         "sampler": sampler_copy,
         "serving_side": env._serving_side,
+        "initial_serving_side": env._initial_serving_side,
         "next_serving_side": env._next_serving_side,
         "head_a": np.asarray(
             env._paddle_position(CourtSide.A), dtype=np.float64
@@ -262,6 +264,7 @@ def harvest(
         env.close()
     return {
         "schema": SCHEMA,
+        **task_identity(PaddleTennisEnv),
         "git_sha": _git_sha(),
         "model_path": model_path,
         "model_sha256": policy.checkpoint.model_sha256,

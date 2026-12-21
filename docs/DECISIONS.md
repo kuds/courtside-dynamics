@@ -84,6 +84,23 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Express spin in each player's court frame · Implemented
+
+A free joint stores spin in the ball frame. A policy that cannot see
+the ball quaternion could receive the same inputs for two opposite
+spins. The probe court and the training court now rotate into world
+coordinates before applying the side transform. See the
+[measured comparison and migration](paddle_tennis_world_spin.md).
+
+The first-server indicator adds an info key and two entries in each
+PaddleTennis recipe snapshot (CSV and terminal metrics). The
+PaddleTennis stream hashes change with the new observations. The
+corrected inputs also affect normalized policy inputs, learned weights
+and any downstream action-dependent training traces. The other four
+environments and their trainer fixtures should stay unchanged here.
+Keep pre-migration data at [48ba343](https://github.com/kuds/courtside-dynamics/tree/48ba3436957b80164c9478807ec6176a6acd6ae1).
+Use that revision and its original assets to reproduce those results.
+
 Source: the dated `paddle_tennis_*` docs and `design_paddle_tennis_*`
 verdict sections indexed in [`docs/README.md`](README.md); this
 section distills the campaign's era verdicts (2026-08-15 → 09-02;

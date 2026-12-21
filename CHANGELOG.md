@@ -14,10 +14,16 @@ unchanged on any healthy trajectory (the BallBalance and WallBall
 changes below are confined to already-pathological nonfinite states
 and to rendering), so their saved policies, `VecNormalize`
 statistics, and learning curves all remain comparable with 0.25.0.
-Within the unreleased PaddleTennis itself there are two eras: the
-initial volley-rules freeze and the ground-rules amendment that
-supersedes it (see the ground-rules bullet).
+The ground rules now have a new observation version. Keep earlier
+results and the exact code that produced them together.
 
+- **PaddleTennis observations.** Inputs 6–8 now express ball spin in the
+  player's court frame. Start fresh policies, normalization statistics,
+  demonstrations and drill libraries for `paddle-tennis-ground/2` and
+  `paddle-world-spin/2`. Use `paddle-npoint@v4` for selection and
+  `paddle-shaped@v4` for the shaped control. The new initial-server
+  field distinguishes the paired schedule from the final point's server.
+  See the [migration notes](docs/paddle_tennis_world_spin.md).
 - **Training reports.** Evaluation rows reach the progress log and
   TensorBoard at their measured step, including the final partial rollout.
   SAC and PPO report the update count of each evaluated policy and their

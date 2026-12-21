@@ -14,6 +14,7 @@ from __future__ import annotations
 import inspect
 import pickle
 
+import mujoco
 import numpy as np
 import pytest
 
@@ -37,6 +38,7 @@ from courtside_dynamics.envs.tennis_rules import (
     RallyPhase,
     TerminationReason,
 )
+from courtside_dynamics.task_identity import task_identity
 
 #: Bring-up seeds (calibration block 1000-1119, already burned by the
 #: P3 harness diagnostics); the reserved held-out blocks 3100-3199 and
@@ -66,7 +68,7 @@ class TestObservationContract:
         expected = (
             *(f"ball_position_{axis}" for axis in "xyz"),
             *(f"ball_linear_velocity_{axis}" for axis in "xyz"),
-            *(f"ball_angular_velocity_{axis}" for axis in "xyz"),
+            *(f"ball_court_spin_{axis}" for axis in "xyz"),
             *(f"own_paddle_position_{axis}" for axis in "xyz"),
             *(f"own_paddle_velocity_{axis}" for axis in "xyz"),
             *(f"opponent_paddle_position_{axis}" for axis in "xyz"),
@@ -138,6 +140,86 @@ class TestObservationContract:
             assert np.array_equal(obs, env.observation_for_side(CourtSide.A))
         finally:
             env.close()
+
+
+def test_live_rally_distinguishes_opposite_world_spin_and_bounce():
+    """Reproduce the two formerly indistinguishable states in the review."""
+    observations = []
+    for direction in (1, -1):
+        with PaddleTennisEnv() as env:
+            obs, _ = env.reset(seed=17, options={"serve_side": "b"})
+            while not obs[31]:
+                obs, _, term, trunc, _ = env.step(scripted_ground_opponent(obs))
+                assert not (term or trunc)
+            qpos, qvel = env.data.qpos.copy(), env.data.qvel.copy()
+            q, d = env._ball_qposadr, env._ball_dofadr
+            qpos[q : q + 3] = [-2.0, 0, 0.08]
+            qpos[q + 3 : q + 7] = [1, 0, 0, 0] if direction == 1 else [0, 0, 0, 1]
+            qvel[d : d + 6] = [0, 0, -2, 0, 30, 0]
+            env.set_state(qpos, qvel)
+            velocity = np.empty(6)
+            mujoco.mj_objectVelocity(
+                env.model, env.data, mujoco.mjtObj.mjOBJ_BODY,
+                env.model.body("ball").id, velocity, 0,
+            )
+            observations.append(env._get_obs())
+            np.testing.assert_allclose(velocity[:3], [0, direction * 30, 0])
+            np.testing.assert_allclose(observations[-1][6:9], velocity[:3])
+            np.testing.assert_allclose(
+                env.observation_for_side(CourtSide.B)[6:9], velocity[:3] * [-1, -1, 1]
+            )
+            after, _, term, trunc, info = env.step(np.zeros(3))
+            assert info["event_first_bounce"] and not (term or trunc)
+            assert after[3] == pytest.approx(direction * 0.370, abs=0.001)
+    assert np.flatnonzero(observations[0] != observations[1]).tolist() == [7]
+
+
+def test_scripted_trace_reports_world_spin_after_multiple_contacts():
+    with PaddleTennisEnv() as env:
+        obs, _ = env.reset(seed=23)
+        for _ in range(386):
+            obs, _, term, trunc, _ = env.step(scripted_ground_opponent(obs))
+            assert not (term or trunc)
+        # Refresh derived fields at the integrated state for the reference.
+        mujoco.mj_forward(env.model, env.data)
+        world = np.empty(6)
+        mujoco.mj_objectVelocity(
+            env.model, env.data, mujoco.mjtObj.mjOBJ_BODY, env.model.body("ball").id,
+            world, 0,
+        )
+        np.testing.assert_allclose(obs[6:9], world[:3], atol=1e-12, rtol=0)
+        np.testing.assert_allclose(
+            env.observation_for_side(CourtSide.B)[6:9], world[:3] * [-1, -1, 1],
+            atol=1e-12, rtol=0,
+        )
+        d = env._ball_dofadr + 3
+        assert np.linalg.norm(env.data.qvel[d : d + 3] - world[:3]) == pytest.approx(
+            17.055, abs=0.01
+        )
+
+
+def test_initial_serve_remains_balanced_across_continuous_relaunches():
+    from courtside_dynamics.experiments.protocols import get_protocol
+
+    protocol = get_protocol("paddle-npoint@v4")
+    assert "initial_serve_side_is_policy" in protocol.terminal_info_keys
+    assert protocol.paired and protocol.n_episodes == 30
+    starts = []
+    with protocol.make_env() as env:
+        for index in range(protocol.n_episodes):
+            _, reset_info = env.reset(seed=index, options=dict(protocol.reset_options[index % 2]))
+            initial = reset_info["serve_side_is_policy"]
+            assert reset_info["initial_serve_side_is_policy"] == initial
+            starts.append(initial)
+        # Let the first point end, then verify the initial value survives.
+        for _ in range(env.episode_len):
+            _, _, term, trunc, info = env.step(np.zeros(3))
+            assert info["initial_serve_side_is_policy"] == initial
+            if info["serve_side_is_policy"] != initial:
+                break
+            assert not (term or trunc)
+        assert info["serve_side_is_policy"] != initial
+    assert starts == [1.0, 0.0] * 15
 
 
 class TestMirrorIdentity:
@@ -2367,7 +2449,7 @@ class TestNPointEpisodes:
         run-config loader's ``"none"`` sentinel is the fill-the-cap
         spelling — it must reach the training AND eval env
         constructors as Python ``None``. The ``[env]`` contact escrow
-        reaches training only: since ``paddle-npoint@v3`` the recipe's
+        reaches training only: since ``paddle-npoint@v4`` the recipe's
         ``eval_env_overrides`` zero the training aids above a run
         file's ``[env]`` table (design L3)."""
         from courtside_dynamics.recipes import build_train_config
@@ -2398,7 +2480,7 @@ class TestNPointEpisodes:
         """An ``[eval_env]`` table sits above the recipe's @v3
         overrides: restoring both escrows there reaches the evaluation
         env, and the run records the protocol it now selects under,
-        ``paddle-npoint@v2``."""
+        ``paddle-shaped@v4``."""
         from courtside_dynamics.experiments.protocols import eval_protocol_record
         from courtside_dynamics.recipes import build_train_config
 
@@ -2422,7 +2504,7 @@ class TestNPointEpisodes:
             env.close()
         record = eval_protocol_record(cfg)
         assert record is not None
-        assert record["id"] == "paddle-npoint@v2"
+        assert record["id"] == "paddle-shaped@v4"
 
 
 class TestCertificationHarness:
@@ -2572,6 +2654,7 @@ def drill_library_path(tmp_path_factory) -> str:
     )
     library = {
         "schema": SCHEMA,
+        **task_identity(PaddleTennisEnv),
         "git_sha": "test",
         "model_path": "scripted_ground_opponent",
         "model_sha256": "test",
@@ -3251,6 +3334,19 @@ class TestK2Drill:
             assert eval_env._drill_entries is None
         finally:
             eval_env.close()
+
+
+@pytest.mark.parametrize("key", ("task_id", "observation_id"))
+def test_drill_rejects_incompatible_versions_even_when_shapes_match(
+    drill_library_path, tmp_path, key
+):
+    with open(drill_library_path, "rb") as f:
+        payload = pickle.load(f)
+    payload.pop(key)
+    path = tmp_path / "incompatible.pkl"
+    path.write_bytes(pickle.dumps(payload))
+    with pytest.raises(ValueError, match="drill_library .* task or observation version mismatch"):
+        PaddleTennisEnv(drill_library=str(path), drill_fraction=1.0)
 
 
 class TestPaddleTennisTrack22Hardening:

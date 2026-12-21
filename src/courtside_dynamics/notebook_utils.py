@@ -25,12 +25,12 @@ from uuid import uuid4
 import numpy as np
 from numpy.typing import ArrayLike
 
-# Single source of truth for the Colab check (also used by colab_setup).
 from courtside_dynamics.colab_setup import _in_colab
 from courtside_dynamics.experiments import records as run_records
 from courtside_dynamics.experiments.campaign_report import campaign_report
 from courtside_dynamics.experiments.seeds import SeedPlan
 from courtside_dynamics.seed_ledger import validate_diagnosis_seeds, validate_seed_range
+from courtside_dynamics.task_identity import check_task_identity
 
 # Shared run-directory layout registry: writers resolve output paths via
 # ``artifact_path`` (always the new layout), readers via
@@ -884,6 +884,9 @@ def _load_vec_normalizer(
     dummy = DummyVecEnv([env_fn])
     try:
         vec_norm = VecNormalize.load(str(path), dummy)
+        check_task_identity(
+            vec_norm.observation_space, dummy.observation_space, label="normalizer"
+        )
     except Exception as error:
         raise RuntimeError(
             f"could not load the observation normalizer {path} "
@@ -1492,7 +1495,7 @@ def verify_best_checkpoint_pair(
     """
     checkpoint = run_records.resolve_best_checkpoint(run_dir, allow_legacy=allow_legacy)
     if env_class is not None:
-        run_records.check_checkpoint_environment(checkpoint.config, env_class)
+        checkpoint.check_run_environment(env_class)
     return {
         "model_path": str(checkpoint.model),
         "normalizer_path": (
@@ -1687,6 +1690,7 @@ def evaluate_best_wall_ball(
             raise ValueError(
                 "an outer TimeLimit truncates before the requested long horizon"
             )
+        check_task_identity(model.observation_space, env.observation_space, label="policy")
         check_for_correct_spaces(env, model.observation_space, model.action_space)
         rows = [
             _rollout_wall_ball_seed(
@@ -1910,7 +1914,8 @@ def record_best_model_video(
                 "env_fn must construct the env with render_mode='rgb_array' "
                 "so frames can be captured."
             )
-        run_records.check_checkpoint_environment(checkpoint.config, env)
+        checkpoint.check_run_environment(env)
+        check_task_identity(model.observation_space, env.observation_space, label="policy")
         check_for_correct_spaces(env, model.observation_space, model.action_space)
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
         obs, _ = env.reset()

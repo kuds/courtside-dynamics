@@ -140,7 +140,7 @@ _CONFIG: dict[str, Any] = {
 
 
 def test_run_record_copies_the_eval_protocol_from_the_comparability_key():
-    protocol = {"id": "paddle-npoint@v3", "fingerprint": "e" * 64}
+    protocol = {"id": "paddle-npoint@v4", "fingerprint": "e" * 64}
     config = {
         **_CONFIG,
         "comparability_key": {**_CONFIG["comparability_key"], "eval_protocol": protocol},
@@ -151,7 +151,7 @@ def test_run_record_copies_the_eval_protocol_from_the_comparability_key():
     assert record["task"]["eval_protocol"] == protocol
     assert record["comparability_key"]["eval_protocol"] == protocol
     # A key of the wrong shape is read as missing, and said so.
-    broken = {**_CONFIG, "comparability_key": {"eval_protocol": "paddle-npoint@v3"}}
+    broken = {**_CONFIG, "comparability_key": {"eval_protocol": "paddle-npoint@v4"}}
     record = build_run_record(
         broken, run_id="r", created_at="2026-10-17T10:10:10+00:00", status=records.RUNNING
     )

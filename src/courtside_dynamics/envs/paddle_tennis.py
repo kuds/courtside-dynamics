@@ -81,8 +81,10 @@ from courtside_dynamics.envs._base import (
 from courtside_dynamics.envs._paddle import PaddleInterface
 from courtside_dynamics.envs._paddle_court import (
     PADDLE_COURT,
+    PADDLE_COURT_OBSERVATION_NAMES,
     PADDLE_HOME_X,
     PaddleCourtServe,
+    ball_world_spin,
     scripted_ground_opponent,
     scripted_lead_charge_opponent,
 )
@@ -104,6 +106,7 @@ from courtside_dynamics.envs.tennis_rules import (
     RallyTransition,
     TerminationReason,
 )
+from courtside_dynamics.task_identity import check_task_identity
 
 #: The six sampler channels that exist on a robot-free court, as
 #: indices into ``TENNIS_CONTACT_CHANNELS`` (the humanoid channels are
@@ -174,16 +177,7 @@ _TERM_GROUPS: tuple[tuple[str, frozenset[TerminationReason]], ...] = (
     ("term_nonfinite", _UNSAFE_REASONS),
 )
 
-_PHYSICAL_NAMES = (
-    *(f"ball_position_{axis}" for axis in "xyz"),
-    *(f"ball_linear_velocity_{axis}" for axis in "xyz"),
-    *(f"ball_angular_velocity_{axis}" for axis in "xyz"),
-    *(f"own_paddle_position_{axis}" for axis in "xyz"),
-    *(f"own_paddle_velocity_{axis}" for axis in "xyz"),
-    *(f"opponent_paddle_position_{axis}" for axis in "xyz"),
-    *(f"opponent_paddle_velocity_{axis}" for axis in "xyz"),
-    *(f"ball_minus_own_paddle_{axis}" for axis in "xyz"),
-)
+_PHYSICAL_NAMES = PADDLE_COURT_OBSERVATION_NAMES
 
 _RALLY_NAMES = (
     *(f"rally_phase_{phase.name.lower()}" for phase in RallyPhase),
@@ -223,6 +217,9 @@ OpponentController = Callable[[np.ndarray], np.ndarray]
 class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Cooperative 1v1 paddle rally on the probe-frozen court."""
 
+    task_id = "paddle-tennis-ground/2"
+    observation_id = "paddle-world-spin/2"
+
     # volley_rule is compiled into the rules machine at construction.
     live_settings = CourtsideMujocoEnv.live_settings | {
         "court_style",
@@ -244,7 +241,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
 
     #: The harvest artifact schema this env consumes
     #: (tools/paddle_tennis_k2_harvest.py).
-    _DRILL_LIBRARY_SCHEMA = "k2-drill-library-v0"
+    DRILL_LIBRARY_SCHEMA = "k2-drill-library-v1"
 
     def __init__(
         self,
@@ -635,7 +632,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         return self.data.qvel[self._ball_dofadr : self._ball_dofadr + 3].copy()
 
     def _ball_angular_velocity(self) -> np.ndarray:
-        return self.data.qvel[self._ball_dofadr + 3 : self._ball_dofadr + 6].copy()
+        return ball_world_spin(self.data, self._ball_qposadr, self._ball_dofadr)
 
     def _paddle_position(self, side: CourtSide) -> np.ndarray:
         head = "player_a_head" if side is CourtSide.A else "player_b_head"
@@ -1319,6 +1316,9 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             {
                 "crossings": self._crossings,
                 "serve_side_is_policy": (1.0 if side is CourtSide.A else 0.0),
+                "initial_serve_side_is_policy": float(
+                    self._initial_serving_side is CourtSide.A
+                ),
                 # Drill provenance (design D3/D5): the step's own
                 # point's drilled-ness and library entry (-1 when
                 # undrilled), plus the episode's fallback counter —
@@ -1543,11 +1543,12 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         self.drill_library_sha256 = hashlib.sha256(payload).hexdigest()
         library = pickle.loads(payload)
         schema = library.get("schema") if isinstance(library, dict) else None
-        if schema != self._DRILL_LIBRARY_SCHEMA:
+        if schema != self.DRILL_LIBRARY_SCHEMA:
             raise ValueError(
                 f"drill_library {path!r} has schema {schema!r}; "
-                f"expected {self._DRILL_LIBRARY_SCHEMA!r}"
+                f"expected {self.DRILL_LIBRARY_SCHEMA!r}"
             )
+        check_task_identity(library, self, label=f"drill_library {path!r}")
         entries = list(library["entries"])
         if not entries:
             raise ValueError(f"drill_library {path!r} contains no entries")
@@ -1821,6 +1822,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             if self._reset_serve_side is not None
             else self._next_serving_side
         )
+        self._initial_serving_side = self._serving_side
         self._next_serving_side = self._serving_side.opponent
 
         self._launch_point(mid_episode=False)
@@ -1838,6 +1840,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         return {
             "serve_side": self._serving_side.label,
             "serve_side_is_policy": (1.0 if self._serving_side is CourtSide.A else 0.0),
+            "initial_serve_side_is_policy": float(self._initial_serving_side is CourtSide.A),
             # Full initial ball state, so recordings and audits can
             # reproduce the exact serve (the humanoid contract, and the
             # wall-ball review lesson: serve draws must be recoverable

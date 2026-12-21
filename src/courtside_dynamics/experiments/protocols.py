@@ -8,8 +8,9 @@ evaluation batch measures besides the policy: the evaluation env (its
 class and every constructor argument), the episode count, the seed
 blocks and reset options, the info keys and aggregates, the selection
 keys with their per-key deltas, the confirmation block, and the device.
-A protocol change is a version bump, which means re-scoring the saved
-snapshots (``experiments.harness.rescore``), not retraining.
+A protocol change requires a version bump. Compatible snapshots can be
+re-scored with ``experiments.harness.rescore``. Changed input semantics
+require new training and fresh normalization statistics.
 
 :class:`EvalProtocol` is a frozen dataclass with a :attr:`fingerprint`
 (the sha256 of its canonical content, id and description excluded), so
@@ -18,24 +19,16 @@ row names the content it was scored under, not only an id.
 
 Registered protocols (:func:`get_protocol`):
 
-``paddle-npoint@v2``
-    The PaddleTennis in-loop selection evaluation of the 2026-10-05
-    instruments: 30 paired episodes on the run's own seed block with
-    alternating serves, the recipe's evaluation env as it was through
-    2026-10-17 (drill off, the contact and reach escrows on), the k>=2
-    headline, ``success_rate`` and reward with per-key deltas, and a
-    confirmation block 100,000 seeds on. Declared literally, so it
-    outlived the recipe's move to @v3 and stays scorable.
-``paddle-npoint@v3``
-    @v2 with the evaluation env's training aids stripped (design L3):
-    ``contact_shaping``, ``reach_shaping`` and ``hold_shaping`` are 0,
-    so ``episode_reward_mean``, the last selection tie-break, is task
-    reward only. Nothing else moves: PaddleTennis observations hold no
-    escrow state, so a policy sees the same observations and acts the
-    same under both, and every non-reward metric (the k>=2 headline,
-    ``success_rate``) is identical. The PaddleTennis recipe's in-loop
-    selection evaluation since 2026-10-17; a test pins that the recipe
-    still equals it.
+``paddle-npoint@v4``
+    The corrected side-relative spin task. Evaluate 30 paired episodes
+    with alternating first serves and no training aids. Select on the
+    k>=2 headline, success rate and task reward. Confirm on the block
+    100,000 seeds later. The earlier v2 and v3 policies require their
+    producing revision because their spin inputs have a different frame.
+``paddle-shaped@v4``
+    A control for the same task with contact and reach shaping enabled.
+    These escrows are absent from the observations. Under the same policy
+    and seeds only reward measurements should change.
 ``<recipe>-inloop@v1``
     One per other ungated recipe: its in-loop info-dict evaluator as
     ``train()`` wires it today (``RECIPE_PROTOCOLS``), so the harness is
@@ -44,7 +37,7 @@ Registered protocols (:func:`get_protocol`):
     (``_PINNED_FINGERPRINTS``): once a recipe's in-loop evaluation
     changes, its protocol refuses to load rather than silently score
     something else. Declare the old version literally (as
-    ``paddle-npoint@v2`` is) before changing such a recipe.
+    ``paddle-shaped@v4`` is) before changing such a recipe.
 
 **Performance-gated runs have no in-loop protocol.** A gate
 (``TrainConfig.performance_gate``) writes each stage's env attributes
@@ -83,7 +76,7 @@ protocol of the run's recipe, its id (both ``None``, with the reason,
 for a performance-gated run). A protocol pins its device, so a run that
 evaluated on CUDA never claims a CPU protocol's id: its record names
 the registered protocol it is otherwise nearest to and which fields
-differ (``{"id": None, "nearest": "paddle-npoint@v3", "differs":
+differ (``{"id": None, "nearest": "paddle-npoint@v4", "differs":
 ["device"], ...}``), and a CPU re-score under that protocol is the
 comparable number.
 
@@ -118,6 +111,7 @@ from courtside_dynamics.seed_ledger import (
     validate_confirmation_offset,
     validate_seed_range,
 )
+from courtside_dynamics.task_identity import check_task_identity, task_identity
 
 #: ``callbacks.info_dict_eval.CONFIRMATION_SEED_OFFSET`` and
 #: ``training.train.EVAL_SEED_OFFSET``, written as data here: a
@@ -380,11 +374,13 @@ class EvalProtocol:
         identically share a fingerprint.
         """
         skipped = {"id", "recipe", "description"}
-        return {
+        fields = {
             f.name: canonical(getattr(self, f.name), f"$.{f.name}")
             for f in dataclasses.fields(self)
             if f.name not in skipped
         }
+        fields.update(task_identity(self.env_cls))
+        return fields
 
     @property
     def fingerprint(self) -> str:
@@ -846,6 +842,7 @@ def from_run_config(
     start = plan.streams.get("eval_info")
     settings = {name_: train_config[name_] for name_ in _INLOOP_FIELDS if name_ in train_config}
     env_cls = _env_class_named(name, recipe)
+    check_task_identity(evaluation_env, env_cls, label="evaluation_env")
     rebuilt_kwargs = _restore_enum_kwargs(
         env_cls,
         {
@@ -912,15 +909,15 @@ def protocol_for_run(run_dir: str | os.PathLike[str]) -> EvalProtocol:
 # -- the registry ------------------------------------------------------------------
 
 
-def _paddle_npoint_v2() -> EvalProtocol:
+def _paddle_shaped_v4() -> EvalProtocol:
     from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 
     return EvalProtocol(
-        id="paddle-npoint@v2",
+        id="paddle-shaped@v4",
         recipe="PaddleTennis",
         env_cls=PaddleTennisEnv,
-        # The recipe's evaluation env through 2026-10-17 (contact and
-        # reach escrows on, continuous n-point play, the drill off),
+        # Shaped control (contact and reach escrows on, continuous
+        # n-point play, the drill off),
         # every argument as the env resolves it.
         env_kwargs={
             "episode_len": 1500,
@@ -977,6 +974,7 @@ def _paddle_npoint_v2() -> EvalProtocol:
             "duplicate_event_suppressed_count",
             "stale_event_suppressed_count",
             "serve_side_is_policy",
+            "initial_serve_side_is_policy",
             "term_out_of_bounds",
             "term_ball_net",
             "term_second_bounce",
@@ -1028,41 +1026,24 @@ def _paddle_npoint_v2() -> EvalProtocol:
         confirm=True,
         device="cpu",
         description=(
-            "PaddleTennis in-loop selection evaluation of the 2026-10-05 "
-            "instrument batch: 30 paired episodes on the run's seed block "
-            "(eval_seed, else seed + 1,000,000) with alternating serves, "
-            "selected lexicographically on the k>=2 headline "
-            "(episode_rally_returns_a_ep_mean), success_rate and reward "
-            "(deltas 1/60, 1/60, 0.25), confirmed on the block 100,000 on; "
-            "the eval env carries the contact and reach escrows"
+            "Corrected spin task with the training escrows enabled as a control."
         ),
     )
 
 
-#: The training aids @v3 strips from @v2's evaluation env: the escrowed
-#: shaping terms (``docs/design_campaign_structure_20261016.md`` section
-#: 5, "Eras"). Their radius and travel parameters stay as they were;
-#: with the scale at 0 they pay nothing.
+#: Remove reward shaping in the registered selection protocol.
 PADDLE_TRAINING_AIDS_OFF: Mapping[str, float] = types.MappingProxyType(
     {"contact_shaping": 0.0, "reach_shaping": 0.0, "hold_shaping": 0.0}
 )
 
 
-def _paddle_npoint_v3() -> EvalProtocol:
-    return _paddle_npoint_v2().derive(
-        "paddle-npoint@v3",
+def _paddle_npoint_v4() -> EvalProtocol:
+    return _paddle_shaped_v4().derive(
+        "paddle-npoint@v4",
         env_overrides=PADDLE_TRAINING_AIDS_OFF,
         description=(
-            "paddle-npoint@v2 with the evaluation env's training aids "
-            "stripped (contact, reach and hold shaping 0), so "
-            "episode_reward_mean, the last selection tie-break, is task "
-            "reward only: 30 paired episodes on the run's seed block "
-            "(eval_seed, else seed + 1,000,000) with alternating serves, "
-            "selected lexicographically on the k>=2 headline "
-            "(episode_rally_returns_a_ep_mean), success_rate and task "
-            "reward (deltas 1/60, 1/60, 0.25), confirmed on the block "
-            "100,000 on. PaddleTennis observations carry no escrow "
-            "state, so every non-reward metric equals @v2's"
+            "Corrected side-relative spin. Thirty paired episodes with alternating "
+            "first serves, task reward only, confirmed 100,000 seeds later."
         ),
     )
 
@@ -1080,8 +1061,7 @@ RECIPE_PROTOCOLS: dict[str, str] = {
     "HumanoidTennisStage2RandomizedReturn": (
         "humanoid-tennis-stage2-randomized-return-inloop@v1"
     ),
-    # paddle-npoint@v2 until 2026-10-17 (design L3's era boundary).
-    "PaddleTennis": "paddle-npoint@v3",
+    "PaddleTennis": "paddle-npoint@v4",
     "WallBall": "wall-ball-inloop@v1",
     "WallBallBaseline": "wall-ball-baseline-inloop@v1",
     "WallBallVolley": "wall-ball-volley-inloop@v1",
@@ -1137,8 +1117,8 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 
 #: Literal (recipe-independent) protocols.
 _LITERAL: dict[str, Callable[[], EvalProtocol]] = {
-    "paddle-npoint@v2": _paddle_npoint_v2,
-    "paddle-npoint@v3": _paddle_npoint_v3,
+    "paddle-shaped@v4": _paddle_shaped_v4,
+    "paddle-npoint@v4": _paddle_npoint_v4,
 }
 
 _CACHE: dict[str, EvalProtocol] = {}
@@ -1204,7 +1184,7 @@ def _registered_for_recipe(recipe: str | None) -> list[str]:
     """The registered ids a run of ``recipe`` may evaluate under.
 
     The recipe's in-loop protocol first, then the literal protocols
-    declared for it (an earlier era, ``paddle-npoint@v2``).
+    declared for it (e.g. the ``paddle-shaped@v4`` control).
     """
     if recipe is None:
         return []
@@ -1239,8 +1219,8 @@ def eval_protocol_record(
     the device ``train(cfg)`` builds the model on
     (``train.inloop_eval_device``; SB3's ``"auto"`` is CUDA on a GPU
     runtime). The id is the registered protocol of the run's recipe
-    with that fingerprint: ``paddle-npoint@v3`` for a stock PaddleTennis
-    run on CPU, ``paddle-npoint@v2`` for one whose ``[eval_env]`` table
+    with that fingerprint: ``paddle-npoint@v4`` for a stock PaddleTennis
+    run on CPU, ``paddle-shaped@v4`` for one whose ``[eval_env]`` table
     restores the escrows. It is ``None`` when no registered protocol is
     this evaluation (a run that evaluates on CUDA, while every
     registered protocol pins CPU; a quick test, other episodes or env

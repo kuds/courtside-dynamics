@@ -90,6 +90,7 @@ from courtside_dynamics.experiments.snapshots import (
     read_snapshot_index,
     unindexed_files,
 )
+from courtside_dynamics.task_identity import check_task_identity
 
 #: The directory rescored rows go to (``records.POST_TRAINING_DIRS``
 #: tolerates it beside a sealed run).
@@ -160,6 +161,9 @@ def _wrap_eval_normalizer(
 
     try:
         normalizer = VecNormalize.load(normalizer_path, base_venv)
+        check_task_identity(
+            normalizer.observation_space, base_venv.observation_space, label="normalizer"
+        )
     except BaseException:
         if close_on_error:
             base_venv.close()
@@ -261,12 +265,13 @@ def score_model(
             f"{model_path}'s run recorded normalize_obs=True: pass its "
             f"normalizer {checkpoint.normalizer}"
         )
-    check_checkpoint_environment(checkpoint.config, protocol.env_cls)
+    checkpoint.check_run_environment(protocol.env_cls)
     model_path = str(checkpoint.model)
     seeds = resolve_seed_block(
         protocol, run_config=run_config, seed_start=seed_start, blocks=blocks
     )
     model = load_run_model(model_path, algo=algo, device=device)
+    check_task_identity(model.observation_space, protocol.env_cls, label="policy")
     # The class name config.json's algorithm.name records ("DemoSAC",
     # not "DEMOSAC"), so a score row joins its run record on it.
     named = recorded_run_algo(model_path) or algo

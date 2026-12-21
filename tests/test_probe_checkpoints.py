@@ -123,3 +123,20 @@ def test_loose_checkpoint_requires_explicit_legacy_opt_in(paddle_run, tmp_path):
         )
     assert policy.checkpoint.verified is False
     assert policy(np.zeros(48)).shape == (3,)
+
+    # An explicit opt-in cannot make an untagged normalizer compatible.
+    from stable_baselines3.common.env_util import make_vec_env
+    from stable_baselines3.common.vec_env import VecNormalize
+
+    env = make_vec_env(PaddleTennisEnv, n_envs=1)
+    try:
+        stats = VecNormalize.load(str(normalizer), env)
+        del stats.observation_space.observation_id
+        stats.save(str(normalizer))
+    finally:
+        env.close()
+    with (
+        pytest.warns(UserWarning, match="unverified legacy"),
+        pytest.raises(ValueError, match="normalizer task or observation"),
+    ):
+        native_checkpoint_policy(model, normalizer, algo="PPO", allow_legacy=True)

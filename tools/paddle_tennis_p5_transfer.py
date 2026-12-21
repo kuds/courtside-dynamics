@@ -165,7 +165,9 @@ def wall_ball_observation(
       net crossing plays the wall touch's gate-closing role)
     - 13    floor bounces     <- rules bounce_count (per-possession)
     - 14-16 paddle-to-ball    <- ball minus own paddle, dx scaled
-    - 17-19 ball spin         <- unchanged (not meaningfully scalable)
+    - 17-19 ball spin         <- court-frame approximation. WallBall
+      uses body-local spin and PaddleTennis omits the orientation
+      needed to reconstruct that frame.
     - 20-22 stall/advance/recovery tail <- 0 (no stall clock, no
       curriculum, no recovery resets on the paddle court)
     """
@@ -198,9 +200,9 @@ def wall_ball_observation(
             ball_x - paddle_x,
             o[_IDX["ball_minus_own_paddle_y"]],
             o[_IDX["ball_minus_own_paddle_z"]],
-            o[_IDX["ball_angular_velocity_x"]],
-            o[_IDX["ball_angular_velocity_y"]],
-            o[_IDX["ball_angular_velocity_z"]],
+            o[_IDX["ball_court_spin_x"]],
+            o[_IDX["ball_court_spin_y"]],
+            o[_IDX["ball_court_spin_z"]],
             0.0,
             0.0,
             0.0,

@@ -1253,8 +1253,15 @@ def _make_finished_attempt(attempt_dir: Path, status: str) -> Path:
         json.dumps(
             {
                 "train_config": {"algo": "SAC", "normalize_obs": True},
+                "env": {
+                    "class": "PaddleTennisEnv",
+                    "task_id": "paddle-tennis-ground/2",
+                    "observation_id": "paddle-world-spin/2",
+                },
                 "evaluation_env": {
                     "class": "PaddleTennisEnv",
+                    "task_id": "paddle-tennis-ground/2",
+                    "observation_id": "paddle-world-spin/2",
                     "constructor_kwargs": {},
                 }
             }
@@ -1857,16 +1864,13 @@ def test_rescore_notebook_is_clean_and_code_cells_compile() -> None:
         compile(source, f"{RESCORE_NOTEBOOK}:{cell['id']}", "exec")
 
 
-def test_rescore_notebook_defaults_score_the_august_runs_beside_their_folder() -> None:
-    """The defaults are design L3's re-score (the August runs and the
-    registered run under @v3, every checkpoint, on CPU), and the scores
-    folder is built beside training_runs/, refused inside it."""
+def test_rescore_notebook_defaults_to_v4_beside_the_runs_folder() -> None:
+    """Score every matching checkpoint on CPU, outside training_runs/."""
     cells = _rescore_cells()
     settings = cells["rs-settings"]
     for line in (
-        'PROTOCOL_ID = "paddle-npoint@v3"',
+        'PROTOCOL_ID = "paddle-npoint@v4"',
         "RUN_IDS = None",
-        'REGISTERED_RUN = "20260816_235141"',
         'SERIES = "checkpoints"',
         "QUICK = False",
         "ALLOW_LEGACY = False",
@@ -1886,7 +1890,7 @@ def test_rescore_notebook_defaults_score_the_august_runs_beside_their_folder() -
 def _august_layout_run(source: Path, run_dir: Path) -> list[int]:
     """A run directory in the August layout holding a tiny trained run's
     policies: the n-point pilot's ``config.json``, summary and run
-    config byte for byte (SAC, seed 0, normalized, evaluated unpaired),
+    config with updated task profiles (SAC, seed 0, normalized, evaluated unpaired),
     its best pair replaced by the tiny run's and rebound by sha256 in
     the meta, and the tiny run's evaluation snapshots renamed to the
     August checkpoint names (``paddle_tennis_sac_<N>_steps.zip`` with
@@ -1897,6 +1901,12 @@ def _august_layout_run(source: Path, run_dir: Path) -> list[int]:
     from courtside_dynamics.experiments.snapshots import read_snapshot_index
 
     shutil.copytree(_FIXTURE_RUNS / "20260810_211754", run_dir)
+    # The layout is historical. The model and its task are current.
+    config = json.loads((run_dir / "config.json").read_text())
+    current = json.loads((source / "config.json").read_text())
+    for key in ("env", "evaluation_env"):
+        config[key] = current[key]
+    (run_dir / "config.json").write_text(json.dumps(config))
     for name in (
         "best_model.zip",
         "best_vec_normalize.pkl",
@@ -1966,7 +1976,7 @@ def _exec_rescore_notebook(
             source = source.replace(
                 line,
                 "PROTOCOL = get_protocol(PROTOCOL_ID).derive("
-                '"paddle-npoint-short@v3", env_overrides={"episode_len": 150}, '
+                '"paddle-npoint-short@v4", env_overrides={"episode_len": 150}, '
                 "n_episodes=2)\n",
             )
         exec(compile(source, f"{RESCORE_NOTEBOOK}:{cell_id}", "exec"), namespace)
@@ -1986,8 +1996,8 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     phase-3 index fixture's PaddleTennis runs (placeholder model files,
     and a stub), a run in the August layout carrying a tiny trained
     run's policies under the registered run's id, and the tiny run
-    itself (a run record, snapshots). The defaults pick the 2026-08
-    runs, score the registered one, report the placeholders as refused,
+    itself (a run record, snapshots). Explicitly pick the 2026-08 runs,
+    score the registered one, report the placeholders as refused,
     and write nothing inside the runs folder; re-running resumes (and
     re-scores a run whose normalizer changed); QUICK and an explicit
     snapshot series score into their own folders, and a later session's
@@ -2022,10 +2032,13 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     before = _tree_digest(runs)
     monkeypatch.chdir(tmp_path)
 
-    ns = _exec_rescore_notebook({})
+    defaults = _exec_rescore_notebook({}, cells=_RESCORE_CELLS[:5])
+    assert defaults["PICKED"] == [registered, tiny_id]
+    ids = ["20260810_211754", "20260815_180815", registered]
+    ns = _exec_rescore_notebook({}, settings=(("RUN_IDS = None", f"RUN_IDS = {ids!r}"),))
     out = capsys.readouterr().out
     protocol = ns["PROTOCOL"]
-    assert protocol.fingerprint == get_protocol("paddle-npoint@v3").derive(
+    assert protocol.fingerprint == get_protocol("paddle-npoint@v4").derive(
         "x@v1", env_overrides={"episode_len": 150}, n_episodes=2
     ).fingerprint
     assert ns["PICKED"] == ["20260810_211754", "20260815_180815", registered]
@@ -2034,10 +2047,10 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     assert "sha256 differs" in ns["REFUSED"]["20260810_211754"]
     assert "has no normalizer" in ns["REFUSED"]["20260815_180815"]
     assert "REFUSED" in out
-    out_root = Path("rescores/PaddleTennis/sac/paddle-npoint-short@v3")
+    out_root = Path("rescores/PaddleTennis/sac/paddle-npoint-short@v4")
     assert ns["OUT_ROOT"] == out_root
     scores = (
-        out_root / registered / "checkpoints" / "scores" / "paddle-npoint-short@v3.jsonl"
+        out_root / registered / "checkpoints" / "scores" / "paddle-npoint-short@v4.jsonl"
     )
     rows = read_scores(scores)
     best_step = json.loads(
@@ -2268,7 +2281,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
         / registered
         / "checkpoints"
         / "scores"
-        / "paddle-npoint-short@v3.jsonl"
+        / "paddle-npoint-short@v4.jsonl"
     )
     assert [(row["artifact"], row["step"]) for row in quick_rows] == [
         ("best", best_step),
@@ -2315,7 +2328,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     # verdict without affecting the verified snapshot decision.
     for field, value in (
         ("confirm_metrics", None),
-        ("protocol_fingerprint", get_protocol("paddle-npoint@v2").fingerprint),
+        ("protocol_fingerprint", get_protocol("paddle-shaped@v4").fingerprint),
         ("seed_start", 777),
         ("metrics", {key: 0.0 for key in protocol.selection_keys}),
     ):
@@ -2395,13 +2408,14 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
             {},
             cells=("rs-settings", "rs-protocol"),
             settings=(
-                ('PROTOCOL_ID = "paddle-npoint@v3"', 'PROTOCOL_ID = "paddle-npoint@v9"'),
+                ('PROTOCOL_ID = "paddle-npoint@v4"', 'PROTOCOL_ID = "paddle-npoint@v9"'),
             ),
         )
     shutil.rmtree(runs / registered)
     partial = _exec_rescore_notebook({}, cells=_RESCORE_CELLS[:5])
     assert registered not in partial["PICKED"]
-    assert "registered run 20260816_235141" in capsys.readouterr().out
+    assert partial["PICKED"] == [tiny_id]
+    assert "incompatible or missing task versions" in capsys.readouterr().out
     explicit_partial = _exec_rescore_notebook(
         {}, cells=_RESCORE_CELLS[:5],
         settings=(("RUN_IDS = None", f'RUN_IDS = ["{registered}", "{tiny_id}"]'),),

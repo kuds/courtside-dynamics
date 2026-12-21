@@ -347,21 +347,18 @@ which is not its in-loop evaluation.
 
 | Protocol | What it is |
 |---|---|
-| `paddle-npoint@v3` | The PaddleTennis recipe's selection evaluation since 2026-10-17 (design L3): 30 paired 1,500-step episodes with alternating serves on the run's block, selected on the k≥2 headline (`episode_rally_returns_a_ep_mean`), `success_rate` and reward (deltas 1/60, 1/60, 0.25), confirmed on the block 100,000 on. The eval env has `contact_shaping`, `reach_shaping` and `hold_shaping` at 0, so the reward is task reward only |
-| `paddle-npoint@v2` | The same with the contact and reach escrows on in the eval env: PaddleTennis selection from the 2026-10-05 instruments until 2026-10-17. Declared literally, so it stays scorable |
+| `paddle-npoint@v4` | The PaddleTennis recipe uses corrected spin and 30 paired 1,500-step episodes with alternating serves on the run's block, selected on the k≥2 headline (`episode_rally_returns_a_ep_mean`), `success_rate` and reward (deltas 1/60, 1/60, 0.25), confirmed on the block 100,000 on. The eval env has `contact_shaping`, `reach_shaping` and `hold_shaping` at 0, so the reward is task reward only |
+| `paddle-shaped@v4` | The same task and evaluation with contact and reach shaping enabled |
 | `<recipe>-inloop@v1` | Every other ungated recipe's in-loop info-dict evaluator, derived from the recipe and pinned to its registration fingerprint (a recipe change makes it refuse to load: declare the old version literally, never re-pin) |
 
-**@v2 and @v3 read the same policy the same way, except for reward.**
-PaddleTennis observations hold no escrow state (no balance, no hold
-window), so with the escrows on or off a policy sees bit-identical
-observations and acts identically; every non-reward metric, the k≥2
-headline and `success_rate` included, is identical under both, and
-`episode_reward_mean` differs by the shaping the episodes collected
-(`tests/test_eval_harness.py` pins both on the oracle and a trained
-run). A selection under @v3 can differ from @v2's only through the
-reward tie-break; that is the era boundary. Comparing evaluation
-rewards across it needs the older runs re-scored under @v3 (below);
-headline, success and k=1 compare as they are.
+Both v4 protocols use the corrected spin observations. Given the same policy
+and seeds, toggling shaping leaves the actions, k≥2 headline and success rate
+unchanged. The reward tie-break can change. The [spin migration
+guide](paddle_tennis_world_spin.md) explains how to work with earlier runs.
+
+The evaluation fingerprint includes `task_id` and `observation_id`. These
+also appear in the training and evaluation profiles, comparability key
+and run record. The selection rule version is recorded separately.
 
 **What a run records.** `config.json`'s `comparability_key.eval_protocol`
 (and the run record's `task.eval_protocol`, copied from it) is
@@ -370,11 +367,11 @@ selection protocol, the one `--protocol inloop` rebuilds from
 `config.json`, on the device the in-loop evaluation runs the policy on
 (the model's: SB3's `"auto"` is CUDA on a GPU runtime), and the id of
 the registered protocol of the run's recipe with that fingerprint. A
-stock PaddleTennis run on CPU records `paddle-npoint@v3`; one whose
-`[eval_env]` table restores the escrows records `paddle-npoint@v2`. A
+stock PaddleTennis run on CPU records `paddle-npoint@v4`; one whose
+`[eval_env]` table restores the escrows records `paddle-shaped@v4`. A
 run that evaluates on CUDA (a Colab GPU SAC run) is no registered
 protocol's, since each pins CPU: it records `id: null` with its CUDA
-fingerprint, `"nearest": "paddle-npoint@v3"` and `"differs":
+fingerprint, `"nearest": "paddle-npoint@v4"` and `"differs":
 ["device"]`, and its comparable number is a CPU re-score under
 `nearest`. A CPU protocol also pins the CPU numerics: the package
 sets `MKL_CBWR=COMPATIBLE` at import, so torch's MKL gives the same
@@ -385,25 +382,23 @@ refuses to score under a CPU protocol while MKL is unpinned (see
 or a run file that changes the evaluation episodes or env, records
 `id: null` too, naming the nearest registered
 protocol and the fields that differ (`["env_kwargs", "n_episodes"]`),
-so two runs compare only when both id and fingerprint match. A run
-recorded before the device was rebuilds its in-loop protocol on its
-`resolved_model.device`, so `inloop` for an August Colab run is a CUDA
-protocol, refused on CPU before anything is scored. A performance-gated
+so two runs compare only when both id and fingerprint match. For compatible runs
+without an explicit evaluation device, the harness uses `resolved_model.device`. A performance-gated
 run records both as `null`, with `"reason": "performance_gate"`.
 `eval_protocol` is `null` for a run without an info-dict evaluator and
 for runs recorded before 2026-10-17. A run file's `[env]` contact,
 reach or hold shaping stays out of a PaddleTennis evaluation (the
-recipe's @v3 overrides sit above `[env]`); an `[eval_env]` table, which
+recipe's @v4 overrides sit above `[env]`); an `[eval_env]` table, which
 sits above them, restores it, and the run then records the protocol it
 evaluates under.
 
 **Re-scoring.**
 
 ```bash
-python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v3 <run_dir> ...
+python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v4 <run_dir> ...
 python -m courtside_dynamics.experiments.rescore --protocol inloop --which snapshots <run_dir>
-python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v3 --out <dir> <run_dir> ...
-python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v3 \
+python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v4 --out <dir> <run_dir> ...
+python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v4 \
     --which best,checkpoints --steps 100000,1000000,2000000 <run_dir>
 ```
 
@@ -458,6 +453,7 @@ require an explicit protocol because promotion changes the task.
 **Drive rescoring.** `notebooks/rescore_runs.ipynb` indexes
 `training_runs/PaddleTennis/sac` and writes outside the training archive,
 under `rescores/PaddleTennis/sac/<protocol>/<run id>/<series>/scores/`.
+By default it picks scorable runs with matching task and observation IDs.
 It validates new scores, cached runs and earlier sessions' sibling runs
 with the same checks. A stale selected run is rescored when possible.
 A refused sibling stays out of the curves and decisions until rescored.
@@ -548,11 +544,11 @@ This example uses the RS1 one-point, reach-only settings on free seeds.
 
 ```bash
 python -m courtside_dynamics.experiments.probe --recipe PaddleTennis --policy oracle \
-  --protocol paddle-npoint@v2 --env points_per_episode=1 --env contact_shaping=0.0 \
+  --protocol paddle-shaped@v4 --env points_per_episode=1 --env contact_shaping=0.0 \
   --episodes 100 --seed-start 6500
 ```
 
-The same witness under `--protocol paddle-npoint@v3` scores the bare
+The same witness under `--protocol paddle-npoint@v4` scores the bare
 task. The lever "audit mode" (a reward term logged but not paid)
 arrives with the levers (design L6).
 

@@ -1,7 +1,7 @@
 """DemoSAC: SAC with demonstration injection from a harvested library.
 
 The LD1′ mechanism (docs/design_paddle_tennis_demo_injection.md):
-a second replay buffer holding the ``k2-demo-library-v0`` transitions
+a second replay buffer holding the ``k2-demo-library-v1`` transitions
 harvested by ``tools/paddle_tennis_k2_demo_harvest.py`` (oracle
 completions from the policy's own failure states, real rally context,
 conversion payment in-buffer), sampled at a fixed per-minibatch
@@ -65,12 +65,13 @@ from stable_baselines3.common.type_aliases import ReplayBufferSamples
 from stable_baselines3.common.utils import polyak_update
 from torch.nn import functional as F
 
+from courtside_dynamics.task_identity import check_task_identity
 from courtside_dynamics.training.artifacts import (
     observation_fingerprint_mismatch,
     vec_env_observation_names,
 )
 
-DEMO_LIBRARY_SCHEMA = "k2-demo-library-v0"
+DEMO_LIBRARY_SCHEMA = "k2-demo-library-v1"
 _BC_FILTERS = ("none", "q")
 _WINDOWS = ("point", "to_confirm")
 _RENDER_ONLY_ENV_KWARGS = frozenset(
@@ -361,6 +362,7 @@ class DemoSAC(SAC):
                 f"demo_library {path!r} has schema {schema!r}; expected "
                 f"{DEMO_LIBRARY_SCHEMA!r}"
             )
+        check_task_identity(library, self.observation_space, label="demo_library")
         self._check_observation_fingerprint(library, path)
         self._check_env_kwargs(library, path)
         trajectories = list(library["trajectories"])

@@ -95,6 +95,7 @@ from courtside_dynamics.scripted_policies import (
     wall_ball_baseline_oracle_action,
     wall_ball_oracle_action,
 )
+from courtside_dynamics.task_identity import task_identity
 
 #: Driving policies a :class:`StreamCase` may name.
 #:
@@ -423,7 +424,7 @@ def _make_policy(case: StreamCase, env: gymnasium.Env, seed: int) -> Policy:
 
 #: The library schema PaddleTennisEnv consumes
 #: (``tools/paddle_tennis_k2_harvest.py`` writes the registered one).
-_DRILL_LIBRARY_SCHEMA = "k2-drill-library-v0"
+_DRILL_LIBRARY_SCHEMA = PaddleTennisEnv.DRILL_LIBRARY_SCHEMA
 #: The harvest walks the test suite's burned bring-up block
 #: (1000-1119), never a ledger block; two entries fill on seed 1000.
 _DRILL_HARVEST_SEEDS = range(1000, 1120)
@@ -443,6 +444,7 @@ def _drill_snapshot(env: PaddleTennisEnv, obs: np.ndarray) -> dict[str, Any]:
         # attaches its own.
         "sampler": copy.deepcopy(sampler, memo={id(sampler.model): None}),
         "serving_side": env._serving_side,
+        "initial_serving_side": env._initial_serving_side,
         "head_a": env._paddle_position(CourtSide.A),
         "head_b": env._paddle_position(CourtSide.B),
     }
@@ -525,7 +527,11 @@ def build_drill_library() -> dict[str, Any]:
         entries.append(blocked)
     finally:
         env.close()
-    return {"schema": _DRILL_LIBRARY_SCHEMA, "entries": entries}
+    return {
+        "schema": _DRILL_LIBRARY_SCHEMA,
+        **task_identity(PaddleTennisEnv),
+        "entries": entries,
+    }
 
 
 @functools.cache

@@ -151,12 +151,8 @@ def _mirror_scene_state(
     ranges are exact mirrors, so the mirrored world pose is
     ``qpos' = -qpos`` for x/y and identical z), and vice versa.
 
-    Exact only in the identity-ball-quaternion domain every caller
-    stays in: the ball quaternion is copied unmirrored and the
-    angular-velocity x/y negation is body-local, which is the correct
-    world-frame spin mirror only while body and world frames coincide.
-    Mid-rally states (tilted quaternions) need a proper quaternion
-    mirror before this helper's contract extends to them.
+    The ball rotates with the court, so its local angular velocity
+    stays unchanged. Left-multiply its orientation by the court turn.
     """
     src, dst = source.data, target.data
     model = source.model
@@ -181,8 +177,11 @@ def _mirror_scene_state(
     dst.qvel[ball_d : ball_d + 6] = src.qvel[ball_d : ball_d + 6]
     dst.qvel[ball_d] = -src.qvel[ball_d]
     dst.qvel[ball_d + 1] = -src.qvel[ball_d + 1]
-    dst.qvel[ball_d + 3] = -src.qvel[ball_d + 3]
-    dst.qvel[ball_d + 4] = -src.qvel[ball_d + 4]
+    mujoco.mju_mulQuat(
+        dst.qpos[ball_q + 3 : ball_q + 7],
+        np.array([0.0, 0.0, 0.0, 1.0]),
+        src.qpos[ball_q + 3 : ball_q + 7],
+    )
     mujoco.mj_forward(target.model, target.data)
 
 
@@ -326,6 +325,26 @@ class TestP4MirroringIdentity:
                 scene.observation(CourtSide.B),
                 mirrored.observation(CourtSide.A),
             )
+
+    def test_rotated_spin_agrees_with_mujoco_and_both_mirrored_views(self):
+        scene, mirrored = PaddleCourtScene(), PaddleCourtScene()
+        rng = np.random.default_rng(230)
+        for _ in range(10):
+            _randomize_scene(scene, rng)
+            q = scene._ball_qposadr + 3
+            quat = rng.normal(size=4)
+            scene.data.qpos[q : q + 4] = quat / np.linalg.norm(quat)
+            mujoco.mj_forward(scene.model, scene.data)
+            _mirror_scene_state(scene, mirrored)
+            velocity = np.empty(6)
+            mujoco.mj_objectVelocity(
+                scene.model, scene.data, mujoco.mjtObj.mjOBJ_BODY,
+                scene.model.body("ball").id, velocity, 0,
+            )
+            for side, signs in ((CourtSide.A, [1, 1, 1]), (CourtSide.B, [-1, -1, 1])):
+                obs = scene.observation(side)
+                np.testing.assert_allclose(obs[6:9], velocity[:3] * signs, atol=1e-12)
+                np.testing.assert_allclose(obs, mirrored.observation(side.opponent), atol=1e-12)
 
     def test_mirrored_actions_produce_mirrored_targets(self):
         """The same side-local action commands the exact court-mirrored
