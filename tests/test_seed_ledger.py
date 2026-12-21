@@ -441,7 +441,7 @@ def test_k2_harvest_reproduces_only_its_own_library(monkeypatch, tmp_path):
         assert not allow_legacy
         assert algo is None  # the run's config.json decides by default
         harvested.append((seed_start, episodes))
-        return {"entries": []}
+        return {"entries": [{"seed": seed_start}], "rejected": []}
 
     monkeypatch.setattr(harvest_tool, "harvest", fake_harvest)
     base = ["--model", "m.zip", "--vec-normalize", "v.pkl"]
