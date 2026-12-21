@@ -113,6 +113,7 @@ class EpisodeTrace:
     episode_end: str | None = None
     episode_len: int = 0
     points_per_episode: int | None = 1
+    episode_rally_returns_a: int = 0
 
 
 def _attribute_ender(
@@ -158,6 +159,8 @@ def run_episode(
     env: PaddleTennisEnv,
     policy: Callable[[np.ndarray], np.ndarray],
     seed: int,
+    *,
+    first_server: str | None = None,
 ) -> tuple[list[EpisodeTrace], list[float]]:
     """Walk an episode's event stream into per-POINT traces.
 
@@ -185,9 +188,12 @@ def run_episode(
     reproducible-reset contract), so the walk forces the side the
     alternation would serve next -- consecutive episodes on one env
     keep alternating exactly as the instrument always measured them.
+    Use ``first_server`` to fix the first serve independently of the
+    number of points in the previous episode.
     """
     observation, reset_info = env.reset(
-        seed=seed, options={"serve_side": env._next_serving_side}
+        seed=seed,
+        options={"serve_side": env._next_serving_side if first_server is None else first_server},
     )
     serve_side_is_policy = reset_info["serve_side_is_policy"] >= 0.5
     feed_receiver = CourtSide.B if serve_side_is_policy else CourtSide.A
@@ -391,6 +397,7 @@ def run_episode(
                     ),
                     episode_len=env.episode_len,
                     points_per_episode=env.points_per_episode,
+                    episode_rally_returns_a=int(info["episode_rally_returns_a"]),
                 )
             )
             point_crossings_start = int(info["crossings"])

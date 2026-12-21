@@ -54,6 +54,9 @@ K2_REPLAY_RESET = (9147, 9147)
 # (wall_ball_rally_diagnosis_20260728_review.md, section 8).
 LADDER_CALIBRATION = (30_000, 30_029)
 
+# docs/paddle_ppo_pilot.md. Each selected policy gets an independent block.
+PPO_FRESH_BLOCKS = tuple((s, s + 29) for s in range(60_000_000, 60_000_600, 100))
+
 
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
@@ -132,6 +135,7 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     # 9270-9299 is unconsumed scratch, deliberately not held here.
     SeedBlock(9200, 9269, "LD1' demo harvest (consumed scratch)"),
     SeedBlock(*LADDER_CALIBRATION, "WallBall startup ladder certification"),
+    *(SeedBlock(*bounds, "PaddleTennis PPO fresh evaluation") for bounds in PPO_FRESH_BLOCKS),
 )
 
 
