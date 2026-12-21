@@ -21,8 +21,9 @@ import json
 import math
 import pickle
 import platform
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -435,6 +436,19 @@ class CurriculumEpisodeResult:
         if tuple(sorted(set(self.fault_flags))) != self.fault_flags:
             raise ValueError("fault_flags must be sorted and unique")
 
+    @property
+    def episode_outcome(self) -> str:
+        """Classify the episode while retaining its original rally reason."""
+        if self.truncated:
+            return "timeout"
+        if self.termination_reason not in ("", "none"):
+            return self.termination_reason
+        if "target_miss" in self.fault_flags:
+            return "target_miss"
+        if self.stage_success:
+            return "stage_success"
+        return "terminated"
+
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation."""
         return {
@@ -450,6 +464,7 @@ class CurriculumEpisodeResult:
             "terminated": self.terminated,
             "truncated": self.truncated,
             "termination_reason": self.termination_reason,
+            "episode_outcome": self.episode_outcome,
             "fault_flags": list(self.fault_flags),
         }
 
@@ -915,6 +930,11 @@ _CANONICAL_ENVIRONMENT_CLASS = (
 )
 
 
+def _promotion_spec_id(stage: int) -> str:
+    # Earlier promotions omitted the bounce requirement from the evidence.
+    return f"humanoid-tennis-stage-{stage}-promotion-v2"
+
+
 def _canonical_evaluation_spec_id(
     metadata: Mapping[str, Any],
     suite: HeldOutSeedSuite,
@@ -941,9 +961,7 @@ def _canonical_evaluation_spec_id(
         "action_size": 58,
         "observation_size": 299,
         "rally_target": preset.config.rally_target,
-        "effective_ball_net_is_fault": rules.ball_net_is_fault,
-        "effective_strict_reverse_crossing": rules.strict_reverse_crossing,
-        "effective_strict_double_hit": rules.strict_double_hit,
+        "effective_rally_rules": asdict(rules),
         "stage_success_reward": preset.config.stage_success_reward,
         "terminate_on_success": True,
         "valid_return_reward": 1.0,
@@ -964,7 +982,7 @@ def _canonical_evaluation_spec_id(
         return None
     if any(metadata.get(key) != value for key, value in expected.items()):
         return None
-    return f"humanoid-tennis-stage-{stage}-promotion-v1"
+    return _promotion_spec_id(stage)
 
 
 def summarize_curriculum_episodes(
@@ -1005,25 +1023,10 @@ def summarize_curriculum_episodes(
         )
         for name in _CANONICAL_FAULT_NAMES
     )
-    termination_names = sorted(
-        {
-            episode.termination_reason
-            for episode in episode_tuple
-            if episode.termination_reason not in {"", "none", "stage_success"}
-        }
-    )
+    outcomes = Counter(episode.episode_outcome for episode in episode_tuple)
     termination_rates = tuple(
-        RateSummary(
-            name=name,
-            count=sum(
-                episode.termination_reason == name for episode in episode_tuple
-            ),
-            rate=sum(
-                episode.termination_reason == name for episode in episode_tuple
-            )
-            / count,
-        )
-        for name in termination_names
+        RateSummary(name=name, count=number, rate=number / count)
+        for name, number in sorted(outcomes.items())
     )
     return CurriculumEvaluationSummary(
         stage_name=stage_name,
@@ -1344,9 +1347,7 @@ def assess_curriculum_promotion(
         raise ValueError("current and prior curriculum stage ids must be unique")
     for summary in all_summaries:
         provenance = summary.provenance
-        expected_spec_id = (
-            f"humanoid-tennis-stage-{provenance.curriculum_stage}-promotion-v1"
-        )
+        expected_spec_id = _promotion_spec_id(provenance.curriculum_stage)
         if provenance.canonical_evaluation_spec_id != expected_spec_id:
             raise ValueError(
                 f"stage {summary.stage_name!r} was not evaluated with canonical "

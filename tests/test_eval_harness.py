@@ -1986,7 +1986,7 @@ def test_from_run_config_preserves_int_enum_kwargs_fingerprint(tmp_path):
     assert type(config["evaluation_env"]["constructor_kwargs"]["initial_serve_side"]) is int
 
     rebuilt = from_run_config(config, id="inloop:smoke")
-    registered = get_protocol("humanoid-tennis-coop-smoke-inloop@v1")
+    registered = get_protocol("humanoid-tennis-coop-smoke-inloop@v2")
     assert rebuilt.env_kwargs["initial_serve_side"] is CourtSide.A
     assert rebuilt.fingerprint == registered.fingerprint
 

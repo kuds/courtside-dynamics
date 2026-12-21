@@ -1053,13 +1053,13 @@ def _paddle_npoint_v4() -> EvalProtocol:
 RECIPE_PROTOCOLS: dict[str, str] = {
     "BallBalance": "ball-balance-inloop@v2",
     "BallBounce": "ball-bounce-inloop@v2",
-    "HumanoidTennisCoopSmoke": "humanoid-tennis-coop-smoke-inloop@v1",
-    "HumanoidTennisStage0Intercept": "humanoid-tennis-stage0-intercept-inloop@v1",
+    "HumanoidTennisCoopSmoke": "humanoid-tennis-coop-smoke-inloop@v2",
+    "HumanoidTennisStage0Intercept": "humanoid-tennis-stage0-intercept-inloop@v2",
     "HumanoidTennisStage1AnchoredReturn": (
-        "humanoid-tennis-stage1-anchored-return-inloop@v1"
+        "humanoid-tennis-stage1-anchored-return-inloop@v2"
     ),
     "HumanoidTennisStage2RandomizedReturn": (
-        "humanoid-tennis-stage2-randomized-return-inloop@v1"
+        "humanoid-tennis-stage2-randomized-return-inloop@v2"
     ),
     "PaddleTennis": "paddle-npoint@v4",
     "WallBall": "wall-ball-inloop@v2",
@@ -1092,17 +1092,17 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
     "ball-bounce-inloop@v2": (
         "b289e007ac5771cf7a8d1fa70690856c3b923500ae4fb9780103a799b09c2b36"
     ),
-    "humanoid-tennis-coop-smoke-inloop@v1": (
-        "03aa1eee91c986073962ff31185764ee160e8c4e71a1c7b8dd30ebb61456d513"
+    "humanoid-tennis-coop-smoke-inloop@v2": (
+        "ed9a763244d5e0e3b93625959cacd4ccdf041ac65288cdfc75353ac3fb918dfb"
     ),
-    "humanoid-tennis-stage0-intercept-inloop@v1": (
-        "f28b3802abd4c5ea598fb29c890370fc0425af75eec67cbc23313f48d24f3762"
+    "humanoid-tennis-stage0-intercept-inloop@v2": (
+        "11eb9b0f1c7fe6be16ea803a846de9c2c7b028c16027eae36df47fb4ac988fa7"
     ),
-    "humanoid-tennis-stage1-anchored-return-inloop@v1": (
-        "5610f630569f3cddadd54fd6b299de2bcab3ccd22b3d9fd0226412ee296721eb"
+    "humanoid-tennis-stage1-anchored-return-inloop@v2": (
+        "ffa6db6e024b56103477f2d823ca9d69dec67bac8c661801964641c076b3fcf0"
     ),
-    "humanoid-tennis-stage2-randomized-return-inloop@v1": (
-        "b16361080411a4d6ed725914fb5627e23860a0721e3dff6d8d4cc3e8900c2937"
+    "humanoid-tennis-stage2-randomized-return-inloop@v2": (
+        "90c1c75eb908ac2d92363b32938a3faa69f6507421f3bc426fc3e06847540940"
     ),
     "wall-ball-inloop@v2": (
         "89e2bf0e8ee3313aaf41248982806ff9aa335ff216818d45f4b8bf2d5d41e097"

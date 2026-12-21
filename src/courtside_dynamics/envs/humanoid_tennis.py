@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Final
 
 import mujoco
@@ -231,6 +231,9 @@ if len(HUMANOID_TENNIS_OBSERVATION_NAMES) != 299:
 
 class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Cooperate as two physical G1 humanoids to sustain a legal rally."""
+
+    task_id = "humanoid-tennis-coop/2"
+    observation_id = "humanoid-tennis-coop-observation/1"
 
     action_layout: Final[CentralizedActionLayout] = UNITREE_G1_ACTION_LAYOUT
     action_names: Final = HUMANOID_TENNIS_ACTION_NAMES
@@ -473,6 +476,7 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
             "curriculum_stage_name": config.name,
             "curriculum_matches_canonical_preset": (
                 config == get_curriculum_preset(config.stage).config
+                and self.rally_rules == config.rally_rules()
             ),
             "robot_model": self.robot_model,
             "episode_len": self.episode_len,
@@ -514,11 +518,7 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
             "target_miss_is_terminal": config.court.target_miss_is_terminal,
             "rally_target": self.rally_target,
             "fault_strictness": config.fault_strictness.value,
-            "effective_ball_net_is_fault": self.rally_rules.ball_net_is_fault,
-            "effective_strict_reverse_crossing": (
-                self.rally_rules.strict_reverse_crossing
-            ),
-            "effective_strict_double_hit": self.rally_rules.strict_double_hit,
+            "effective_rally_rules": asdict(self.rally_rules),
             "sampler_min_contact_force": self.sampler_config.min_contact_force,
             "sampler_release_substeps": self.sampler_config.release_substeps,
             "sampler_crossing_deadband": self.sampler_config.crossing_deadband,
