@@ -261,3 +261,13 @@ def test_replay_and_training_reject_corrupt_drills(tmp_path, library, arm):
             PaddleTennisEnv(
                 drill_library=str(path), drill_context=arm, drill_fraction=1.0
             )
+
+
+def test_harvest_refuses_to_publish_an_empty_library(monkeypatch, tmp_path):
+    path = tmp_path / "empty.pkl"
+    monkeypatch.setattr(
+        harvest, "harvest", lambda *a, **kw: {"entries": [], "rejected": [{"code": "server"}]}
+    )
+    with pytest.raises(SystemExit, match=r"no eligible drill entries \(1 rejected\)"):
+        harvest.main(["--model", "policy.zip", "--out", str(path)])
+    assert not path.exists()
