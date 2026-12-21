@@ -1,0 +1,940 @@
+{
+  "installed_sha": "03a1b7cc15c389fad3e40200f4d3b4e0634142e0",
+  "selection_rule_version": "courtside-selection/2",
+  "protocols": {
+    "paddle-npoint@v4": "326535bca06a59bf4c99b4e7a0ebda81e7151c241df9ee9d49994b169186a8a6",
+    "paddle-shaped@v4": "705da0ff18c975440bd5834e3d21260574db5d2b5bc89685722d9a95e34490d7"
+  },
+  "seeds": [
+    1000,
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007,
+    1008,
+    1009,
+    1010,
+    1011,
+    1012,
+    1013,
+    1014,
+    1015,
+    1016,
+    1017,
+    1018,
+    1019,
+    1020,
+    1021,
+    1022,
+    1023,
+    1024,
+    1025,
+    1026,
+    1027,
+    1028,
+    1029
+  ],
+  "gamma": 0.99,
+  "controls_sha256": "e87f8c6f19e3c5b1d58a0e3e0baf0a58838aa06b2c1c07d32e7d12ade412b2f3",
+  "selection": {
+    "full-1": {
+      "run_id": "train-517e734e",
+      "evaluations": 30,
+      "zero_credit_a": 30,
+      "standard_comparisons": {
+        "within_tolerance": 4,
+        "episode_reward_mean": 25
+      },
+      "confirmation_comparisons": {
+        "episode_reward_mean": 2,
+        "within_tolerance": 23
+      },
+      "replacements": [
+        {
+          "step": 98304,
+          "standard": "episode_reward_mean",
+          "confirmation": "episode_reward_mean"
+        },
+        {
+          "step": 196608,
+          "standard": "episode_reward_mean",
+          "confirmation": "episode_reward_mean"
+        }
+      ],
+      "first": {
+        "step": 32768,
+        "decision": "first",
+        "legal_hits_a": 0.0,
+        "credit_a": 0.0,
+        "credit_b": 2.533333333333333,
+        "point_penalty": -7.4,
+        "reward": -4.866666666666666,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0
+      },
+      "selected": {
+        "step": 196608,
+        "decision": "improved",
+        "legal_hits_a": 0.0,
+        "credit_a": 0.0,
+        "credit_b": 2.9,
+        "point_penalty": -6.466666666666667,
+        "reward": -3.566666666666667,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0,
+        "standard_key": "episode_reward_mean",
+        "confirmation_key": "episode_reward_mean"
+      },
+      "last_scheduled": {
+        "step": 983040,
+        "decision": "confirm_rejected",
+        "legal_hits_a": 0.0,
+        "credit_a": 0.0,
+        "credit_b": 2.933333333333333,
+        "point_penalty": -6.133333333333334,
+        "reward": -3.2,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0,
+        "standard_key": "episode_reward_mean",
+        "confirmation_key": "within_tolerance"
+      }
+    },
+    "straight-1": {
+      "run_id": "train-3213c57c",
+      "evaluations": 30,
+      "zero_credit_a": 30,
+      "standard_comparisons": {
+        "episode_reward_mean": 2,
+        "within_tolerance": 27
+      },
+      "confirmation_comparisons": {
+        "episode_reward_mean": 2
+      },
+      "replacements": [
+        {
+          "step": 65536,
+          "standard": "episode_reward_mean",
+          "confirmation": "episode_reward_mean"
+        },
+        {
+          "step": 131072,
+          "standard": "episode_reward_mean",
+          "confirmation": "episode_reward_mean"
+        }
+      ],
+      "first": {
+        "step": 32768,
+        "decision": "first",
+        "legal_hits_a": 0.0,
+        "credit_a": 0.0,
+        "credit_b": 2.3666666666666667,
+        "point_penalty": -7.6,
+        "reward": -5.233333333333333,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0
+      },
+      "selected": {
+        "step": 131072,
+        "decision": "improved",
+        "legal_hits_a": 0.0,
+        "credit_a": 0.0,
+        "credit_b": 3.0,
+        "point_penalty": -6.366666666666666,
+        "reward": -3.3666666666666667,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0,
+        "standard_key": "episode_reward_mean",
+        "confirmation_key": "episode_reward_mean"
+      },
+      "last_scheduled": {
+        "step": 983040,
+        "decision": "not_improved",
+        "legal_hits_a": 0.13333333333333333,
+        "credit_a": 0.0,
+        "credit_b": 2.8,
+        "point_penalty": -6.233333333333333,
+        "reward": -3.433333333333333,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0,
+        "standard_key": "within_tolerance"
+      }
+    },
+    "full-2": {
+      "run_id": "train-067501d8",
+      "evaluations": 30,
+      "zero_credit_a": 30,
+      "standard_comparisons": {
+        "within_tolerance": 24,
+        "episode_reward_mean": 5
+      },
+      "confirmation_comparisons": {
+        "episode_reward_mean": 1
+      },
+      "replacements": [
+        {
+          "step": 262144,
+          "standard": "episode_reward_mean",
+          "confirmation": "episode_reward_mean"
+        }
+      ],
+      "first": {
+        "step": 32768,
+        "decision": "first",
+        "legal_hits_a": 0.0,
+        "credit_a": 0.0,
+        "credit_b": 2.7666666666666666,
+        "point_penalty": -6.533333333333333,
+        "reward": -3.7666666666666666,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0
+      },
+      "selected": {
+        "step": 262144,
+        "decision": "improved",
+        "legal_hits_a": 0.0,
+        "credit_a": 0.0,
+        "credit_b": 2.9,
+        "point_penalty": -6.266666666666667,
+        "reward": -3.3666666666666667,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0,
+        "standard_key": "episode_reward_mean",
+        "confirmation_key": "episode_reward_mean"
+      },
+      "last_scheduled": {
+        "step": 983040,
+        "decision": "not_improved",
+        "legal_hits_a": 0.1,
+        "credit_a": 0.0,
+        "credit_b": 2.9,
+        "point_penalty": -6.166666666666667,
+        "reward": -3.2666666666666666,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0,
+        "standard_key": "within_tolerance"
+      }
+    },
+    "straight-2": {
+      "run_id": "train-5f0449e5",
+      "evaluations": 30,
+      "zero_credit_a": 17,
+      "standard_comparisons": {
+        "within_tolerance": 13,
+        "episode_reward_mean": 8,
+        "episode_rally_returns_a_ep_mean": 8
+      },
+      "confirmation_comparisons": {
+        "episode_reward_mean": 2
+      },
+      "replacements": [
+        {
+          "step": 294912,
+          "standard": "episode_reward_mean",
+          "confirmation": "episode_reward_mean"
+        },
+        {
+          "step": 753664,
+          "standard": "episode_rally_returns_a_ep_mean",
+          "confirmation": "episode_reward_mean"
+        }
+      ],
+      "first": {
+        "step": 32768,
+        "decision": "first",
+        "legal_hits_a": 0.0,
+        "credit_a": 0.0,
+        "credit_b": 2.8333333333333335,
+        "point_penalty": -6.4,
+        "reward": -3.566666666666667,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0
+      },
+      "selected": {
+        "step": 753664,
+        "decision": "improved",
+        "legal_hits_a": 0.8,
+        "credit_a": 0.2,
+        "credit_b": 2.9666666666666663,
+        "point_penalty": -5.966666666666667,
+        "reward": -2.8,
+        "rally_returns_a": 0.03333333333333333,
+        "success_rate": 0.03333333333333333,
+        "standard_key": "episode_rally_returns_a_ep_mean",
+        "confirmation_key": "episode_reward_mean"
+      },
+      "last_scheduled": {
+        "step": 983040,
+        "decision": "not_improved",
+        "legal_hits_a": 2.033333333333333,
+        "credit_a": 0.5333333333333333,
+        "credit_b": 2.966666666666667,
+        "point_penalty": -5.533333333333333,
+        "reward": -2.033333333333333,
+        "rally_returns_a": 0.0,
+        "success_rate": 0.0,
+        "standard_key": "episode_rally_returns_a_ep_mean"
+      }
+    }
+  },
+  "first_shots": {
+    "receiving": {
+      "feeds": 30,
+      "outcomes": {
+        "wait": {
+          "wait": 30
+        },
+        "early_volley": {
+          "early_volley": 30
+        },
+        "legal_out": {
+          "legal_out": 27,
+          "wait": 2,
+          "return_in": 1
+        },
+        "return_in": {
+          "return_in": 27,
+          "wait": 2,
+          "BALL_NET": 1
+        }
+      },
+      "all": {
+        "wait": {
+          "rew_return": 0.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.0,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.032338341567306424,
+          "rew_reach_clawback": -0.032338341567306424,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 167.5,
+          "credit_a": 0.0,
+          "credit_b": 0.0,
+          "task": -1.0,
+          "training": -1.0,
+          "discounted_task": -0.1887354312869767,
+          "discounted_training": -0.1821533682247033,
+          "discounted_contact_net": 0.0,
+          "discounted_reach_net": 0.006582063062273393
+        },
+        "early_volley": {
+          "rew_return": 0.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.0,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.0,
+          "rew_reach_clawback": 0.0,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 56.833333333333336,
+          "credit_a": 0.0,
+          "credit_b": 0.0,
+          "task": -1.0,
+          "training": -1.0,
+          "discounted_task": -0.571061501147622,
+          "discounted_training": -0.571061501147622,
+          "discounted_contact_net": 0.0,
+          "discounted_reach_net": 0.0
+        },
+        "legal_out": {
+          "rew_return": 0.06666666666666667,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.23333333333333334,
+          "rew_shaping_clawback": -0.225,
+          "rew_reach": 0.17846409643766145,
+          "rew_reach_clawback": -0.013073430006563466,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 229.06666666666666,
+          "credit_a": 0.03333333333333333,
+          "credit_b": 0.03333333333333333,
+          "task": -0.9333333333333333,
+          "training": -0.7596093335689019,
+          "discounted_task": -0.10191935798072847,
+          "discounted_training": 0.029614174698968425,
+          "discounted_contact_net": 0.06302348786214199,
+          "discounted_reach_net": 0.06851004481755492
+        },
+        "return_in": {
+          "rew_return": 1.7333333333333334,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.23333333333333334,
+          "rew_shaping_clawback": -0.008333333333333333,
+          "rew_reach": 0.17995932870051332,
+          "rew_reach_clawback": -0.014568662269415309,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 360.96666666666664,
+          "credit_a": 0.9,
+          "credit_b": 0.8333333333333334,
+          "task": 0.7333333333333333,
+          "training": 1.1237239997644315,
+          "discounted_task": 0.10558903976175397,
+          "discounted_training": 0.2596677670660109,
+          "discounted_contact_net": 0.08553838216278492,
+          "discounted_reach_net": 0.06854034514147206
+        }
+      },
+      "matched_seeds": [
+        1000,
+        1001,
+        1002,
+        1003,
+        1004,
+        1005,
+        1006,
+        1007,
+        1009,
+        1011,
+        1012,
+        1013,
+        1015,
+        1016,
+        1017,
+        1018,
+        1019,
+        1020,
+        1021,
+        1022,
+        1023,
+        1024,
+        1025,
+        1026,
+        1027,
+        1028,
+        1029
+      ],
+      "matched": {
+        "wait": {
+          "rew_return": 0.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.0,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.033909151461431745,
+          "rew_reach_clawback": -0.033909151461431745,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 165.59259259259258,
+          "credit_a": 0.0,
+          "credit_b": 0.0,
+          "task": -1.0,
+          "training": -1.0,
+          "discounted_task": -0.192061401738151,
+          "discounted_training": -0.1851469053556975,
+          "discounted_contact_net": 0.0,
+          "discounted_reach_net": 0.006914496382453512
+        },
+        "early_volley": {
+          "rew_return": 0.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.0,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.0,
+          "rew_reach_clawback": 0.0,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 57.2962962962963,
+          "credit_a": 0.0,
+          "credit_b": 0.0,
+          "task": -1.0,
+          "training": -1.0,
+          "discounted_task": -0.568401323664894,
+          "discounted_training": -0.568401323664894,
+          "discounted_contact_net": 0.0,
+          "discounted_reach_net": 0.0
+        },
+        "legal_out": {
+          "rew_return": 0.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.25,
+          "rew_shaping_clawback": -0.25,
+          "rew_reach": 0.1758291176545922,
+          "rew_reach_clawback": 0.0,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 224.40740740740742,
+          "credit_a": 0.0,
+          "credit_b": 0.0,
+          "task": -1.0,
+          "training": -0.8241708823454078,
+          "discounted_task": -0.10638392747864504,
+          "discounted_training": 0.030633634329098536,
+          "discounted_contact_net": 0.06670435412754765,
+          "discounted_reach_net": 0.07031320768019594
+        },
+        "return_in": {
+          "rew_return": 1.9259259259259258,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.25,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.17749048683553867,
+          "rew_reach_clawback": -0.0016613691809464943,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 379.48148148148147,
+          "credit_a": 1.0,
+          "credit_b": 0.9259259259259259,
+          "task": 0.9259259259259259,
+          "training": 1.3517550435805181,
+          "discounted_task": 0.13335284057148136,
+          "discounted_training": 0.29661228845364035,
+          "discounted_contact_net": 0.09291257317538847,
+          "discounted_reach_net": 0.07034687470677053
+        }
+      },
+      "hard_beats_wait": {
+        "task": 0,
+        "training": 27,
+        "discounted_task": 27,
+        "discounted_training": 27
+      },
+      "in_beats_out": {
+        "task": 27,
+        "training": 27,
+        "discounted_task": 27,
+        "discounted_training": 27
+      },
+      "cutoff": {
+        "comparisons": 27,
+        "deferred_faults": 27,
+        "mean": {
+          "task_delta": 1.0,
+          "training_delta": 1.0,
+          "contact_net": 0.0,
+          "reach_net": 0.1758291176545922
+        }
+      }
+    },
+    "serving": {
+      "feeds": 30,
+      "outcomes": {
+        "wait": {
+          "wait": 27,
+          "SECOND_BOUNCE": 2,
+          "BALL_NET": 1
+        },
+        "early_volley": {
+          "early_volley": 27,
+          "SECOND_BOUNCE": 2,
+          "BALL_NET": 1
+        },
+        "legal_out": {
+          "legal_out": 27,
+          "SECOND_BOUNCE": 2,
+          "BALL_NET": 1
+        },
+        "return_in": {
+          "return_in": 25,
+          "SECOND_BOUNCE": 2,
+          "BALL_NET": 3
+        }
+      },
+      "all": {
+        "wait": {
+          "rew_return": 0.9,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.0,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.032414100014115696,
+          "rew_reach_clawback": -0.032414100014115696,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 276.7,
+          "credit_a": 0.0,
+          "credit_b": 0.9,
+          "task": -0.1,
+          "training": -0.1,
+          "discounted_task": 0.04181409069409269,
+          "discounted_training": 0.04380910228300339,
+          "discounted_contact_net": 0.0,
+          "discounted_reach_net": 0.0019950115889106963
+        },
+        "early_volley": {
+          "rew_return": 0.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.0,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.0,
+          "rew_reach_clawback": 0.0,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 181.03333333333333,
+          "credit_a": 0.0,
+          "credit_b": 0.0,
+          "task": -1.0,
+          "training": -1.0,
+          "discounted_task": -0.16533407354316498,
+          "discounted_training": -0.16533407354316498,
+          "discounted_contact_net": 0.0,
+          "discounted_reach_net": 0.0
+        },
+        "legal_out": {
+          "rew_return": 0.9,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.225,
+          "rew_shaping_clawback": -0.225,
+          "rew_reach": 0.15781997535781697,
+          "rew_reach_clawback": 0.0,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 318.6,
+          "credit_a": 0.0,
+          "credit_b": 0.9,
+          "task": -0.1,
+          "training": 0.05781997535781699,
+          "discounted_task": 0.061318757656720964,
+          "discounted_training": 0.09726349500267448,
+          "discounted_contact_net": 0.016966199669798905,
+          "discounted_reach_net": 0.018978537676154608
+        },
+        "return_in": {
+          "rew_return": 2.566666666666667,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.225,
+          "rew_shaping_clawback": -0.016666666666666666,
+          "rew_reach": 0.16001232714977015,
+          "rew_reach_clawback": -0.0021923517919531853,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 444.8666666666667,
+          "credit_a": 0.8333333333333334,
+          "credit_b": 1.7333333333333334,
+          "task": 1.5666666666666667,
+          "training": 1.932819975357817,
+          "discounted_task": 0.1284111121677702,
+          "discounted_training": 0.17125763342102784,
+          "discounted_contact_net": 0.023853804835177385,
+          "discounted_reach_net": 0.018992716418080247
+        }
+      },
+      "matched_seeds": [
+        1000,
+        1001,
+        1002,
+        1003,
+        1004,
+        1005,
+        1006,
+        1007,
+        1009,
+        1011,
+        1012,
+        1013,
+        1016,
+        1017,
+        1018,
+        1019,
+        1020,
+        1021,
+        1022,
+        1023,
+        1024,
+        1025,
+        1027,
+        1028,
+        1029
+      ],
+      "matched": {
+        "wait": {
+          "rew_return": 1.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.0,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.036696397504352524,
+          "rew_reach_clawback": -0.036696397504352524,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 288.12,
+          "credit_a": 0.0,
+          "credit_b": 1.0,
+          "task": 0.0,
+          "training": 0.0,
+          "discounted_task": 0.06234861757386725,
+          "discounted_training": 0.06460623924129918,
+          "discounted_contact_net": 0.0,
+          "discounted_reach_net": 0.0022576216674319366
+        },
+        "early_volley": {
+          "rew_return": 0.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.0,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.0,
+          "rew_reach_clawback": 0.0,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 181.4,
+          "credit_a": 0.0,
+          "credit_b": 0.0,
+          "task": -1.0,
+          "training": -1.0,
+          "discounted_task": -0.16431795177061012,
+          "discounted_training": -0.16431795177061012,
+          "discounted_contact_net": 0.0,
+          "discounted_reach_net": 0.0
+        },
+        "legal_out": {
+          "rew_return": 1.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.25,
+          "rew_shaping_clawback": -0.25,
+          "rew_reach": 0.17533660731595435,
+          "rew_reach_clawback": 0.0,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 334.08,
+          "credit_a": 0.0,
+          "credit_b": 1.0,
+          "task": 0.0,
+          "training": 0.17533660731595435,
+          "discounted_task": 0.08321289396443458,
+          "discounted_training": 0.12265977405124484,
+          "discounted_contact_net": 0.01864239803529808,
+          "discounted_reach_net": 0.020804482051512196
+        },
+        "return_in": {
+          "rew_return": 3.0,
+          "rew_fault": -1.0,
+          "rew_unsafe": 0.0,
+          "rew_shaping": 0.25,
+          "rew_shaping_clawback": 0.0,
+          "rew_reach": 0.17796742946629818,
+          "rew_reach_clawback": -0.002630822150343822,
+          "rew_hold": 0.0,
+          "rew_hold_clawback": 0.0,
+          "steps": 488.88,
+          "credit_a": 1.0,
+          "credit_b": 2.0,
+          "task": 2.0,
+          "training": 2.425336607315954,
+          "discounted_task": 0.1655236410094895,
+          "discounted_training": 0.21371538352678154,
+          "discounted_contact_net": 0.02737024597546909,
+          "discounted_reach_net": 0.020821496541822967
+        }
+      },
+      "hard_beats_wait": {
+        "task": 0,
+        "training": 25,
+        "discounted_task": 25,
+        "discounted_training": 25
+      },
+      "in_beats_out": {
+        "task": 25,
+        "training": 25,
+        "discounted_task": 25,
+        "discounted_training": 25
+      },
+      "cutoff": {
+        "comparisons": 27,
+        "deferred_faults": 27,
+        "mean": {
+          "task_delta": 1.0,
+          "training_delta": 1.0,
+          "contact_net": 0.0,
+          "reach_net": 0.1753555281753522
+        }
+      }
+    }
+  },
+  "continuous": {
+    "wait": {
+      "episodes": 30,
+      "means": {
+        "rew_return": 3.0,
+        "rew_fault": -6.133333333333334,
+        "rew_unsafe": 0.0,
+        "rew_shaping": 0.0,
+        "rew_shaping_clawback": 0.0,
+        "rew_reach": 0.2471854276691427,
+        "rew_reach_clawback": -0.2471854276691427,
+        "rew_hold": 0.0,
+        "rew_hold_clawback": 0.0,
+        "steps": 1500.0,
+        "credit_a": 0.0,
+        "credit_b": 3.0,
+        "task": -3.1333333333333333,
+        "training": -3.1333333333333333,
+        "discounted_task": -0.09003900521475286,
+        "discounted_training": -0.08565795942859868,
+        "discounted_contact_net": 0.0,
+        "discounted_reach_net": 0.004381045786154186
+      },
+      "totals_by_role": {
+        "receiving": {
+          "points": 105,
+          "partial": 11,
+          "hits": 0,
+          "credit_a": 0,
+          "credit_b": 0,
+          "faults": 94,
+          "task": -94,
+          "training": -94.0
+        },
+        "serving": {
+          "points": 109,
+          "partial": 19,
+          "hits": 0,
+          "credit_a": 0,
+          "credit_b": 90,
+          "faults": 90,
+          "task": 0,
+          "training": 0.0
+        }
+      }
+    },
+    "early_volley": {
+      "episodes": 30,
+      "means": {
+        "rew_return": 0.03333333333333333,
+        "rew_fault": -12.233333333333333,
+        "rew_unsafe": 0.0,
+        "rew_shaping": 0.0,
+        "rew_shaping_clawback": 0.0,
+        "rew_reach": 0.008221366019666866,
+        "rew_reach_clawback": -0.008221366019666866,
+        "rew_hold": 0.0,
+        "rew_hold_clawback": 0.0,
+        "steps": 1500.0,
+        "credit_a": 0.0,
+        "credit_b": 0.03333333333333333,
+        "task": -12.2,
+        "training": -12.2,
+        "discounted_task": -0.5009404773197564,
+        "discounted_training": -0.5008949542800466,
+        "discounted_contact_net": 0.0,
+        "discounted_reach_net": 4.55230397098594e-05
+      },
+      "totals_by_role": {
+        "receiving": {
+          "points": 194,
+          "partial": 7,
+          "hits": 0,
+          "credit_a": 0,
+          "credit_b": 0,
+          "faults": 187,
+          "task": -187,
+          "training": -187.0
+        },
+        "serving": {
+          "points": 202,
+          "partial": 22,
+          "hits": 0,
+          "credit_a": 0,
+          "credit_b": 1,
+          "faults": 180,
+          "task": -179,
+          "training": -179.0
+        }
+      }
+    },
+    "legal_out": {
+      "episodes": 30,
+      "means": {
+        "rew_return": 2.533333333333333,
+        "rew_fault": -4.9,
+        "rew_unsafe": 0.0,
+        "rew_shaping": 1.2416666666666667,
+        "rew_shaping_clawback": -1.2166666666666666,
+        "rew_reach": 0.8961276013884724,
+        "rew_reach_clawback": -0.018971156877716982,
+        "rew_hold": 0.0,
+        "rew_hold_clawback": 0.0,
+        "steps": 1500.0,
+        "credit_a": 0.1,
+        "credit_b": 2.433333333333333,
+        "task": -2.3666666666666667,
+        "training": -1.4645102221559112,
+        "discounted_task": -0.03468055803781719,
+        "discounted_training": 0.05590680785098248,
+        "discounted_contact_net": 0.043746692230480964,
+        "discounted_reach_net": 0.04684067365831871
+      },
+      "totals_by_role": {
+        "receiving": {
+          "points": 88,
+          "partial": 14,
+          "hits": 77,
+          "credit_a": 1,
+          "credit_b": 0,
+          "faults": 74,
+          "task": -73,
+          "training": -59.14497344272823
+        },
+        "serving": {
+          "points": 89,
+          "partial": 16,
+          "hits": 72,
+          "credit_a": 2,
+          "credit_b": 73,
+          "faults": 73,
+          "task": 2,
+          "training": 15.20966677805089
+        }
+      }
+    },
+    "return_in": {
+      "episodes": 30,
+      "means": {
+        "rew_return": 7.666666666666667,
+        "rew_fault": -3.1666666666666665,
+        "rew_unsafe": 0.0,
+        "rew_shaping": 0.9083333333333333,
+        "rew_shaping_clawback": -0.125,
+        "rew_reach": 0.6637251213749776,
+        "rew_reach_clawback": -0.021601613633680922,
+        "rew_hold": 0.0,
+        "rew_hold_clawback": 0.0,
+        "steps": 1500.0,
+        "credit_a": 3.1333333333333333,
+        "credit_b": 4.533333333333333,
+        "task": 4.5,
+        "training": 5.92545684107463,
+        "discounted_task": 0.12015678417622734,
+        "discounted_training": 0.22450598494631852,
+        "discounted_contact_net": 0.05914214990216631,
+        "discounted_reach_net": 0.04520705086792486
+      },
+      "totals_by_role": {
+        "receiving": {
+          "points": 62,
+          "partial": 14,
+          "hits": 55,
+          "credit_a": 48,
+          "credit_b": 42,
+          "faults": 48,
+          "task": 42,
+          "training": 63.71210008423027
+        },
+        "serving": {
+          "points": 62,
+          "partial": 15,
+          "hits": 54,
+          "credit_a": 46,
+          "credit_b": 94,
+          "faults": 47,
+          "task": 93,
+          "training": 114.05160514800863
+        }
+      }
+    }
+  }
+}
