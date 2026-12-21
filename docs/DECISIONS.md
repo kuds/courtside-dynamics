@@ -84,6 +84,18 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Test paddle withdrawal after receiving contact
+
+On 240 fresh episode pairs, using 25% forward travel only when receiving
+raised first landings from 12/759 to 53/755. Receiving double hits rose
+from 5 to 28. All seven original landings on the first B serve of an
+episode turned into double hits. Total returns beyond the first stayed
+at three per arm. The adjustment skipped serving points, yet a loss on
+those points remains possible. Test withdrawal after contact before
+changing training. See the [receiving comparison](paddle_receiving_results.md).
+
+**Status** — Comparison complete on one checkpoint. Defaults unchanged.
+
 ### Preserve forward reach on serving points
 
 A uniform reduction in requested forward travel after the bounce
