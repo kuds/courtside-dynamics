@@ -1,0 +1,1105 @@
+{
+  "pairs": {
+    "1": {
+      "full": "full-1",
+      "straight": "straight-1",
+      "receiving": {
+        "k1": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        },
+        "contact": {
+          "difference": 0.08571428571428572,
+          "ci95": [
+            0.03773584905660377,
+            0.14150943396226415
+          ],
+          "valid_draws": 10000
+        },
+        "crossed": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        },
+        "landed_in": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        },
+        "k2": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        }
+      },
+      "serving": {
+        "k1": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        },
+        "contact": {
+          "difference": -0.06225471335128896,
+          "ci95": [
+            -0.11867575711325709,
+            -0.009483157158973859
+          ],
+          "valid_draws": 10000
+        },
+        "crossed": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        },
+        "landed_in": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        },
+        "k2": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        }
+      }
+    },
+    "2": {
+      "full": "full-2",
+      "straight": "straight-2",
+      "receiving": {
+        "k1": {
+          "difference": 0.028846153846153848,
+          "ci95": [
+            0.0,
+            0.06060606060606061
+          ],
+          "valid_draws": 10000
+        },
+        "contact": {
+          "difference": 0.038461538461538464,
+          "ci95": [
+            0.009433962264150943,
+            0.07692307692307693
+          ],
+          "valid_draws": 10000
+        },
+        "crossed": {
+          "difference": 0.009615384615384616,
+          "ci95": [
+            0.0,
+            0.03
+          ],
+          "valid_draws": 10000
+        },
+        "landed_in": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        },
+        "k2": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        }
+      },
+      "serving": {
+        "k1": {
+          "difference": 0.21818181818181817,
+          "ci95": [
+            0.14782608695652175,
+            0.29523809523809524
+          ],
+          "valid_draws": 10000
+        },
+        "contact": {
+          "difference": 0.21818181818181814,
+          "ci95": [
+            0.14111862142282497,
+            0.2995848348466489
+          ],
+          "valid_draws": 10000
+        },
+        "crossed": {
+          "difference": 0.08181818181818182,
+          "ci95": [
+            0.03508771929824561,
+            0.14018691588785046
+          ],
+          "valid_draws": 10000
+        },
+        "landed_in": {
+          "difference": 0.05454545454545454,
+          "ci95": [
+            0.017699115044247787,
+            0.09901213094282399
+          ],
+          "valid_draws": 10000
+        },
+        "k2": {
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "valid_draws": 10000
+        }
+      }
+    }
+  },
+  "plan_sha256": "e98b14e61ae019bcf232d55c4127e15da7164da17abb8960e15b7f1d1944f976",
+  "decision": "COMPLETE",
+  "eligible": [],
+  "recommendation": "Inspect both matched pairs. This comparison cannot authorize scaling.",
+  "jobs": {
+    "full-1": {
+      "closing_episodes": 30,
+      "run_id": "train-517e734e",
+      "training_seed": 12001000,
+      "training_steps": 983040,
+      "plan_sha256": "e98b14e61ae019bcf232d55c4127e15da7164da17abb8960e15b7f1d1944f976",
+      "manifest_sha256": "081e4b7fddbe6b215707b34baa3a976a30135dd56ceaace737e9ccb1c79e634d",
+      "model_sha256": "9e03943a1c03420be9738083dac6433deae5a56f325d58c7ce23721fdc4766f2",
+      "normalizer_sha256": "4abe5c73a837e8c57f442686aa4d5ceb87dfa8a7897edf31b85210fcf57f829c",
+      "selected": {
+        "step": 196608,
+        "optimizer_steps": 537,
+        "n_updates": 27,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.566666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.4,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        }
+      },
+      "final": {
+        "optimizer_steps": 3072,
+        "n_updates": 156
+      },
+      "evaluations": 30,
+      "confirmations": 26,
+      "seconds": {
+        "total_seconds": 3148.397,
+        "periodic_eval_seconds": 2281.425,
+        "closing_eval_seconds": 43.856,
+        "eval_share": 0.7386,
+        "training_and_overhead": 823.116
+      },
+      "status": "COMPLETE",
+      "job_seconds": 3186.713,
+      "fresh_sha256": "e3f256b1b937f1163996d224e08e14d39174fcfa85fad329980397608166cee3",
+      "fresh_seconds": 38.087,
+      "analysis": {
+        "episodes": 30,
+        "episode_rally_returns_a_ep_mean": 0.0,
+        "headline_ci95": [
+          0.0,
+          0.0
+        ],
+        "success_rate": 0.0,
+        "serving": {
+          "points": 113,
+          "partial_points": 15,
+          "k1": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "contact": {
+            "count": 9,
+            "rate": 0.07964601769911504
+          },
+          "crossed": {
+            "count": 0,
+            "rate": 0.0
+          },
+          "landed_in": {
+            "count": 0,
+            "rate": 0.0
+          }
+        },
+        "receiving": {
+          "points": 113,
+          "partial_points": 15,
+          "k1": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "contact": {
+            "count": 0,
+            "rate": 0.0
+          },
+          "crossed": {
+            "count": 0,
+            "rate": 0.0
+          },
+          "landed_in": {
+            "count": 0,
+            "rate": 0.0
+          }
+        },
+        "first_returns": {
+          "receiving": {
+            "points": 113,
+            "partial_points": 15,
+            "contact": 0,
+            "legal_hit": 0,
+            "crossed": 0,
+            "landed_in": 0,
+            "outcomes": {
+              "no_hit": 113
+            },
+            "measurements": {
+              "bounce_gap_xy_m": {
+                "samples": 109,
+                "median": 1.3327111987975533
+              },
+              "closest_gap_m": {
+                "samples": 109,
+                "median": 2.0357294201608758
+              },
+              "bounce_to_hit_ms": {
+                "samples": 0,
+                "median": null
+              },
+              "face_elevation_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "approach_angle_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "paddle_forward_m_s": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_x_m": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_y_m": {
+                "samples": 0,
+                "median": null
+              }
+            },
+            "miss_closest_gap_m": {
+              "samples": 97,
+              "median": 1.9699909134370621
+            }
+          },
+          "serving": {
+            "points": 113,
+            "partial_points": 15,
+            "contact": 9,
+            "legal_hit": 0,
+            "crossed": 0,
+            "landed_in": 0,
+            "outcomes": {
+              "no_hit": 113
+            },
+            "measurements": {
+              "bounce_gap_xy_m": {
+                "samples": 84,
+                "median": 1.2371692238052208
+              },
+              "closest_gap_m": {
+                "samples": 84,
+                "median": 1.7603012439746415
+              },
+              "bounce_to_hit_ms": {
+                "samples": 0,
+                "median": null
+              },
+              "face_elevation_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "approach_angle_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "paddle_forward_m_s": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_x_m": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_y_m": {
+                "samples": 0,
+                "median": null
+              }
+            },
+            "miss_closest_gap_m": {
+              "samples": 84,
+              "median": 1.7603012439746415
+            }
+          }
+        }
+      }
+    },
+    "straight-1": {
+      "closing_episodes": 30,
+      "run_id": "train-3213c57c",
+      "training_seed": 12001000,
+      "training_steps": 983040,
+      "plan_sha256": "e98b14e61ae019bcf232d55c4127e15da7164da17abb8960e15b7f1d1944f976",
+      "manifest_sha256": "30a90d7c896ddc5fdd120f8b899ab685c6b64cef8582b3e260783c5bd86ef0db",
+      "model_sha256": "c42beb77c8248aa7d0f3f15fcd27d1452c4548d8735c0868a93618418a4a5a48",
+      "normalizer_sha256": "885c809c07f3fc9c33d13f077a3a899c14e9774c58c97675f08bd33ea45f57d8",
+      "selected": {
+        "step": 131072,
+        "optimizer_steps": 235,
+        "n_updates": 15,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3333333333333335,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        }
+      },
+      "final": {
+        "optimizer_steps": 3244,
+        "n_updates": 164
+      },
+      "evaluations": 30,
+      "confirmations": 3,
+      "seconds": {
+        "total_seconds": 2308.214,
+        "periodic_eval_seconds": 1405.79,
+        "closing_eval_seconds": 52.431,
+        "eval_share": 0.6318,
+        "training_and_overhead": 849.993
+      },
+      "status": "COMPLETE",
+      "job_seconds": 2355.004,
+      "fresh_sha256": "d9009f29445cdc2509e081ed9efe4d22710ced2af027dc16bec6b8a837b23af9",
+      "fresh_seconds": 46.611,
+      "analysis": {
+        "episodes": 30,
+        "episode_rally_returns_a_ep_mean": 0.0,
+        "headline_ci95": [
+          0.0,
+          0.0
+        ],
+        "success_rate": 0.0,
+        "serving": {
+          "points": 115,
+          "partial_points": 25,
+          "k1": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "contact": {
+            "count": 2,
+            "rate": 0.017391304347826087
+          },
+          "crossed": {
+            "count": 0,
+            "rate": 0.0
+          },
+          "landed_in": {
+            "count": 0,
+            "rate": 0.0
+          }
+        },
+        "receiving": {
+          "points": 105,
+          "partial_points": 4,
+          "k1": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "contact": {
+            "count": 9,
+            "rate": 0.08571428571428572
+          },
+          "crossed": {
+            "count": 0,
+            "rate": 0.0
+          },
+          "landed_in": {
+            "count": 0,
+            "rate": 0.0
+          }
+        },
+        "first_returns": {
+          "receiving": {
+            "points": 105,
+            "partial_points": 4,
+            "contact": 9,
+            "legal_hit": 0,
+            "crossed": 0,
+            "landed_in": 0,
+            "outcomes": {
+              "no_hit": 105
+            },
+            "measurements": {
+              "bounce_gap_xy_m": {
+                "samples": 95,
+                "median": 1.7429397287117354
+              },
+              "closest_gap_m": {
+                "samples": 95,
+                "median": 2.1989383884674005
+              },
+              "bounce_to_hit_ms": {
+                "samples": 0,
+                "median": null
+              },
+              "face_elevation_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "approach_angle_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "paddle_forward_m_s": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_x_m": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_y_m": {
+                "samples": 0,
+                "median": null
+              }
+            },
+            "miss_closest_gap_m": {
+              "samples": 91,
+              "median": 2.1684933838779834
+            }
+          },
+          "serving": {
+            "points": 115,
+            "partial_points": 25,
+            "contact": 2,
+            "legal_hit": 0,
+            "crossed": 0,
+            "landed_in": 0,
+            "outcomes": {
+              "no_hit": 115
+            },
+            "measurements": {
+              "bounce_gap_xy_m": {
+                "samples": 86,
+                "median": 1.7645403324907953
+              },
+              "closest_gap_m": {
+                "samples": 86,
+                "median": 2.2085010046437867
+              },
+              "bounce_to_hit_ms": {
+                "samples": 0,
+                "median": null
+              },
+              "face_elevation_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "approach_angle_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "paddle_forward_m_s": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_x_m": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_y_m": {
+                "samples": 0,
+                "median": null
+              }
+            },
+            "miss_closest_gap_m": {
+              "samples": 84,
+              "median": 2.2085010046437867
+            }
+          }
+        }
+      }
+    },
+    "full-2": {
+      "closing_episodes": 30,
+      "run_id": "train-067501d8",
+      "training_seed": 12002000,
+      "training_steps": 983040,
+      "plan_sha256": "e98b14e61ae019bcf232d55c4127e15da7164da17abb8960e15b7f1d1944f976",
+      "manifest_sha256": "e0ca72349ff61628b05f2c89f47c37adab9e00ec4a7c3d839fae9ce1fe32ec9a",
+      "model_sha256": "cea05753fe16091310f8a1d1d0752ceb3200aea024e5c54051fa4dbaf9b19992",
+      "normalizer_sha256": "e7da90a2b18d4b5f28321fd8d0803d6f12b70fd80935e3e52a7efc2f993accda",
+      "selected": {
+        "step": 262144,
+        "optimizer_steps": 542,
+        "n_updates": 34,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3666666666666667,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -3.3,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        }
+      },
+      "final": {
+        "optimizer_steps": 2595,
+        "n_updates": 146
+      },
+      "evaluations": 30,
+      "confirmations": 2,
+      "seconds": {
+        "total_seconds": 2307.679,
+        "periodic_eval_seconds": 1371.313,
+        "closing_eval_seconds": 52.747,
+        "eval_share": 0.6171,
+        "training_and_overhead": 883.619
+      },
+      "status": "COMPLETE",
+      "job_seconds": 2354.58,
+      "fresh_sha256": "6cd04f0f61aafa8de9d2dc371ecb113a85a05ecc0adb97836460d611fd9a960c",
+      "fresh_seconds": 46.642,
+      "analysis": {
+        "episodes": 30,
+        "episode_rally_returns_a_ep_mean": 0.0,
+        "headline_ci95": [
+          0.0,
+          0.0
+        ],
+        "success_rate": 0.0,
+        "serving": {
+          "points": 110,
+          "partial_points": 17,
+          "k1": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "contact": {
+            "count": 5,
+            "rate": 0.045454545454545456
+          },
+          "crossed": {
+            "count": 0,
+            "rate": 0.0
+          },
+          "landed_in": {
+            "count": 0,
+            "rate": 0.0
+          }
+        },
+        "receiving": {
+          "points": 108,
+          "partial_points": 12,
+          "k1": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "contact": {
+            "count": 0,
+            "rate": 0.0
+          },
+          "crossed": {
+            "count": 0,
+            "rate": 0.0
+          },
+          "landed_in": {
+            "count": 0,
+            "rate": 0.0
+          }
+        },
+        "first_returns": {
+          "receiving": {
+            "points": 108,
+            "partial_points": 12,
+            "contact": 0,
+            "legal_hit": 0,
+            "crossed": 0,
+            "landed_in": 0,
+            "outcomes": {
+              "no_hit": 108
+            },
+            "measurements": {
+              "bounce_gap_xy_m": {
+                "samples": 106,
+                "median": 1.3483870420661774
+              },
+              "closest_gap_m": {
+                "samples": 106,
+                "median": 2.1963685365941106
+              },
+              "bounce_to_hit_ms": {
+                "samples": 0,
+                "median": null
+              },
+              "face_elevation_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "approach_angle_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "paddle_forward_m_s": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_x_m": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_y_m": {
+                "samples": 0,
+                "median": null
+              }
+            },
+            "miss_closest_gap_m": {
+              "samples": 96,
+              "median": 2.2008212006166934
+            }
+          },
+          "serving": {
+            "points": 110,
+            "partial_points": 17,
+            "contact": 5,
+            "legal_hit": 0,
+            "crossed": 0,
+            "landed_in": 0,
+            "outcomes": {
+              "no_hit": 110
+            },
+            "measurements": {
+              "bounce_gap_xy_m": {
+                "samples": 85,
+                "median": 1.6057064044490768
+              },
+              "closest_gap_m": {
+                "samples": 85,
+                "median": 1.8920554578957292
+              },
+              "bounce_to_hit_ms": {
+                "samples": 0,
+                "median": null
+              },
+              "face_elevation_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "approach_angle_deg": {
+                "samples": 0,
+                "median": null
+              },
+              "paddle_forward_m_s": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_x_m": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_y_m": {
+                "samples": 0,
+                "median": null
+              }
+            },
+            "miss_closest_gap_m": {
+              "samples": 82,
+              "median": 1.854529170586137
+            }
+          }
+        }
+      }
+    },
+    "straight-2": {
+      "closing_episodes": 30,
+      "run_id": "train-5f0449e5",
+      "training_seed": 12002000,
+      "training_steps": 983040,
+      "plan_sha256": "e98b14e61ae019bcf232d55c4127e15da7164da17abb8960e15b7f1d1944f976",
+      "manifest_sha256": "4ab31226c98f21e072376bb61b276ab179b3591cba7e0acda361cd82b8c70377",
+      "model_sha256": "fdfab22ab31ab832f65b7eece7ff12adba46459f293d1f4aac324e0c73451016",
+      "normalizer_sha256": "ca2008c0381bf9c3701bfce8a5832395ae5b3f2d541a29ebff92758b7d469ca0",
+      "selected": {
+        "step": 753664,
+        "optimizer_steps": 1886,
+        "n_updates": 108,
+        "standard": {
+          "episode_rally_returns_a_ep_mean": 0.03333333333333333,
+          "success_rate": 0.03333333333333333,
+          "episode_reward_mean": -2.8,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        },
+        "confirmation": {
+          "episode_rally_returns_a_ep_mean": 0.0,
+          "success_rate": 0.0,
+          "episode_reward_mean": -2.7666666666666666,
+          "episode_length": 1500.0,
+          "term_nonfinite_ep_mean": 0.0,
+          "rew_unsafe_ep_sum_mean": 0.0,
+          "initial_serve_side_is_policy_ep_mean": 0.5
+        }
+      },
+      "final": {
+        "optimizer_steps": 2392,
+        "n_updates": 141
+      },
+      "evaluations": 30,
+      "confirmations": 3,
+      "seconds": {
+        "total_seconds": 2356.605,
+        "periodic_eval_seconds": 1426.989,
+        "closing_eval_seconds": 53.116,
+        "eval_share": 0.6281,
+        "training_and_overhead": 876.5
+      },
+      "status": "COMPLETE",
+      "job_seconds": 2400.202,
+      "fresh_sha256": "31b4a699934df6bb766f4b0470e2168449f3756093a1763f344a306aac8fd0bc",
+      "fresh_seconds": 43.365,
+      "analysis": {
+        "episodes": 30,
+        "episode_rally_returns_a_ep_mean": 0.0,
+        "headline_ci95": [
+          0.0,
+          0.0
+        ],
+        "success_rate": 0.0,
+        "serving": {
+          "points": 110,
+          "partial_points": 21,
+          "k1": {
+            "count": 24,
+            "rate": 0.21818181818181817,
+            "ci95": [
+              0.14782608695652175,
+              0.29523809523809524
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "contact": {
+            "count": 29,
+            "rate": 0.2636363636363636
+          },
+          "crossed": {
+            "count": 9,
+            "rate": 0.08181818181818182
+          },
+          "landed_in": {
+            "count": 6,
+            "rate": 0.05454545454545454
+          }
+        },
+        "receiving": {
+          "points": 104,
+          "partial_points": 9,
+          "k1": {
+            "count": 3,
+            "rate": 0.028846153846153848,
+            "ci95": [
+              0.0,
+              0.06060606060606061
+            ],
+            "valid_draws": 10000
+          },
+          "k2": {
+            "count": 0,
+            "rate": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "valid_draws": 10000
+          },
+          "contact": {
+            "count": 4,
+            "rate": 0.038461538461538464
+          },
+          "crossed": {
+            "count": 1,
+            "rate": 0.009615384615384616
+          },
+          "landed_in": {
+            "count": 0,
+            "rate": 0.0
+          }
+        },
+        "first_returns": {
+          "receiving": {
+            "points": 104,
+            "partial_points": 9,
+            "contact": 4,
+            "legal_hit": 3,
+            "crossed": 1,
+            "landed_in": 0,
+            "outcomes": {
+              "no_hit": 101,
+              "open": 1,
+              "terminal": 1,
+              "failed_to_cross": 1
+            },
+            "measurements": {
+              "bounce_gap_xy_m": {
+                "samples": 100,
+                "median": 1.3605026375397147
+              },
+              "closest_gap_m": {
+                "samples": 100,
+                "median": 1.70095677718801
+              },
+              "bounce_to_hit_ms": {
+                "samples": 3,
+                "median": 64.0
+              },
+              "face_elevation_deg": {
+                "samples": 3,
+                "median": 9.999999999999998
+              },
+              "approach_angle_deg": {
+                "samples": 3,
+                "median": 36.620331271580774
+              },
+              "paddle_forward_m_s": {
+                "samples": 3,
+                "median": 3.246023617254241
+              },
+              "landing_x_m": {
+                "samples": 0,
+                "median": null
+              },
+              "landing_y_m": {
+                "samples": 0,
+                "median": null
+              }
+            },
+            "miss_closest_gap_m": {
+              "samples": 92,
+              "median": 1.7197108890397352
+            }
+          },
+          "serving": {
+            "points": 110,
+            "partial_points": 21,
+            "contact": 29,
+            "legal_hit": 24,
+            "crossed": 9,
+            "landed_in": 6,
+            "outcomes": {
+              "no_hit": 86,
+              "in": 6,
+              "failed_to_cross": 9,
+              "out": 3,
+              "terminal": 4,
+              "net": 2
+            },
+            "measurements": {
+              "bounce_gap_xy_m": {
+                "samples": 80,
+                "median": 1.6344469379015374
+              },
+              "closest_gap_m": {
+                "samples": 80,
+                "median": 0.5448214144144704
+              },
+              "bounce_to_hit_ms": {
+                "samples": 24,
+                "median": 188.0
+              },
+              "face_elevation_deg": {
+                "samples": 24,
+                "median": 9.999999999999998
+              },
+              "approach_angle_deg": {
+                "samples": 24,
+                "median": 24.444202751878993
+              },
+              "paddle_forward_m_s": {
+                "samples": 24,
+                "median": 3.8144477989958863
+              },
+              "landing_x_m": {
+                "samples": 9,
+                "median": 2.8036510282192335
+              },
+              "landing_y_m": {
+                "samples": 9,
+                "median": 0.055921942930611625
+              }
+            },
+            "miss_closest_gap_m": {
+              "samples": 54,
+              "median": 0.8293851838880467
+            }
+          }
+        }
+      }
+    }
+  },
+  "unexpected_attempts": [],
+  "missing_timing": [],
+  "reported_job_seconds": 10296.499
+}
