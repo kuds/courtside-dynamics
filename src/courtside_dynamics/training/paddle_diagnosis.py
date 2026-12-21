@@ -243,6 +243,7 @@ def run_episode(
     seed: int,
     *,
     first_server: str | None = None,
+    point_limit: int | None = None,
 ) -> tuple[list[EpisodeTrace], list[float]]:
     """Walk an episode's event stream into per-POINT traces.
 
@@ -272,7 +273,13 @@ def run_episode(
     keep alternating exactly as the instrument always measured them.
     Use ``first_server`` to fix the first serve independently of the
     number of points in the previous episode.
+
+    For isolated comparisons, stop after recording the requested point.
+    The environment's original clock, observation and point endings stay
+    intact. A prefix is not a completed episode.
     """
+    if point_limit is not None and (type(point_limit) is not int or point_limit < 1):
+        raise ValueError("point_limit must be a positive integer")
     observation, reset_info = env.reset(
         seed=seed,
         options={"serve_side": env._next_serving_side if first_server is None else first_server},
@@ -498,6 +505,8 @@ def run_episode(
                     first_return=approach.record(shots, termination),
                 )
             )
+            if len(traces) == point_limit:
+                break
             point_crossings_start = int(info["crossings"])
             if point_ended and not (terminated or truncated):
                 # A new point was relaunched inside this step: reset
@@ -630,6 +639,22 @@ def _shot_stats(shots: list[ShotRecord]) -> dict[str, Any]:
     return result
 
 
+def point_record(t: EpisodeTrace) -> dict[str, Any]:
+    """Serialize one point identically for continuous play and isolated replays."""
+    return {
+        "end_step": t.episode_step,
+        "server": "A" if t.serve_side_is_policy else "B",
+        "legal_hits_a": t.policy_hits,
+        "crossings": t.crossings,
+        "touches": sum(t.touched_after_bounce),
+        "bounce_opportunities": len(t.touched_after_bounce),
+        "partial": t.ender == "cap",
+        "termination": t.termination,
+        "ender": t.ender,
+        "first_return": t.first_return,
+    }
+
+
 def diagnosis_record(
     traces: Sequence[EpisodeTrace],
     label: str,
@@ -672,21 +697,7 @@ def diagnosis_record(
                 "seed": seed,
                 "steps": points[-1].episode_step,
                 "stop_reason": points[-1].episode_end,
-                "points": [
-                    {
-                        "end_step": t.episode_step,
-                        "server": "A" if t.serve_side_is_policy else "B",
-                        "legal_hits_a": t.policy_hits,
-                        "crossings": t.crossings,
-                        "touches": sum(t.touched_after_bounce),
-                        "bounce_opportunities": len(t.touched_after_bounce),
-                        "partial": t.ender == "cap",
-                        "termination": t.termination,
-                        "ender": t.ender,
-                        "first_return": t.first_return,
-                    }
-                    for t in points
-                ],
+                "points": [point_record(t) for t in points],
             }
         )
     limit = traces[0].points_per_episode

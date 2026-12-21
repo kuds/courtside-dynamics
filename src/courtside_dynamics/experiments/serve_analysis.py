@@ -18,8 +18,8 @@ FRESH = {
     for name in pair
 }
 
-_ROLES = {"receiving": "B", "serving": "A"}
-_METRICS = ("k1", "contact", "crossed", "landed_in", "k2")
+ROLES = {"receiving": "B", "serving": "A"}
+METRICS = ("k1", "contact", "crossed", "landed_in", "k2")
 _Episodes = Sequence[Mapping[str, Any]]
 
 
@@ -39,7 +39,7 @@ def _analyze(name: str, episodes: _Episodes, seed_start: int) -> dict[str, Any]:
     if first is None:
         raise ValueError("missing first-return evidence")
     job["first_returns"] = first
-    for role in _ROLES:
+    for role in ROLES:
         for key in ("contact", "crossed", "landed_in"):
             count = first[role][key]
             job[role][key] = {"count": count, "rate": count / job[role]["points"]}
@@ -47,8 +47,8 @@ def _analyze(name: str, episodes: _Episodes, seed_start: int) -> dict[str, Any]:
 
 
 def _resample(episodes: _Episodes, server: str, draws: np.ndarray) -> np.ndarray:
-    """One denominator and five numerators per episode, in _METRICS order."""
-    counts = np.zeros((len(episodes), 1 + len(_METRICS)), dtype=np.int64)
+    """One denominator and five numerators per episode, in METRICS order."""
+    counts = np.zeros((len(episodes), 1 + len(METRICS)), dtype=np.int64)
     for i, episode in enumerate(episodes):
         for point in episode["points"]:
             if point["server"] != server:
@@ -65,7 +65,7 @@ def _resample(episodes: _Episodes, server: str, draws: np.ndarray) -> np.ndarray
     return counts[draws].sum(axis=1)
 
 
-def _differences(
+def paired_differences(
     baseline: _Episodes,
     variant: _Episodes,
     baseline_job: Mapping[str, Any],
@@ -79,14 +79,14 @@ def _differences(
     """
     draws = pilot_analysis.episode_draws()
     pair = {}
-    for role, server in _ROLES.items():
+    for role, server in ROLES.items():
         before = _resample(baseline, server, draws)
         after = _resample(variant, server, draws)
         valid = (before[:, 0] > 0) & (after[:, 0] > 0)
         if not valid.any():
             raise ValueError(f"no paired draws with {role} points")
         differences = {}
-        for col, key in enumerate(_METRICS, start=1):
+        for col, key in enumerate(METRICS, start=1):
             delta = (
                 after[valid, col] / after[valid, 0]
                 - before[valid, col] / before[valid, 0]
@@ -101,43 +101,45 @@ def _differences(
     return pair
 
 
+def analyze_policy(
+    name: str, episodes: _Episodes, *, seed_start: int
+) -> dict[str, Any]:
+    """Reconcile first landings plus later returns with the episode counter."""
+    job = _analyze(name, episodes, seed_start)
+    total = 0
+    for episode in episodes:
+        points = episode["points"]
+        first = sum(p["first_return"]["landed_in"] for p in points)
+        later = episode["rally_returns_a"]
+        confirmed = episode.get("valid_return_count_a")
+        # Only the last hit on a point can remain unconfirmed. Of k
+        # legal hits, at least k - 2 must be confirmed after the first.
+        if (
+            type(confirmed) is not int
+            or confirmed != first + later
+            or any(
+                p["legal_hits_a"] > 1 and not p["first_return"]["landed_in"]
+                for p in points
+            )
+            or later < sum(max(p["legal_hits_a"] - 2, 0) for p in points)
+        ):
+            raise ValueError(f"{name} first shots disagree with confirmed returns")
+        total += confirmed
+    job["episode_valid_return_count_a_ep_mean"] = total / len(episodes)
+    return job
+
+
 def compare_checkpoints(
     baseline: _Episodes, challenger: _Episodes, *, seed_start: int
 ) -> dict[str, Any]:
-    """Compare first-shot landings and other rates for two selected policies.
-
-    Under the ground rule, each first shot landing in bounds accounts for
-    exactly one confirmation. Later confirmations count toward the rally
-    metric. Check these against the independent episode counter before
-    computing the returns-selected minus reward-selected differences.
-    """
-    jobs = {}
-    for name, episodes in (("reward", baseline), ("returns", challenger)):
-        job = _analyze(name, episodes, seed_start)
-        total = 0
-        for episode in episodes:
-            points = episode["points"]
-            first = sum(p["first_return"]["landed_in"] for p in points)
-            later = episode["rally_returns_a"]
-            confirmed = episode.get("valid_return_count_a")
-            # Only the last hit on a point can remain unconfirmed. Of k
-            # legal hits, at least k - 2 must be confirmed after the first.
-            if (
-                type(confirmed) is not int
-                or confirmed != first + later
-                or any(
-                    p["legal_hits_a"] > 1 and not p["first_return"]["landed_in"]
-                    for p in points
-                )
-                or later < sum(max(p["legal_hits_a"] - 2, 0) for p in points)
-            ):
-                raise ValueError(f"{name} first shots disagree with confirmed returns")
-            total += confirmed
-        job["episode_valid_return_count_a_ep_mean"] = total / len(episodes)
-        jobs[name] = job
+    """Measure returns-selected minus reward-selected differences in point rates."""
+    jobs = {
+        name: analyze_policy(name, episodes, seed_start=seed_start)
+        for name, episodes in (("reward", baseline), ("returns", challenger))
+    }
     return {
         **jobs,
-        "differences": _differences(
+        "differences": paired_differences(
             baseline, challenger, jobs["reward"], jobs["returns"]
         ),
     }
@@ -155,7 +157,7 @@ def compare(episodes: Mapping[str, _Episodes]) -> dict[str, Any]:
         pairs[str(i)] = {
             "full": full,
             "straight": straight,
-            **_differences(
+            **paired_differences(
                 episodes[full], episodes[straight], jobs[full], jobs[straight]
             ),
         }
@@ -176,10 +178,10 @@ def summary(data: Mapping[str, Any]) -> str:
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for name in JOBS:
-        for role in _ROLES:
+        for role in ROLES:
             row = data["jobs"][name][role]
             fractions = " | ".join(
-                f"{row[k]['count']} ({row[k]['rate']:.1%})" for k in _METRICS
+                f"{row[k]['count']} ({row[k]['rate']:.1%})" for k in METRICS
             )
             lines.append(
                 f"| {name} | {role} | {row['points']} | {row['partial_points']} | {fractions} |"
@@ -201,10 +203,10 @@ def summary(data: Mapping[str, Any]) -> str:
         )
     )
     for index, pair in data["pairs"].items():
-        for role in _ROLES:
+        for role in ROLES:
             row = pair[role]
             cells = []
-            for key in _METRICS:
+            for key in METRICS:
                 lo, hi = row[key]["ci95"]
                 cells.append(
                     f"{100 * row[key]['difference']:+.1f} [{100 * lo:.1f}, {100 * hi:.1f}]"
