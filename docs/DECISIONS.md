@@ -84,6 +84,19 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Proceed to a bounded PPO pilot · Engineering checks passed
+
+The [control ledger and pipeline checks](paddle_validation.md) reproduce
+all six reference fixtures and all 133 live metrics on each of four
+short-run snapshots. The scripted player confirms 24 second-or-later
+returns. No static or random control converts. Weak legal hits receive
+some training credit even when they do not lead to a landing. The
+sensitivity check shows that a shorter follow-through can outperform a
+full swing on a small sample. The smoke budgets provide no basis for
+a learning claim or larger campaign. Measure receiving points on new
+episodes under frozen selection and safety rules before considering
+replication.
+
 ### Settle continuous play before truncation · Implemented
 
 External truncation used to strand a reach advance. The registered
