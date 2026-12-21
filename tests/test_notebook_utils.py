@@ -987,6 +987,7 @@ def test_evaluate_best_wall_ball_writes_drive_ready_metrics(tmp_path, monkeypatc
             return model
 
     class FakeNormalizer:
+        observation_space = model.observation_space
         training = True
         norm_reward = True
         norm_obs = True
