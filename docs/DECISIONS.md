@@ -2421,7 +2421,9 @@ moves unless the change is declared, and three gates make that checkable:
   different hash seeds (`PYTHONHASHSEED` 1 and 0), so a str-hash-order
   dependence shows up as a mismatch.
 - **Typecheck.** Run mypy as CI does: `python -m mypy` in an
-  environment with the train extra (CI: Python 3.11). With
+  environment with the train extra. CI checks Python 3.11 and 3.13,
+  matching the mypy target to each interpreter so it exercises both
+  versions' available NumPy type stubs. With
   `ignore_missing_imports`, a mypy that cannot import numpy, Gymnasium
   and SB3 (a global or `uv tool` install) treats them as `Any` and
   passes. That is how three errors reached CI's typecheck (an

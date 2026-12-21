@@ -48,18 +48,28 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: python -m pip install --upgrade pip
-      - run: pip install "ruff>=0.5"
+      - run: pip install "ruff>=0.16.10"
       - run: ruff check .
 
   typecheck:
-    name: mypy
+    name: ${{ matrix.check }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Keep the original check name for 3.11. Newer Python resolves newer
+    # NumPy stubs, which can expose errors that 3.11 misses.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.11"
+            check: mypy
+          - python-version: "3.13"
+            check: mypy (py3.13)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
           cache: pip
       - run: python -m pip install --upgrade pip
       # CPU torch first. PyPI's default torch wheel is the CUDA build,
@@ -70,7 +80,7 @@ jobs:
       # python -m: mypy must run in the interpreter that has numpy,
       # gymnasium and SB3. A mypy that cannot see them (a global or uv
       # tool install) passes silently under ignore_missing_imports.
-      - run: python -m mypy
+      - run: python -m mypy --python-version "${{ matrix.python-version }}"
 
   build:
     name: build

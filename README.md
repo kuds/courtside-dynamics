@@ -379,13 +379,16 @@ and the probe CLI.
 
 ## Development
 
-Install the development and training dependencies, then run the checks:
+In a virtual environment with a current patch of Python 3.11–3.13,
+upgrade the packaging tools before installing the development and
+training dependencies. The checks use the active interpreter.
 
 ```bash
-pip install -e ".[train,dev]"
-ruff check .
-mypy
-pytest
+python -m pip install --upgrade "pip>=26.2" "setuptools>=84.1.0" build
+python -m pip install -e ".[train,dev]"
+python -m ruff check .
+python -m mypy
+python -m pytest
 ```
 
 `pytest` runs the suite serially in about 3.5 minutes. To parallelize,
@@ -448,7 +451,9 @@ python -m mypy                                             # the typecheck, as C
 
 Run mypy the way CI's typecheck job does: `python -m mypy`, in an
 environment with the train extra installed (`pip install -e
-".[train,dev]"`; CI uses Python 3.11). A mypy that cannot import
+".[train,dev]"`). CI checks Python 3.11 and 3.13 with matching dependencies.
+The default target is 3.11. Use `python -m mypy --python-version 3.13`
+in a Python 3.13 environment to reproduce the second check. A mypy that cannot import
 numpy, Gymnasium and SB3, such as a global or `uv tool` install, treats
 them as `Any` under `ignore_missing_imports` and passes silently.
 

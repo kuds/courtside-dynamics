@@ -1,9 +1,9 @@
 """Static contracts for the package metadata in ``pyproject.toml``.
 
-Each bound pinned here was measured, not chosen: it names the release that
-broke the package, or the first one that reads its metadata. An edit that
-drops one fails here, with the reason, instead of on the next fresh Colab
-resolve. The CI workflow's CPU-torch ordering and its ``python -m mypy``
+The bounds cover known incompatibilities, security fixes and tested
+development tools. An edit that drops one fails here, with the reason,
+before the next fresh Colab resolve. The CI workflow's CPU-torch ordering
+and its ``python -m mypy``
 are pinned the same way. The last tests check the running environment
 against the declared ranges, so a stale install fails with its version
 named instead of deep inside a calibrated test.
@@ -83,11 +83,17 @@ def test_license_is_an_spdx_expression_without_a_license_classifier() -> None:
         for classifier in pyproject["project"]["classifiers"]
         if classifier.startswith("License ::")
     ]
-    # setuptools reads the SPDX string from 77.0.0 on.
-    build_requires = pyproject["build-system"]["requires"]
-    specifier = _requirement("setuptools", build_requires).specifier
-    assert not specifier.contains("76.1.0")
-    assert specifier.contains("77.0.0")
+
+
+def test_tooling_minimums_exclude_affected_releases() -> None:
+    """Cover GHSA-xmj3-9gf7-h52w and GHSA-6w46-j5rx-g56g."""
+    pyproject = _pyproject()
+    build = pyproject["build-system"]["requires"]
+    dev = pyproject["project"]["optional-dependencies"]["dev"]
+    setuptools = _requirement("setuptools", build).specifier
+    pytest_spec = _requirement("pytest", dev).specifier
+    assert "84.0.0" not in setuptools and "84.1.0" in setuptools
+    assert "9.0.2" not in pytest_spec and "9.0.3" in pytest_spec
 
 
 #: pip options that take a value as the next token (or after ``=``).
@@ -196,6 +202,22 @@ def _pip_install(command: str) -> tuple[list[str], dict[str, list[str]]] | None:
         elif not token.startswith("-"):
             requirements.append(token)
     return requirements, options
+
+
+def test_ci_and_dev_use_the_same_notebook_aware_ruff() -> None:
+    """Ruff 0.5 skips notebooks, and 0.6 still flags obsolete rules."""
+    dev = _pyproject()["project"]["optional-dependencies"]["dev"]
+    ruff = _requirement("ruff", dev)
+    assert not ruff.specifier.contains("0.5.7")
+    assert not ruff.specifier.contains("0.6.0")
+    assert ruff.specifier.contains("0.16.10")
+    requirements = [
+        req
+        for command in _workflow_jobs()["lint"]
+        if (install := _pip_install(command)) is not None
+        for req in install[0]
+    ]
+    assert _requirement("ruff", requirements) == ruff
 
 
 def _installs_train_extra(command: str) -> bool:
