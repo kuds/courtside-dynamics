@@ -5,7 +5,7 @@ import pytest
 from courtside_dynamics.envs._paddle_court import scripted_ground_opponent
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide
-from tools.paddle_control_check import _episode
+from courtside_dynamics.experiments.reward_ledger import audit_episode
 
 
 @pytest.mark.parametrize(("horizon", "confirmed"), [(100, 0), (220, 1)])
@@ -14,7 +14,7 @@ def test_receiving_point_keeps_a_legal_hit_across_partial_timeout(horizon, confi
     with PaddleTennisEnv(
         episode_len=horizon, contact_shaping=0.25, reach_shaping=0.25
     ) as env:
-        episode = _episode(env, scripted_ground_opponent, 1000, CourtSide.B)
+        episode = audit_episode(env, scripted_ground_opponent, 1000, CourtSide.B)
     assert episode["partial"] == 1
     assert episode["faults"] == 0
     assert episode["points"] == [
@@ -48,4 +48,4 @@ def test_control_check_refuses_a_corrupt_ledger_even_with_correct_return(
 
         monkeypatch.setattr(env, "step", bad_step)
         with pytest.raises(ValueError, match="seed 1000 step 1"):
-            _episode(env, scripted_ground_opponent, 1000, CourtSide.A)
+            audit_episode(env, scripted_ground_opponent, 1000, CourtSide.A)
