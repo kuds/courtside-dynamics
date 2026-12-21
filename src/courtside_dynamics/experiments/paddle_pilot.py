@@ -148,11 +148,9 @@ def _block(name: str) -> tuple[int, int]:
 
 def _analyze(name: str, diagnosis: dict[str, Any]) -> dict[str, Any]:
     episodes = diagnosis["episode_records"]
-    if name not in serve_analysis.JOBS:
-        return analyze(name, episodes)
-    result = serve_analysis.analyze_job(name, episodes)
-    if result["first_returns"] != diagnosis["first_returns"]:
-        raise ValueError("first-return summary disagrees with point records")
+    analyzer = serve_analysis.analyze_job if name in serve_analysis.JOBS else analyze
+    result = analyzer(name, episodes)
+    pilot_analysis.check_diagnosis(diagnosis, result, _block(name))
     return result
 
 
@@ -255,26 +253,9 @@ def _result(
         or fresh["normalizer"] != saved.normalizer_sha256
         or diagnosis["run_id"] != saved.run_id
         or diagnosis["step"] != saved.step
-        or diagnosis["mode"] != "continuous"
-        or diagnosis["points_per_episode"] is not None
-        or diagnosis["episodes"] != EPISODES
-        or diagnosis["seed_start"] != _block(name)[0]
-        or diagnosis["seed_stop"] != _block(name)[1] + 1
-        or diagnosis["metrics"]["unsafe_terminations"]
     ):
         raise ValueError("fresh report disagrees with the selected checkpoint or task")
     analysis = _analyze(name, diagnosis)
-    metrics = diagnosis["metrics"]
-    for side in ("receiving", "serving"):
-        split = analysis[side]
-        if (
-            split["points"] != metrics[f"{side}_points"]
-            or split["partial_points"] != metrics[f"{side}_partial_points"]
-            or any(
-                split[k]["count"] != metrics[f"{k}_{side}_count"] for k in ("k1", "k2")
-            )
-        ):
-            raise ValueError("fresh point totals disagree with the diagnosis ledger")
     if verified is not None:
         verified[name] = diagnosis["episode_records"]
     result.update(

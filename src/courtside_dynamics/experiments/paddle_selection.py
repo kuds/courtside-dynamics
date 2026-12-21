@@ -210,7 +210,7 @@ def _recorded(rows: list[Row], step: int) -> Batch:
     raise ValueError(f"missing paired confirmation at {step}")
 
 
-def _fresh_records(root: Path, name: str, step: int) -> list[Row]:
+def _diagnosis(root: Path, name: str, step: int) -> Row:
     fresh = records.read_json_object(root / "fresh" / f"{name}-{step}.json")
     diagnosis = fresh["diagnosis"]
     train = EVIDENCE / name / "train"
@@ -224,7 +224,7 @@ def _fresh_records(root: Path, name: str, step: int) -> list[Row]:
         != entries[f"snapshots/{snapshots.normalizer_file_name(step)}"][1]
     ):
         raise ValueError(f"{name} fresh data does not match selected snapshot {step}")
-    return diagnosis["episode_records"]
+    return diagnosis
 
 
 def _report(root: Path) -> Row:
@@ -257,12 +257,16 @@ def _report(root: Path) -> Row:
     if {p.name for p in (root / "fresh").iterdir()} != paths:
         raise ValueError("unexpected fresh measurements")
     for name, job in results.items():
-        steps = job["selected"]
+        diagnoses = {
+            arm: _diagnosis(root, name, step) for arm, step in job["selected"].items()
+        }
         job["analysis"] = serve_analysis.compare_checkpoints(
-            _fresh_records(root, name, steps["reward"]),
-            _fresh_records(root, name, steps["returns"]),
+            diagnoses["reward"]["episode_records"],
+            diagnoses["returns"]["episode_records"],
             seed_start=FRESH[name][0],
         )
+        for arm, diagnosis in diagnoses.items():
+            pilot_analysis.check_diagnosis(diagnosis, job["analysis"][arm], FRESH[name])
     return {
         "plan_sha256": plan["sha256"],
         "selection_sha256": records.sha256_file(root / "selection.json"),
