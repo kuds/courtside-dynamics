@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import dataclasses
+import math
 import os
 import platform
 import tempfile
@@ -12,23 +13,20 @@ from typing import Any
 from zipfile import ZipFile
 
 import numpy as np
+from gymnasium import Wrapper
 from stable_baselines3.common.callbacks import BaseCallback
 
 from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-from courtside_dynamics.experiments import records
+from courtside_dynamics.experiments import pilot_analysis, records
 from courtside_dynamics.experiments.harness import run_artifacts
 from courtside_dynamics.experiments.pilot_analysis import (
     BENCHMARK,
-    BOOTSTRAP_DRAWS,
-    BOOTSTRAP_SEED,
     BUDGET,
     EPISODES,
     EVAL_FREQ,
     FRESH,
     HORIZON,
     JOBS,
-    PILOT_BAR,
-    REPLICATION_BAR,
 )
 from courtside_dynamics.experiments.protocols import from_train_config, protocol_for_run
 from courtside_dynamics.experiments.select import (
@@ -41,10 +39,35 @@ from courtside_dynamics.seed_ledger import PPO_FRESH_BLOCKS, validate_seed_range
 from courtside_dynamics.training.artifacts import write_run_config
 from courtside_dynamics.training.train import TrainConfig, resolve_seed_plan
 
-SCHEMA = "paddle-ppo-pilot/1"
+SCHEMA = "paddle-ppo-pilot/2"
 TRACE = "reports/pilot_selection.json"
 KEYS = ("episode_rally_returns_a_ep_mean", "success_rate", "episode_reward_mean")
-SAFETY = ("episode_length", "term_nonfinite_ep_mean", "rew_unsafe_ep_sum_mean")
+FIRST_SERVE = "initial_serve_side_is_policy_ep_mean"
+SAFETY = (
+    "episode_length",
+    "term_nonfinite_ep_mean",
+    "rew_unsafe_ep_sum_mean",
+    FIRST_SERVE,
+)
+SERVERS = "ab"
+
+
+class AlternateFirstServe(Wrapper):
+    """Training-only reset schedule independent of in-episode relaunches."""
+
+    _episode = 0
+
+    def reset(self, *, seed=None, options=None):
+        if seed is not None:
+            self._episode = 0
+        if options and "serve_side" in options:
+            raise ValueError("training first serves already follow a fixed schedule")
+        first = SERVERS[self._episode % len(SERVERS)]
+        observation, info = self.env.reset(
+            seed=seed, options={**(options or {}), "serve_side": first}
+        )
+        self._episode += 1
+        return observation, info
 
 
 def budget(name: str) -> int:
@@ -127,6 +150,12 @@ def registration() -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as temporary:
         profile = _profile(records.read_json_object(write_run_config(cfg, temporary)))
     protocol = from_train_config(cfg, id="pilot")
+    if profile["comparability_key"]["eval_protocol"] != {
+        "id": "paddle-npoint@v4",
+        "device": "cpu",
+        "fingerprint": protocol.fingerprint,
+    }:
+        raise ValueError("pilot requires paddle-npoint@v4 with pinned CPU numerics")
     if (
         profile["env"].get("task_id") != "paddle-tennis-ground/2"
         or profile["env"].get("observation_id") != "paddle-world-spin/2"
@@ -152,6 +181,9 @@ def registration() -> dict[str, Any]:
         or profile["env"]["constructor_kwargs"]["contact_shaping"] != 0.25
         or profile["env"]["constructor_kwargs"]["reach_shaping"] != 0.25
         or profile["env"]["constructor_kwargs"]["drill_fraction"] != 0
+        or profile["env"]["constructor_kwargs"]["volley_rule"] != "fault"
+        or cfg.success_threshold != 1.0
+        or cfg.n_eval_episodes != EPISODES
         or cfg.model_kwargs["device"] != "cpu"
         or cfg.n_envs * cfg.model_kwargs["n_steps"] != 8192
         or cfg.warm_start is not None
@@ -198,14 +230,16 @@ def registration() -> dict[str, Any]:
         "protocol_fingerprint": protocol.fingerprint,
         "jobs": jobs,
         "analysis": {
-            "pilot_receiving_k1": PILOT_BAR,
+            "episodes": pilot_analysis.EPISODES,
+            "horizon": pilot_analysis.HORIZON,
+            "pilot_receiving_k1": pilot_analysis.PILOT_BAR,
             "pilot_passes": 2,
             "pilot_max_seeds": 3,
-            "replication_receiving_k2": REPLICATION_BAR,
+            "replication_receiving_k2": pilot_analysis.REPLICATION_BAR,
             "replication_passes": 3,
             "partial_points_included": True,
             "evaluation_first_serve_order": ["A", "B"],
-            "training_serve_order": "alternate by point",
+            "training_first_serve_order": list(SERVERS.upper()),
             "receiving_denominator": "all points served by B",
             "numerator": "points with at least k legal A hits",
             "failure": "pause on unsafe, incomplete or unverifiable evidence",
@@ -213,8 +247,8 @@ def registration() -> dict[str, Any]:
             "acceptance": "inclusive point estimates for each seed",
             "scale_automatically": False,
             "cluster": "episode",
-            "bootstrap_draws": BOOTSTRAP_DRAWS,
-            "bootstrap_seed": BOOTSTRAP_SEED,
+            "bootstrap_draws": pilot_analysis.BOOTSTRAP_DRAWS,
+            "bootstrap_seed": pilot_analysis.BOOTSTRAP_SEED,
             "interval": [0.025, 0.975],
         },
     }
@@ -236,8 +270,20 @@ def _check_batch(metrics: dict[str, float]) -> None:
         metrics["episode_length"] != HORIZON
         or metrics["term_nonfinite_ep_mean"] != 0
         or metrics["rew_unsafe_ep_sum_mean"] != 0
+        or metrics[FIRST_SERVE] != 0.5
     ):
         raise ValueError("unsafe or incomplete evaluation batch")
+
+
+def _check_closing(row: dict[str, Any]) -> None:
+    if (
+        row["length"] != HORIZON
+        or row["term_timeout"] != 1
+        or row["truncated"] is not True
+        or row["term_nonfinite"] != 0
+        or row["rew_unsafe"] != 0
+    ):
+        raise ValueError("unsafe or incomplete closing evaluation")
 
 
 class PilotRecorder(BaseCallback):
@@ -246,7 +292,12 @@ class PilotRecorder(BaseCallback):
     def __init__(self, directory: Path, plan_digest: str):
         super().__init__()
         self.path = directory / TRACE
-        self.trace: dict[str, Any] = {"plan_sha256": plan_digest, "measurements": []}
+        self.trace: dict[str, Any] = {
+            "plan_sha256": plan_digest,
+            "measurements": [],
+            "closing_episodes": [],
+            "training_first_serves": [],
+        }
 
     def _on_training_start(self) -> None:
         [self.evaluator] = [
@@ -256,11 +307,24 @@ class PilotRecorder(BaseCallback):
         ]
 
     def _on_step(self) -> bool:
-        if any(
-            info["term_nonfinite"] or info["rew_unsafe"]
-            for info in self.locals["infos"]
-        ):
-            raise ValueError(f"unsafe training point at step {self.num_timesteps}")
+        episode, offset = divmod(self.n_calls - 1, HORIZON)
+        first = SERVERS[episode % len(SERVERS)]
+        servers = []
+        for info, done in zip(self.locals["infos"], self.locals["dones"], strict=True):
+            if (
+                info["term_nonfinite"]
+                or info["rew_unsafe"]
+                or bool(done) != (offset == HORIZON - 1)
+            ):
+                raise ValueError(
+                    f"unsafe or short training episode at step {self.num_timesteps}"
+                )
+            if offset == 0:
+                if info["initial_serve_side_is_policy"] != int(first == "a"):
+                    raise ValueError("unexpected first training serve")
+                servers.append(first)
+        if offset == 0:
+            self.trace["training_first_serves"].append("".join(servers))
         if self.num_timesteps % EVAL_FREQ:
             return True
         main = self.evaluator.last_metrics
@@ -285,6 +349,22 @@ class PilotRecorder(BaseCallback):
         )
         records.write_json_atomic(self.path, self.trace)
         return True
+
+    def closing_step(self, state: dict[str, Any], _: dict[str, Any]) -> None:
+        """Record every terminal outcome, including unsafe endings at the horizon."""
+        info = state["info"]
+        if not (state["done"] or info["term_nonfinite"] or info["rew_unsafe"]):
+            return
+        row = {
+            "length": int(state["current_lengths"][state["i"]]),
+            "term_nonfinite": float(info["term_nonfinite"]),
+            "rew_unsafe": float(info["rew_unsafe"]),
+            "term_timeout": float(info["term_timeout"]),
+            "truncated": bool(info["TimeLimit.truncated"]),
+        }
+        self.trace["closing_episodes"].append(row)
+        records.write_json_atomic(self.path, self.trace)
+        _check_closing(row)
 
     def _on_training_end(self) -> None:
         self.trace["final"] = _updates(self.model)
@@ -349,6 +429,17 @@ def verify_training(
         != records.canonical_sha256(expected["seeds"])
     ):
         raise ValueError("training did not meet the frozen settings or budget")
+    closing = trace["closing_episodes"]
+    if len(closing) != EPISODES:
+        raise ValueError("missing closing evaluation episodes")
+    for outcome in closing:
+        _check_closing(outcome)
+    workers = config["train_config"]["n_envs"]
+    if trace["training_first_serves"] != [
+        SERVERS[i % len(SERVERS)] * workers
+        for i in range(math.ceil(expected["steps"] / (HORIZON * workers)))
+    ]:
+        raise ValueError("training first serve evidence disagrees with schedule")
     steps = list(range(EVAL_FREQ, expected["steps"] + 1, EVAL_FREQ))
     artifacts, problems = run_artifacts(directory, ("snapshots",))
     rows = trace["measurements"]
@@ -432,7 +523,18 @@ def verify_training(
         - clock["periodic_eval_seconds"]
         - clock["closing_eval_seconds"]
     )
+    if any(
+        not math.isfinite(value) or value < 0
+        for value in (
+            clock["total_seconds"],
+            clock["periodic_eval_seconds"],
+            clock["closing_eval_seconds"],
+            training_time,
+        )
+    ):
+        raise ValueError("invalid training or evaluation duration")
     return saved, {
+        "closing_episodes": len(closing),
         "run_id": saved.run_id,
         "training_seed": expected["seeds"]["trainer"],
         "training_steps": expected["steps"],

@@ -23,8 +23,9 @@ python -m "$pilot" report "$study"
 Before training, archive `plan.json` and its printed digest. It commits to
 the hardware and thread settings, software versions, package source digest,
 resolved training and evaluation settings, protocol, seed allocation, selection
-rule and analysis. A launch recomputes and compares the commitment. Preserve
-the environment and producing revision for all jobs.
+rule and analysis. The pilot requires the registered CPU protocol with
+pinned numerics. Every launch recomputes and compares the entire commitment.
+Preserve the environment and producing revision for all jobs.
 
 The separate benchmark measures four PPO rollouts and one complete
 selection cycle with paired confirmation, followed by the trainer's
@@ -54,10 +55,12 @@ python -m "$pilot" report "$study"
 
 For each further job listed under `eligible`, run
 `python -m "$pilot" run "$study" JOB` and repeat the report command.
-Each job claims a directory once. Never recreate a study to reroll an
-unfavorable result. A process killed before it can record a failure leaves
-a running directory. Investigate that attempt and preserve the partial
-artifacts. It cannot qualify a later stage.
+Each job claims a directory once. Keep its matching `*.attempt.json`
+marker at the study root. Renaming a job or losing its directory triggers
+review. Never recreate a study to reroll an unfavorable result. A missing
+receipt requires a live local worker on the original POSIX host. Investigate
+any interrupted attempt and preserve its partial artifacts. It cannot
+qualify a later stage.
 
 | Job | Training seed | Fresh block, inclusive |
 |---|---:|---|
@@ -81,8 +84,13 @@ diagnosis only.
 Each full job uses the PaddleTennis PPO CPU profile in `plan.json` for
 120 rollouts of 8 × 1,024 steps, or 983,040 transitions. Two initial
 jobs cost 1,966,080 training transitions. Training keeps contact and reach
-shaping at 0.25 each and alternates the server by point. Patience and degeneracy stops are disabled. Unsafe
-training or scheduled evaluation evidence pauses the experiment.
+shaping at 0.25 each. Each training worker starts episode one with A
+serving, then alternates the first server by episode. The pilot sets this
+at reset, independently of the number of points in the previous episode.
+Points within each episode retain the regular alternating serve rule.
+Patience and degeneracy stops are disabled. The pilot checks actual first
+serves on every worker and verifies the half A, half B split on every
+selection and confirmation batch.
 
 Every 32,768 transitions, score 30 continuous 1,500-step episodes under
 `paddle-npoint@v4` with drills and shaping off. First serves alternate A
@@ -96,20 +104,33 @@ qualifying challenger against the incumbent on the separate paired block.
 Save every evaluated policy, normalizer, PPO epoch count and Adam step
 count. Verify both the training manifest and the selection replay before
 opening the selected checkpoint's fresh block. The trainer's closing
-evaluation uses the later final update and contributes only to timing.
+evaluation uses the later final update. It records episode lengths, timeout
+and truncation flags, unsafe penalties and nonfinite endings. Any short or
+unsafe episode pauses the experiment, including a fault on the final step.
+Closing rewards play no part in selection or the learning decision.
 Fresh scoring runs deterministic CPU inference with the selected normalizer
 on 30 new episodes under the same task and serve schedule.
 
 ## Read the decision
 
-`report` rechecks the training files and fresh evidence without rerolling
+`report` checks the plan against the current package digest, recipe, protocol,
+seeds, budgets, selection and analysis rules before determining eligibility.
+It then verifies the training files and fresh evidence without rerolling
 episodes. It writes a short recommendation to `report.md` and complete
 per-job details to `report.json`. Archive these with the plan, job
 receipts, `fresh.json` point and shot evidence, and each `train/` directory.
 The latter includes `sync_manifest.json`, `run_record.json` and
-`reports/pilot_selection.json`. Reported job seconds sum recorded attempts,
-including failures with timing. Simultaneous attempts overlap. Training
-and overhead exclude periodic and closing evaluations.
+`reports/pilot_selection.json`. Reported job seconds sum known timings,
+including failed or invalid attempts with an intact time record. Missing
+timings are listed, so the sum is a lower bound. Simultaneous attempts
+overlap. Training and overhead exclude periodic and closing evaluations.
+
+For a read-only audit, use `python -m "$pilot" report "$study" --read-only`.
+This prints JSON without writing to the archive. Reviewers can use another
+host or Git commit with the same package content, dependency versions and
+pinned CPU settings. All saved training provenance is still checked against
+the original plan. Eligible jobs may only launch under the original full
+commitment.
 
 For receiving, pool every B-served point across the run, including partial
 points. The k=1 numerator counts points with at least one legal A hit.

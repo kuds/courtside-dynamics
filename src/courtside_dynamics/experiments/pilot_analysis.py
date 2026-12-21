@@ -184,7 +184,7 @@ def summary(report: Mapping[str, Any]) -> str:
         "",
         f"Frozen plan `{report['plan_sha256']}`",
         "",
-        f"Recorded time across attempts is {report['reported_job_seconds'] / 3600:.3f} job hours. Concurrent jobs overlap.",
+        f"Recorded time across attempts is at least {report['reported_job_seconds'] / 3600:.3f} job hours. Concurrent jobs overlap.",
         "",
         "| Job | Status | Seed | Selected step | Adam steps | Confirmations | Job seconds |",
         "|---|---|---:|---:|---:|---:|---:|",
@@ -198,6 +198,19 @@ def summary(report: Mapping[str, Any]) -> str:
     for name, row in report["jobs"].items():
         if "reason" in row:
             lines.extend(("", f"**{name}** {row['reason']}"))
+    if report["unexpected_attempts"]:
+        lines.extend(
+            (
+                "",
+                "Unregistered attempts include "
+                + ", ".join(report["unexpected_attempts"])
+                + ".",
+            )
+        )
+    if report["missing_timing"]:
+        lines.extend(
+            ("", "Time is unavailable for " + ", ".join(report["missing_timing"]) + ".")
+        )
     lines.extend(
         (
             "",

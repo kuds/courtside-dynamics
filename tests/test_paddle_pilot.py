@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from courtside_dynamics import numerics
 from courtside_dynamics.experiments import paddle_pilot as cli
 from courtside_dynamics.experiments import pilot_analysis as pa
 from courtside_dynamics.experiments import pilot_training as pt
@@ -29,9 +31,14 @@ def test_registration_pins_protocol_and_all_allocations(monkeypatch):
         patch.setattr(pt, "_profile", invalid_profile)
         with pytest.raises(ValueError, match="corrected"):
             pt.registration()
+    with monkeypatch.context() as patch:
+        patch.setattr(numerics, "cpu_numerics_problem", lambda: "unpinned")
+        with pytest.raises(ValueError, match="pinned CPU"):
+            pt.registration()
     plan = pt.registration()
     assert plan["profile"]["env"]["task_id"] == "paddle-tennis-ground/2"
     assert plan["profile"]["env"]["observation_id"] == "paddle-world-spin/2"
+    assert plan["analysis"]["training_first_serve_order"] == ["A", "B"]
     assert plan["analysis"]["pilot_receiving_k1"] == 0.5
     assert plan["analysis"]["replication_receiving_k2"] == 0.1
     assert records.canonical_sha256(plan) == records.canonical_sha256(pt.registration())
@@ -191,7 +198,9 @@ def test_replay_requires_paired_confirmation_only_on_improvement():
     rule = pt.SelectionRule(pt.KEYS, (1 / 60, 1 / 60, 0.25), confirm=True)
 
     def batch(score):
-        return dict(zip((*pt.KEYS, *pt.SAFETY), (score, 0, 0, 1500, 0, 0), strict=True))
+        return dict(
+            zip((*pt.KEYS, *pt.SAFETY), (score, 0, 0, 1500, 0, 0, 0.5), strict=True)
+        )
 
     rows = [
         {"step": 1, "standard": batch(1), "confirmation": batch(2)},
@@ -199,6 +208,10 @@ def test_replay_requires_paired_confirmation_only_on_improvement():
         {"step": 3, "standard": batch(1), "confirmation": None},
     ]
     assert pt._replay(rows, rule).step == 1
+    rows[0]["confirmation"][pt.FIRST_SERVE] = 1
+    with pytest.raises(ValueError, match="unsafe or incomplete"):
+        pt._replay(rows, rule)
+    rows[0]["confirmation"][pt.FIRST_SERVE] = 0.5
     rows[1]["confirmation"] = batch(3)
     assert pt._replay(rows, rule).step == 2
     rows[2]["confirmation"] = batch(10)
@@ -218,8 +231,8 @@ def test_small_real_ppo_jobs_and_evidence_replay(tmp_path, monkeypatch):
     for module in (pa, pt, cli):
         monkeypatch.setattr(module, "EPISODES", 2)
     monkeypatch.setattr(pt, "EVAL_FREQ", 128)
-    monkeypatch.setattr(pt, "HORIZON", 80)
-    monkeypatch.setattr(pa, "HORIZON", 80)
+    monkeypatch.setattr(pt, "HORIZON", 16)
+    monkeypatch.setattr(pa, "HORIZON", 16)
     monkeypatch.setitem(pa.FRESH, "pilot-1", (42_000_000, 42_000_001))
 
     def toy(name, directory):
@@ -235,9 +248,9 @@ def test_small_real_ppo_jobs_and_evidence_replay(tmp_path, monkeypatch):
             "batch_size": 64,
             "device": "cpu",
         }
-        cfg.env_fn = make_env_fn("PaddleTennis", env_overrides={"episode_len": 80})
+        cfg.env_fn = make_env_fn("PaddleTennis", env_overrides={"episode_len": 16})
         cfg.eval_env_fn = make_eval_env_fn(
-            "PaddleTennis", env_overrides={"episode_len": 80}
+            "PaddleTennis", env_overrides={"episode_len": 16}
         )
         return cfg
 
@@ -245,6 +258,7 @@ def test_small_real_ppo_jobs_and_evidence_replay(tmp_path, monkeypatch):
     profile = pt._profile(records.read_json_object(pt.write_run_config(cfg, tmp_path)))
     plan = {
         "schema": pt.SCHEMA,
+        "hardware": {},
         "jobs": {
             name: {
                 "steps": 256,
@@ -278,6 +292,7 @@ def test_small_real_ppo_jobs_and_evidence_replay(tmp_path, monkeypatch):
     assert estimate["every_confirmation"] > estimate["one_confirmation"] > 0
     result = report["jobs"]["pilot-1"]
     assert result["evaluations"] == 2
+    assert result["closing_episodes"] == 2
     assert result["confirmations"] >= 1
     assert result["selected"]["optimizer_steps"] < result["final"]["optimizer_steps"]
     assert result["seconds"]["periodic_eval_seconds"] > 0
@@ -287,14 +302,26 @@ def test_small_real_ppo_jobs_and_evidence_replay(tmp_path, monkeypatch):
     assert result["analysis"]["serving"]["points"] >= 1
     assert result["fresh_seconds"] > 0
     assert report["reported_job_seconds"] > result["job_seconds"]
+    cost = report["reported_job_seconds"]
     (root / "pilot-1/fresh.json").write_text("{}")
-    (root / "benchmark/train" / pt.TRACE).write_text("{}")
+    # Even with a freshly generated file manifest, the verifier must reject
+    # an unsafe episode that made it to the last closing step.
+    benchmark = root / "benchmark/train"
+    evidence = records.read_json_object(benchmark / pt.TRACE)
+    assert evidence["training_first_serves"] == ["a" * 8, "b" * 8]
+    assert [ep["length"] for ep in evidence["closing_episodes"]] == [16, 16]
+    evidence["closing_episodes"][-1]["term_nonfinite"] = 1.0
+    records.write_json_atomic(benchmark / pt.TRACE, evidence)
+    records.write_sync_manifest(benchmark, run_id=report["jobs"]["benchmark"]["run_id"])
     assert cli.main(["report", str(root)]) == 2
     report = records.read_json_object(root / "report.json")
     assert report["decision"] == "REVIEW"
     assert report["eligible"] == []
     assert report["jobs"]["benchmark"]["status"] == "INVALID"
+    assert "closing evaluation" in report["jobs"]["benchmark"]["reason"]
     assert report["jobs"]["pilot-1"]["status"] == "INVALID"
+    assert report["reported_job_seconds"] == cost
+    assert report["missing_timing"] == []
     (root / "plan.json").write_text('{"registration":{"schema":"invalid"}}')
     with pytest.raises(ValueError, match="damaged"):
         cli.main(["report", str(root)])
@@ -303,13 +330,14 @@ def test_small_real_ppo_jobs_and_evidence_replay(tmp_path, monkeypatch):
 def test_failed_attempt_blocks_subsequent_jobs_and_preserves_cost(
     tmp_path, monkeypatch
 ):
-    plan = {"schema": pt.SCHEMA}
+    plan = {"schema": pt.SCHEMA, "hardware": {}, "profile": {"git_sha": None}}
 
-    def fail(_):
+    def fail(_, **hooks):
         raise RuntimeError("unsafe training point")
 
     monkeypatch.setattr(cli, "registration", lambda: plan)
     monkeypatch.setattr(cli, "train", fail)
+    cli.freeze(tmp_path)
     with pytest.raises(RuntimeError, match="unsafe"):
         cli.launch(tmp_path, plan, "benchmark")
     report = cli.report(tmp_path, plan)
@@ -319,3 +347,105 @@ def test_failed_attempt_blocks_subsequent_jobs_and_preserves_cost(
     assert report["reported_job_seconds"] >= 0
     with pytest.raises(ValueError, match="eligible"):
         cli.launch(tmp_path, plan, "benchmark")
+
+    (tmp_path / "benchmark").rename(tmp_path / "renamed")
+    moved = cli.report(tmp_path, plan)
+    assert moved["decision"] == "REVIEW"
+    assert moved["eligible"] == []
+    assert moved["unexpected_attempts"] == ["renamed"]
+    assert moved["missing_timing"] == ["benchmark"]
+
+
+def test_report_checks_original_source_analysis_and_schedule_before_deciding(
+    tmp_path, monkeypatch
+):
+    cli.freeze(tmp_path)
+    plan = cli._read_plan(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(pa, "PILOT_BAR", 0.1)
+        with pytest.raises(ValueError, match="differ from plan"):
+            cli.report(tmp_path, plan)
+    for path in (
+        ("source_sha256",),
+        ("analysis", "replication_receiving_k2"),
+        ("selection_rule_version",),
+        ("protocol_fingerprint",),
+        ("jobs", "pilot-1", "seeds", "trainer"),
+        ("jobs", "pilot-2", "steps"),
+        ("jobs", "replication-1", "fresh_inclusive"),
+    ):
+        modified = copy.deepcopy(plan)
+        value = modified
+        for key in path[:-1]:
+            value = value[key]
+        value[path[-1]] = "changed"
+        with monkeypatch.context() as patch:
+            patch.setattr(cli, "registration", lambda candidate=modified: candidate)
+            with pytest.raises(ValueError, match="differ from plan"):
+                cli.report(tmp_path, plan)
+    # Reporting from a clean copy of the same package is portable. Launching
+    # a job against a different revision or host is not.
+    reader = copy.deepcopy(plan)
+    reader["hardware"]["logical_cpus"] = 12345
+    reader["profile"]["git_sha"] = "different commit, identical content"
+    with monkeypatch.context() as patch:
+        patch.setattr(cli, "registration", lambda: reader)
+        assert cli.main(["report", str(tmp_path), "--read-only"]) == 0
+        assert [p.name for p in tmp_path.iterdir()] == ["plan.json"]
+        with pytest.raises(ValueError, match="differ from plan"):
+            cli.launch(tmp_path, plan, "benchmark")
+    # Changing the stored plan and recalculating its own digest cannot alter
+    # the supported launch or decision rules.
+    altered = copy.deepcopy(plan)
+    altered["analysis"]["bootstrap_seed"] = 42
+    records.write_json_atomic(
+        tmp_path / "plan.json",
+        {"registration": altered, "sha256": records.canonical_sha256(altered)},
+    )
+    with pytest.raises(ValueError, match="disagrees with the frozen"):
+        cli.report(tmp_path, plan)
+    with pytest.raises(ValueError, match="differ from plan"):
+        cli.main(["report", str(tmp_path)])
+
+
+def test_training_first_serve_alternates_independently_of_point_relaunches():
+    env = pt.AlternateFirstServe(
+        make_env_fn("PaddleTennis", env_overrides={"episode_len": 680})()
+    )
+    try:
+        _, initial = env.reset(seed=43_098_714)
+        assert initial["serve_side"] == "a"
+        for _ in range(680):
+            _, _, terminated, truncated, info = env.step(np.zeros(3))
+        assert truncated and not terminated
+        assert info["points_played"] == 3
+        assert info["initial_serve_side_is_policy"] == 1
+        assert env.unwrapped._next_serving_side.label == "a"
+        assert env.reset()[1]["serve_side"] == "b"
+        assert env.reset()[1]["serve_side"] == "a"
+        assert env.reset(seed=43_098_715)[1]["serve_side"] == "a"
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize(("length", "unsafe"), [(1499, False), (1500, True)])
+def test_closing_callback_persists_and_rejects_short_or_unsafe_endings(
+    tmp_path, length, unsafe
+):
+    recorder = pt.PilotRecorder(tmp_path, "test")
+    state = {
+        "done": True,
+        "i": 0,
+        "current_lengths": [length],
+        "info": {
+            "term_nonfinite": unsafe,
+            "term_timeout": True,
+            "TimeLimit.truncated": True,
+            "rew_unsafe": -2.0 if unsafe else 0.0,
+        },
+    }
+    with pytest.raises(ValueError, match="closing evaluation"):
+        recorder.closing_step(state, {})
+    evidence = records.read_json_object(tmp_path / pt.TRACE)["closing_episodes"]
+    assert evidence[0]["length"] == length
+    assert evidence[0]["term_nonfinite"] == float(unsafe)
