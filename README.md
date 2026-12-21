@@ -459,15 +459,57 @@ check it, and a mismatch means "declare it", never "re-record it":
    It runs by hand only; in CI, `tests/test_trainer_digest.py` covers
    its hashing, not the jobs.
 
-Before a merge that touches the envs or training, run all three by
-hand; CI covers only gate 1's CI set and gate 2:
+Before merging an environment or training change, run the full checks on a
+clean checkout with the train and dev extras installed. Set `BASE_REF` to the
+full SHA of the pre-change commit. Choose a fresh directory outside the
+checkout for the logs and reports.
 
 ```bash
-OMP_NUM_THREADS=1 python tools/golden_digest.py           # gate 1, CI set (~45 s)
-OMP_NUM_THREADS=1 python tools/golden_digest.py --full    # gate 1, full set (~3.5 min)
-python tools/recipe_snapshot.py                            # gate 2
-python tools/trainer_digest.py --base main                 # gate 3 (~2 min)
-python -m mypy                                             # the typecheck, as CI runs it
+python tools/verify_refactor.py --base "${BASE_REF:?Set the pre-change commit}" \
+    --out "$(mktemp -d)/verification"
+```
+
+This runs Ruff, mypy, pytest (including the CI streams), the full streams,
+the recipe snapshot and the trainer comparison. It pins OpenMP, MKL and
+OpenBLAS to one thread and imports the checkout's own `src/`. Inspect
+`verification.json` for revisions, dependency versions, commands, timings and
+differences. `trainer.json` retains each component's unabridged value for both
+revisions. A changed snapshot fails verification even when the new code agrees
+with its new snapshot.
+
+For an intentional change, document the version boundary in `CHANGELOG.md`
+and `docs/DECISIONS.md`. Review the changed rows against the old fixtures.
+Pass `--expected path/to/declaration.json` using this structure, substituting
+the actual revision, reason and values.
+
+```json
+{
+  "base": "<40-character commit SHA>",
+  "reason": "<task version and decision record>",
+  "changes": {
+    "env/full/<case>": {"before": "<old row SHA-256>", "after": "<new row SHA-256>"}
+  }
+}
+```
+
+The declaration must match every entry in `verification.json`'s `changes`.
+Keys identify `env/ci/<case>`, `env/full/<case>`, `recipe/<resolution>`,
+`trainer/<job>/<component>` or an environment or recipe format change. Snapshot
+values hash the complete row as sorted, compact JSON. Trainer values and
+format tags are literal. An absent value is `null`. Unexpected, missing or
+different values fail the check. A declaration cannot excuse a failed job,
+a failed artifact check or a live stream that disagrees with its snapshot.
+The verifier never rewrites a fixture. Run the separate wheel and rendering
+smoke tests before releasing.
+
+To investigate a single failure, rerun its check directly.
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python tools/golden_digest.py                         # CI streams
+python tools/golden_digest.py --full                  # full streams
+python tools/recipe_snapshot.py
+python tools/trainer_digest.py --base "${BASE_REF:?Set the pre-change commit}"
 ```
 
 Run mypy the way CI's typecheck job does: `python -m mypy`, in an
