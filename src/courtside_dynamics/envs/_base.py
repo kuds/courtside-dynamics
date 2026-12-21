@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import mujoco
 import numpy as np
 from gymnasium import Env, spec
 from gymnasium.envs.mujoco import MujocoEnv
@@ -247,12 +248,31 @@ class CourtsideMujocoEnv(MujocoEnv):
         return observation
 
     def _noisy_init_state(
-        self, noise: float = 0.01
+        self, noise: float = 0.01, *, respect_joint_limits: bool = False
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Return ``(qpos, qvel)``: the model keyframe plus uniform noise."""
-        qpos = self.init_qpos + self.np_random.uniform(
-            size=self.model.nq, low=-noise, high=noise
-        )
+        """Perturb the keyframe, optionally sampling legal joint positions.
+
+        Intersect the noise interval with the compiled hinge and slider
+        ranges before sampling. Clipping a draw would put excess mass on
+        the stops, particularly when the initial position is a limit.
+        """
+        if respect_joint_limits:
+            lower = self.init_qpos - noise
+            upper = self.init_qpos + noise
+            scalar = np.isin(
+                self.model.jnt_type,
+                [mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE],
+            )
+            for joint in np.flatnonzero(scalar & self.model.jnt_limited):
+                address = self.model.jnt_qposadr[joint]
+                lo, hi = self.model.jnt_range[joint]
+                lower[address] = max(lower[address], lo)
+                upper[address] = min(upper[address], hi)
+            qpos = self.np_random.uniform(low=lower, high=upper)
+        else:
+            qpos = self.init_qpos + self.np_random.uniform(
+                size=self.model.nq, low=-noise, high=noise
+            )
         qvel = self.init_qvel + self.np_random.uniform(
             size=self.model.nv, low=-noise, high=noise
         )

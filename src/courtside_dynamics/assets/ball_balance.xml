@@ -1,4 +1,7 @@
 <mujoco model="ball_balance">
+  <!-- Preserve the historical hinge limits of ±0.25 degrees. MuJoCo
+       exposes the compiled ranges in radians to the reset sampler. -->
+  <compiler angle="degree" />
   <asset>
     <texture name="grid" type="2d" builtin="checker" rgb1=".1 .2 .3"
      rgb2=".2 .3 .4" width="300" height="300" mark="none"/>

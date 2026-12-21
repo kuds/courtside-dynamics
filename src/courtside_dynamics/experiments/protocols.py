@@ -1051,7 +1051,7 @@ def _paddle_npoint_v4() -> EvalProtocol:
 #: Recipe -> the protocol of its in-loop selection evaluation. The
 #: performance-gated recipes (:data:`GATED_RECIPES`) have none.
 RECIPE_PROTOCOLS: dict[str, str] = {
-    "BallBalance": "ball-balance-inloop@v1",
+    "BallBalance": "ball-balance-inloop@v2",
     "BallBounce": "ball-bounce-inloop@v2",
     "HumanoidTennisCoopSmoke": "humanoid-tennis-coop-smoke-inloop@v1",
     "HumanoidTennisStage0Intercept": "humanoid-tennis-stage0-intercept-inloop@v1",
@@ -1086,8 +1086,8 @@ GATED_RECIPES: frozenset[str] = frozenset(
 #: :func:`get_protocol` refuses: declare the old version literally
 #: before changing the recipe, and register the new one as ``@v2``.
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "ball-balance-inloop@v1": (
-        "fe5c579495647297fdcdf6ad7cc256d36756145d45497ad22936950804b7c25c"
+    "ball-balance-inloop@v2": (
+        "c470f4170d53186f9510bd0608f716df5447920f8dc67cf6059e52bd903da154"
     ),
     "ball-bounce-inloop@v2": (
         "b289e007ac5771cf7a8d1fa70690856c3b923500ae4fb9780103a799b09c2b36"

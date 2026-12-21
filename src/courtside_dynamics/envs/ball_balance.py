@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import mujoco
 import numpy as np
 from gymnasium import utils
 
@@ -20,6 +21,9 @@ from courtside_dynamics.envs._base import CourtsideMujocoEnv
 
 class BallBalanceEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Balance a ball on a tray with 6 DOFs."""
+
+    task_id = "ball-balance/2"
+    observation_id = "ball-balance-observation/1"
 
     def __init__(self, episode_len: int = 750, **kwargs: Any) -> None:
         utils.EzPickle.__init__(self, episode_len=episode_len, **kwargs)
@@ -70,7 +74,9 @@ class BallBalanceEnv(CourtsideMujocoEnv, utils.EzPickle):
 
     def reset_model(self):
         self.step_number = 0
-        self.set_state(*self._noisy_init_state())
+        qpos, qvel = self._noisy_init_state(respect_joint_limits=True)
+        mujoco.mj_normalizeQuat(self.model, qpos)
+        self.set_state(qpos, qvel)
         observation = self._get_obs()
         self._remember_finite_observation(observation)
         return observation
