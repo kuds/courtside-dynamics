@@ -1024,7 +1024,7 @@ class TestWallBallRewardGate:
             # Contact positions must be physically plausible: inside the
             # paddle's world-space x workspace (with a small margin for
             # the end-of-frame sampling).
-            low, high = env._paddle_x_world_range
+            low, high = env._paddle.physical_world_range
             assert low - 0.2 <= mean_x <= high + 0.2
         finally:
             env.close()
@@ -3410,7 +3410,7 @@ class TestWallBallRallyStyleSemantics:
             env.reset(seed=0)
             world_x = float(
                 env.data.joint("paddle_slide_x").qpos[0]
-                + env._paddle_x_origin
+                + env.model.body("paddle_base").pos[0]
             )
             assert world_x == pytest.approx(-0.5, abs=0.05)
         finally:
@@ -3929,7 +3929,7 @@ class TestPaddleHomeIsALiveMappingPivot:
     def _zero_action_x(env):
         return float(
             env._action_to_controls(np.zeros(3, dtype=np.float32))[0]
-            + env._paddle_x_origin
+            + env.model.body("paddle_base").pos[0]
         )
 
     def _deep_env(self, **kwargs):
@@ -3978,7 +3978,7 @@ class TestPaddleHomeIsALiveMappingPivot:
                     env._action_to_controls(
                         np.array([a, 0.0, 0.0], dtype=np.float32)
                     )[0]
-                    + env._paddle_x_origin
+                    + env.model.body("paddle_base").pos[0]
                 )
                 for a in np.linspace(-1.0, 1.0, 4001)
             ])

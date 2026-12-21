@@ -1,16 +1,8 @@
-"""PaddleTennis prototype scene: two calibrated paddles across a net.
+"""Shared PaddleTennis court geometry, controls and probe scene.
 
-**Prototype, not an environment.** Per the design doctrine
-(docs/design_paddle_tennis.md §6), no PaddleTennis env class ships
-until the probe battery has run and the task definition is frozen and
-certified. This module is the probe substrate: the frozen P0-P2
-geometry wired through the shared machinery batch 2 unlocked —
-:class:`~courtside_dynamics.envs._paddle.PaddleInterface` twice,
-``TennisSceneContactIndex`` without robots, the substep event sampler
-and rally reducer on the small :class:`CourtGeometry` — plus the
-side-relative observation/action candidate that probe P4 certifies.
-Nothing here is registered with Gymnasium and nothing here defines
-rewards.
+The probe and environment use the same paddle construction, 24-channel
+physical observation and side-local action mapping. The environment adds
+rally state, contact history and reward bookkeeping.
 
 Frame convention (the P4 contract): the **side-local frame is side A's
 world frame**. Side B sees the world through the exact 180-degree court
@@ -70,6 +62,66 @@ PADDLE_COURT_OBSERVATION_NAMES = (
     *(f"opponent_paddle_velocity_{axis}" for axis in "xyz"),
     *(f"ball_minus_own_paddle_{axis}" for axis in "xyz"),
 )
+
+
+def make_court_paddles(
+    model: mujoco.MjModel, data: mujoco.MjData
+) -> dict[CourtSide, PaddleInterface]:
+    """Both sides use their full mirrored XML workspaces and damping."""
+    paddles = {}
+    for side in CourtSide:
+        player = f"player_{side.label}"
+        paddles[side] = PaddleInterface(
+            model,
+            data,
+            home_x=-PADDLE_HOME_X if side is CourtSide.A else PADDLE_HOME_X,
+            joint_names=(f"{player}_slide_x", f"{player}_slide_y", f"{player}_slide_z"),
+            actuator_names=(
+                f"{player}_target_x", f"{player}_target_y", f"{player}_target_z"
+            ),
+            head_body_name=f"{player}_head",
+        )
+    return paddles
+
+
+def court_physical_observation(
+    data: mujoco.MjData,
+    paddles: dict[CourtSide, PaddleInterface],
+    side: CourtSide,
+    *,
+    ball_position: np.ndarray,
+    ball_velocity: np.ndarray,
+    ball_spin: np.ndarray,
+) -> np.ndarray:
+    """Pack the 24 physical channels in the player's frame.
+
+    Mirroring is in-place, so compute the relative position before
+    rotating the owned copies of the world-frame readings.
+    """
+    own, opponent = paddles[side], paddles[side.opponent]
+    head = own.position(data)
+    world = (
+        ball_position,
+        ball_velocity,
+        ball_spin,
+        head,
+        own.velocity(data),
+        opponent.position(data),
+        opponent.velocity(data),
+        ball_position - head,
+    )
+    return np.concatenate([mirror_for_side(vector, side) for vector in world])
+
+
+def apply_court_action(
+    data: mujoco.MjData,
+    paddles: dict[CourtSide, PaddleInterface],
+    side: CourtSide,
+    local_action: np.ndarray,
+) -> np.ndarray:
+    """Write one side's local action without mutating the policy's input."""
+    world_action = mirror_for_side(np.array(local_action, dtype=np.float64), side)
+    return paddles[side].apply(data, world_action)
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,40 +269,7 @@ class PaddleCourtScene:
         self.rules = RallyStateMachine(
             serving_side=CourtSide.A, court=PADDLE_COURT
         )
-        self.paddles = {
-            CourtSide.A: PaddleInterface(
-                self.model,
-                self.data,
-                home_x=-PADDLE_HOME_X,
-                joint_names=(
-                    "player_a_slide_x",
-                    "player_a_slide_y",
-                    "player_a_slide_z",
-                ),
-                actuator_names=(
-                    "player_a_target_x",
-                    "player_a_target_y",
-                    "player_a_target_z",
-                ),
-                head_body_name="player_a_head",
-            ),
-            CourtSide.B: PaddleInterface(
-                self.model,
-                self.data,
-                home_x=PADDLE_HOME_X,
-                joint_names=(
-                    "player_b_slide_x",
-                    "player_b_slide_y",
-                    "player_b_slide_z",
-                ),
-                actuator_names=(
-                    "player_b_target_x",
-                    "player_b_target_y",
-                    "player_b_target_z",
-                ),
-                head_body_name="player_b_head",
-            ),
-        }
+        self.paddles = make_court_paddles(self.model, self.data)
         ball_joint = self.model.joint("ball_free")
         self._ball_qposadr = int(ball_joint.qposadr[0])
         self._ball_dofadr = int(ball_joint.dofadr[0])
@@ -271,61 +290,24 @@ class PaddleCourtScene:
         return ball_world_spin(self.data, self._ball_qposadr, self._ball_dofadr)
 
     def paddle_position(self, side: CourtSide) -> np.ndarray:
-        head = "player_a_head" if side is CourtSide.A else "player_b_head"
-        return np.asarray(self.data.body(head).xpos, dtype=np.float64).copy()
+        return self.paddles[side].position(self.data)
 
     def paddle_velocity(self, side: CourtSide) -> np.ndarray:
-        joints = (
-            ("player_a_slide_x", "player_a_slide_y", "player_a_slide_z")
-            if side is CourtSide.A
-            else ("player_b_slide_x", "player_b_slide_y", "player_b_slide_z")
-        )
-        return np.array(
-            [
-                float(self.data.qvel[int(self.model.joint(name).dofadr[0])])
-                for name in joints
-            ],
-            dtype=np.float64,
-        )
-
-    # -- the P4 contract: side-relative observations and actions ----------
+        return self.paddles[side].velocity(self.data)
 
     def observation(self, side: CourtSide) -> np.ndarray:
-        """The candidate side-local observation (see module docstring).
-
-        Every vector is mirrored into the side-local frame, so the same
-        policy reads either side identically; P4 pins this bit-for-bit.
-        """
-        side = CourtSide(side)
-        own = side
-        opponent = side.opponent
-        parts = (
-            mirror_for_side(self.ball_position(), side),
-            mirror_for_side(self.ball_velocity(), side),
-            mirror_for_side(self.ball_angular_velocity(), side),
-            mirror_for_side(self.paddle_position(own), side),
-            mirror_for_side(self.paddle_velocity(own), side),
-            mirror_for_side(self.paddle_position(opponent), side),
-            mirror_for_side(self.paddle_velocity(opponent), side),
-            mirror_for_side(
-                self.ball_position() - self.paddle_position(own), side
-            ),
+        """The 24 shared physical channels in the player's frame."""
+        return court_physical_observation(
+            self.data,
+            self.paddles,
+            CourtSide(side),
+            ball_position=self.ball_position(),
+            ball_velocity=self.ball_velocity(),
+            ball_spin=self.ball_angular_velocity(),
         )
-        return np.concatenate(parts)
 
-    def apply_action(self, side: CourtSide, local_action: np.ndarray):
-        """Apply a side-local normalized action through the side's paddle.
-
-        The x/y components mirror into world frame for side B (the
-        paddle interfaces are world-frame; their ctrlranges are exact
-        court mirrors by XML construction), so a given local action
-        means the same court-relative move on either side.
-        """
-        side = CourtSide(side)
-        world_action = mirror_for_side(
-            np.asarray(local_action, dtype=np.float64).copy(), side
-        )
-        return self.paddles[side].apply(self.data, world_action)
+    def apply_action(self, side: CourtSide, local_action: np.ndarray) -> np.ndarray:
+        return apply_court_action(self.data, self.paddles, CourtSide(side), local_action)
 
     # -- serve and stepping ------------------------------------------------
 

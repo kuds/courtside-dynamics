@@ -50,7 +50,7 @@ perturbation is caught.
 
 Usage::
 
-    python tools/trainer_digest.py --base main
+    python tools/trainer_digest.py --base main --report /tmp/trainer.json
     python tools/trainer_digest.py --base HEAD   # determinism self-check
     python tools/trainer_digest.py --base HEAD --base-patch perturb.diff
 """
@@ -595,6 +595,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--base", help="git ref to compare against")
     parser.add_argument(
+        "--report",
+        type=Path,
+        help="write both job results with full component values as JSON",
+    )
+    parser.add_argument(
         "--job", action="append", dest="jobs", choices=sorted(JOBS),
         help="run only this job (repeatable)",
     )
@@ -672,6 +677,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"total {time.monotonic() - started:.0f}s: "
           + ("every component matches" if ok else "MISMATCH -- the training path "
              "changed; declare it (CHANGELOG / DECISIONS) or fix it"))
+    if args.report is not None:
+        report = {
+            "head": {"commit": head_sha, "jobs": head, "dirty": bool(dirty)},
+            "base": {"commit": base_sha, "jobs": base, "patched": bool(args.base_patch)},
+        }
+        args.report.write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     return 0 if ok else 1
 
 

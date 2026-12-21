@@ -237,3 +237,30 @@ def test_sides_run_under_different_hash_seeds(tmp_path):
     for side, env in (("head", head), ("base", base)):
         assert env["PYTHONPATH"].split(os.pathsep)[0] == str(tmp_path / side / "src")
         assert env["OMP_NUM_THREADS"] == env["MKL_NUM_THREADS"] == "1"
+
+
+def test_report_retains_complete_hashes_on_mismatch(tmp_path, monkeypatch):
+    """The terminal table abbreviates hashes, the verification input must not."""
+    report = tmp_path / "trainer.json"
+    name = next(iter(trainer_digest.JOBS))
+
+    def git(*args):
+        if args[0] == "rev-parse":
+            return ("b" if args[-1] == "HEAD" else "a") * 40
+        return ""
+
+    def launch(job, side, src, scratch):
+        digest = "f" * 63 + ("1" if side == "head" else "0")
+        return {"job": job, "components": {"policy": digest}}
+
+    monkeypatch.setattr(trainer_digest, "_git", git)
+    monkeypatch.setattr(trainer_digest, "_launch", launch)
+    # The synthetic worktree needs no Git cleanup.
+    monkeypatch.setattr(trainer_digest.subprocess, "run", lambda *args, **kwargs: None)
+    assert trainer_digest.main(
+        ["--job", name, "--base", "a" * 40, "--report", str(report)]
+    ) == 1
+    data = json.loads(report.read_text())
+    for side, digit, rev in [("base", "0", "a"), ("head", "1", "b")]:
+        assert data[side]["commit"] == rev * 40
+        assert data[side]["jobs"][name]["components"]["policy"] == "f" * 63 + digit
