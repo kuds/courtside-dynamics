@@ -129,11 +129,8 @@ def test_harness_equals_every_in_loop_evaluation_bit_for_bit(tiny_runs, algo):
         # Every metric column, compared as floats parsed from the CSV
         # (which writes repr, so a float round-trips exactly).
         assert metrics == expected, entry.timestep
-        if algo == "PPO":
-            assert n_updates == float(entry.n_updates)
-        else:
-            assert n_updates is None
-            assert isinstance(entry.n_updates, int)
+        assert isinstance(entry.n_updates, int)
+        assert n_updates == float(entry.n_updates)
 
 
 @pytest.mark.parametrize("algo", ["SAC", "PPO"])
@@ -1408,7 +1405,12 @@ def test_an_unpaired_protocol_reproduces_the_first_in_loop_evaluation(tmp_path, 
         run_dir / "snapshots" / first.normalizer,
         protocol,
     )
-    assert metrics == _eval_info_rows(run_dir)[first.timestep]
+    row = _eval_info_rows(run_dir)[first.timestep]
+    # A replay measures the policy's behavior. The update count belongs
+    # to the snapshot that produced the policy.
+    assert isinstance(first.n_updates, int) and first.n_updates > 0
+    assert row.pop("n_updates") == first.n_updates
+    assert metrics == row
     with pytest.raises(ValueError, match="no selection keys"):
         protocol.selection_rule()
     # The rescore CLI says which of its rows can match eval_info.csv.

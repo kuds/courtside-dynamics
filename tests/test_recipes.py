@@ -304,8 +304,8 @@ _PADDLE_TENNIS_C1_KEYS = (
 def test_paddle_tennis_recipe_selects_on_policy_rally_conversions(tmp_path):
     """2026-10-05 review §4.1/§7.2: the recipe selects, succeeds, and
     stops on the policy's own episode-cumulative counters, with
-    per-key deltas, a headline-only flatness test, the trimmed reward
-    stream, paired evaluation alternating the first serve, and the
+    per-key deltas, a headline-only flatness test,
+    paired evaluation alternating the first serve, and the
     episode counters in the training monitors. Every wired key must be
     one the env actually emits, or selection silently falls through."""
     from courtside_dynamics.recipes import (
@@ -340,8 +340,7 @@ def test_paddle_tennis_recipe_selects_on_policy_rally_conversions(tmp_path):
     )
     assert cfg.early_stop_degenerate_evals == 5
     assert cfg.confirm_best_eval is True
-    assert cfg.reward_eval_episodes == 5
-    assert cfg.final_info_eval is False  # else reward_eval_episodes is moot
+    assert cfg.final_info_eval is False
     assert [dict(o) for o in cfg.eval_reset_options] == [
         {"serve_side": "a"},
         {"serve_side": "b"},
@@ -748,7 +747,6 @@ def test_humanoid_tennis_curriculum_recipes_are_fixed_stage_and_recordable(
         "episode_reward_mean",
     )
     assert cfg.confirm_best_eval is True
-    assert cfg.reward_eval_episodes == 5
     assert cfg.normalize_reward is False
     # The PPO profile (PPO plan Step 3): the trust-region fix
     # (target_kl), gSDE held for about an episode, a small initial std
@@ -1694,7 +1692,6 @@ def test_wall_ball_depth_curriculum_walks_the_fence_back():
     # every advance had been handing new geometry a deterministic policy.
     assert gate["reset_entropy_on_advance"] is True
     assert recipe.extra_cfg["final_info_eval"] is True
-    assert recipe.extra_cfg["reward_eval_episodes"] == 5
 
 
 def test_wall_ball_depth_curriculum_keeps_runway_and_pivot_at_every_stage():
@@ -1982,10 +1979,9 @@ def test_goal_rally_trains_the_goal_task_directly():
     assert cert["episodes"] == 30
 
     # Train == eval distribution: the duplicate final info stream is
-    # off, and the 5-episode reward evaluator owns evaluations.npz.
+    # off, and the matched evaluation owns evaluations.npz.
     assert recipe.extra_cfg["final_info_eval"] is False
     assert recipe.extra_cfg["final_eval_episodes"] is None
-    assert recipe.extra_cfg["reward_eval_episodes"] == 5
 
     assert recipe.extra_cfg["n_eval_episodes"] == 60
     assert recipe.extra_cfg["success_threshold"] == 3.0

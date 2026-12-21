@@ -24,10 +24,12 @@ import numpy as np
 
 from courtside_dynamics.experiments.records import (
     BEST_MODEL_ARTIFACTS,
+    REWARD_RULE_VERSION,
     best_model_meta_unbound,
     write_json_atomic,
     write_text_atomic,
 )
+from courtside_dynamics.experiments.select import SELECTION_RULE_VERSION
 
 if TYPE_CHECKING:
     from courtside_dynamics.experiments.seeds import SeedPlan
@@ -104,6 +106,17 @@ def _git_sha() -> str | None:
     if override:
         return override
     return _git_sha_from_checkout() or _git_sha_from_install_metadata()
+
+
+def notebook_release(expected_ref: str | None = None) -> dict[str, str | None]:
+    """Identify the imported package before a notebook resumes or writes scores."""
+    sha = _git_sha()
+    if expected_ref is not None and sha != expected_ref:
+        raise RuntimeError(
+            f"Notebook requires {expected_ref}, imported {sha or 'unknown revision'}. "
+            "Install the pinned package and restart the runtime."
+        )
+    return {"installed_sha": sha, "selection_rule_version": SELECTION_RULE_VERSION}
 
 
 def _git_dirty() -> bool | None:
@@ -457,6 +470,11 @@ def write_run_config(
     payload: dict[str, Any] = {
         "timestamp_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_sha": _git_sha(),
+        "selection_rule_version": (
+            SELECTION_RULE_VERSION
+            if cfg.info_dict_eval and cfg.headline_key
+            else REWARD_RULE_VERSION
+        ),
         "versions": _versions(),
         "gpu": _gpu_info(),
         "run_config_file": (
@@ -495,10 +513,6 @@ def write_run_config(
             "checkpoint_freq": cfg.checkpoint_freq,
             "video_freq": cfg.video_freq,
             "n_eval_episodes": cfg.n_eval_episodes,
-            # Both eval-stream sizes were previously absent from this
-            # block, so a run's artifacts could not say whether its
-            # reward stream rolled 5 episodes or 30.
-            "reward_eval_episodes": cfg.reward_eval_episodes,
             "final_eval_episodes": cfg.final_eval_episodes,
             "early_stop_patience": cfg.early_stop_patience,
             "video_length": cfg.video_length,
@@ -1461,19 +1475,10 @@ def write_run_summary(
     a stopped-early run (patience, degenerate signal, stage budget):
     the callbacks print it, but the console vanishes with the Colab
     runtime, and a bare "(stopped early)" sends the run review back to
-    the curves to reconstruct why. ``n_updates`` is an on-policy run's
-    SB3 ``_n_updates``, its count of optimization epochs (``n_epochs``
-    per rollout, fewer when ``target_kl`` ends one early); ``train()``
-    passes ``None`` for the SAC family, whose summary is unchanged. Zero
-    is flagged, because every saved model is then the untrained initial
-    policy however "completed" the status reads (a PPO quick test could
-    end exactly so). An on-policy run (``n_updates`` given) also gets
-    its timesteps read against the budget even when it finished (PPO
-    trains whole rollouts, so the last one can run past the budget),
-    the SB3 update count behind its best evaluation and its
-    ``best_model.zip`` (flagged and printed when that is 0: the
-    untrained initial policy, or for a warm start the source's policy
-    not updated by this run), its resolved reward normalization under
+    the curves to reconstruct why.
+    SB3 counts PPO optimization epochs or SAC gradient steps. A callback
+    may stop collection at the full sample budget before the first update.
+    PPO runs also show resolved reward normalization under
     Hyperparameters, its epochs per update, and
     :func:`on_policy_health_flags` under Training Health, checked
     against the ``target_kl``, ``log_std_init`` and ``n_epochs`` its
@@ -1494,6 +1499,9 @@ def write_run_summary(
     interrupt inside a new-best save, ``evaluations.npz`` already lists
     a better evaluation that no file holds, and the line says so.
     """
+    from courtside_dynamics.training.algos import ON_POLICY_ALGOS
+
+    on_policy = cfg.algo.upper() in ON_POLICY_ALGOS
     env_name = _env_display_name(cfg)
     run_config_payload = _read_run_config_payload(log_dir)
     recorded_sha = (
@@ -1549,7 +1557,7 @@ def write_run_summary(
                 "(stopped early)",
             )
         )
-    elif n_updates is not None:
+    elif on_policy or steps_trained > cfg.total_timesteps:
         # On-policy: the budget is checked between whole rollouts, so
         # the last one can overrun it; the line says by how much.
         lines.append(
@@ -1574,10 +1582,12 @@ def write_run_summary(
         else "the warm-start source's policy, not updated by this run"
     )
     if n_updates is not None:
+        unit = "optimization epochs over all rollouts" if on_policy else "gradient steps"
+        lines.append(_kv("Samples", f"{steps_trained:,} environment transitions collected"))
         lines.append(
             _kv(
                 "SB3 n_updates",
-                f"{n_updates:,} (optimization epochs over all rollouts)"
+                f"{n_updates:,} ({unit})"
                 + (
                     "  <-- WARNING: no update ran; every saved model is "
                     + initial_policy
@@ -1601,7 +1611,7 @@ def write_run_summary(
             _kv(
                 "Final eval",
                 f"{final_mean_reward:.3f} +/- {final_std_reward:.3f}"
-                "  [closing eval, fresh episodes]",
+                f"  [closing eval, fresh episodes] n={cfg.n_eval_episodes}",
             )
         )
 
@@ -1613,7 +1623,7 @@ def write_run_summary(
             _kv("Avg ep length", f"{ep_mean:.1f} +/- {ep_std:.1f} steps")
         )
 
-    # On-policy runs: the SB3 update count behind an evaluated policy
+    # The SB3 update count behind an evaluated policy
     # (eval_info.csv's n_updates row; best_model_meta.json's n_updates
     # under headline selection). An evaluation runs before its
     # rollout's update, so a best chosen at 0 updates is the untrained
@@ -1626,7 +1636,7 @@ def write_run_summary(
     # (resolved_training.rollout_env_steps) precedes every update.
     resolved_training = (
         (run_config_payload or {}).get("resolved_training")
-        if n_updates is not None
+        if on_policy and n_updates is not None
         else None
     )
     first_rollout = (
@@ -1679,16 +1689,13 @@ def write_run_summary(
     # meta's. SB3 appends an evaluation to evaluations.npz before the
     # new-best save runs, so after an interrupt inside that save the
     # series' best is a step no file holds. A reward-selected best with
-    # no meta (from before the reward path wrote one) is the series'
-    # best; without a meta or a best_model.zip, no save completed.
+    # no binding has no verifiable selected step.
     held_step: int | None = None
     reward_best_known = False
-    if not headline_selection and unbound is None:
-        if best_meta is not None:
+    if not headline_selection and unbound is None and best_meta is not None:
+        if best_meta.get("artifacts"):
             held_step = _meta_timestep(best_meta)
             reward_best_known = held_step is not None
-        else:
-            reward_best_known = locate_artifact(log_dir, "best_model") is not None
 
     eval_npz = locate_artifact(log_dir, "evaluations")
     best_step: int | None = None
@@ -1698,82 +1705,92 @@ def write_run_summary(
     eval_means: np.ndarray | None = None
     eval_stds: np.ndarray | None = None
     if eval_npz is not None:
-        data = np.load(eval_npz)
-        timesteps = data["timesteps"]
-        results = data["results"]
+        with np.load(eval_npz) as data:
+            timesteps = data["timesteps"]
+            results = data["results"]
         if results.size:
             eval_timesteps = timesteps
             eval_means = results.mean(axis=1)
             eval_stds = results.std(axis=1)
-            peak_idx = best_idx = int(eval_means.argmax())
-            held_note = ""
-            if held_step is not None:
-                held = np.flatnonzero(timesteps == held_step)
-                if held.size:
-                    best_idx = int(held[0])
-                else:
-                    reward_best_known = False
-                    held_note = (
-                        f"  <-- best_model.zip holds the save at "
-                        f"{held_step:,} steps, which evaluations.npz does "
-                        f"not list"
-                    )
-            if best_idx != peak_idx:
-                held_note = (
-                    f"  <-- the series peaked at "
-                    f"{int(timesteps[peak_idx]):,} steps "
-                    f"({float(eval_means[peak_idx]):.3f}), whose best-model "
-                    f"save did not complete: best_model.zip holds this one"
-                )
-            best_step = int(timesteps[best_idx])
-            best_mean = float(eval_means[best_idx])
-            best_std = float(eval_stds[best_idx])
-            best_eval_updates = updates_at(best_step)
-            best_eval_note = held_note
-            if best_eval_updates == 0 and not headline_selection:
-                untrained_best_step = best_step
-                best_eval_note += untrained_best_warning
             lines.append(
-                _kv(
-                    "Best eval",
-                    f"{best_mean:.3f} +/- {best_std:.3f} "
-                    f"(at {best_step:,} steps{updates_note(best_eval_updates)})"
-                    f"  [periodic eval series]{best_eval_note}",
-                )
+                _kv("Periodic eval", f"batches={len(timesteps):,}, episodes per batch={results.shape[1]}")
             )
-            # Make post-best collapse impossible to miss: the first
-            # real WallBall run ended 7 points below its best and the
-            # operator had to diff two lines to notice. Flag a drop
-            # bigger than 2 eval-stds AND 20% of the best mean.
-            if final_mean_reward is not None:
-                delta = final_mean_reward - best_mean
-                regressed = delta < -max(2 * best_std, 0.2 * abs(best_mean))
-                note = ""
-                if regressed and best_eval_updates == 0:
-                    note = (
-                        "  <-- policy regressed after best, but the best "
-                        f"scored {initial_policy} (SB3 n_updates 0)"
+            finite = np.flatnonzero(np.isfinite(eval_means))
+            if not finite.size:
+                lines.append(_kv("Series peak", "unavailable (no finite evaluation)"))
+            else:
+                peak_idx = best_idx = int(finite[eval_means[finite].argmax()])
+                lines.append(
+                    _kv("Series peak", f"{eval_means[peak_idx]:.3f} at {timesteps[peak_idx]:,} steps")
+                )
+                held_note = ""
+                if held_step is not None:
+                    held = np.flatnonzero(timesteps == held_step)
+                    if held.size:
+                        best_idx = int(held[0])
+                    else:
+                        reward_best_known = False
+                        held_note = (
+                            f"  <-- best_model.zip holds the save at "
+                            f"{held_step:,} steps, which evaluations.npz does "
+                            f"not list"
+                        )
+                if best_idx != peak_idx:
+                    held_note = (
+                        f"  <-- the series peaked at "
+                        f"{int(timesteps[peak_idx]):,} steps "
+                        f"({float(eval_means[peak_idx]):.3f}), whose best-model "
+                        f"save did not complete: best_model.zip holds this one"
                     )
-                elif regressed and unbound is not None:
-                    note = (
-                        "  <-- policy regressed after best; best_model.zip "
-                        "is unbound (below)"
+                best_step = int(timesteps[best_idx])
+                best_mean = float(eval_means[best_idx])
+                best_std = float(eval_stds[best_idx])
+                best_eval_updates = updates_at(best_step)
+                best_eval_note = held_note
+                if best_eval_updates == 0 and reward_best_known:
+                    untrained_best_step = best_step
+                    best_eval_note += untrained_best_warning
+                lines.append(
+                    _kv(
+                        "Best eval",
+                        f"{best_mean:.3f} +/- {best_std:.3f} "
+                        f"(at {best_step:,} steps{updates_note(best_eval_updates)})"
+                        f"  [periodic eval series]{best_eval_note}",
                     )
-                elif regressed and headline_selection:
-                    note = (
-                        "  <-- periodic reward regressed after peak "
-                        "(best_model.zip was selected by headline metric, below)"
-                    )
-                elif regressed and not reward_best_known:
-                    note = (
-                        "  <-- policy regressed after best; no best_model.zip "
-                        "holds that evaluation"
-                    )
-                elif regressed:
-                    note = (
-                        "  <-- policy regressed after best; deploy best_model.zip"
-                    )
-                lines.append(_kv("Final vs best", f"{delta:+.3f}{note}"))
+                )
+                # Make post-best collapse impossible to miss: the first
+                # real WallBall run ended 7 points below its best and the
+                # operator had to diff two lines to notice. Flag a drop
+                # bigger than 2 eval-stds AND 20% of the best mean.
+                if final_mean_reward is not None:
+                    delta = final_mean_reward - best_mean
+                    regressed = delta < -max(2 * best_std, 0.2 * abs(best_mean))
+                    note = ""
+                    if regressed and best_eval_updates == 0:
+                        note = (
+                            "  <-- policy regressed after best, but the best "
+                            f"scored {initial_policy} (SB3 n_updates 0)"
+                        )
+                    elif regressed and unbound is not None:
+                        note = (
+                            "  <-- policy regressed after best; best_model.zip "
+                            "is unbound (below)"
+                        )
+                    elif regressed and headline_selection:
+                        note = (
+                            "  <-- periodic reward regressed after peak "
+                            "(best_model.zip was selected by headline metric, below)"
+                        )
+                    elif regressed and not reward_best_known:
+                        note = (
+                            "  <-- policy regressed after best; no best_model.zip "
+                            "holds that evaluation"
+                        )
+                    elif regressed:
+                        note = (
+                            "  <-- policy regressed after best; deploy best_model.zip"
+                        )
+                    lines.append(_kv("Final vs best", f"{delta:+.3f}{note}"))
 
     # Task-metric selection provenance: when best_model.zip was chosen
     # by the headline metric rather than reward, say so -- the reward
@@ -1788,6 +1805,11 @@ def write_run_summary(
             )
         )
         best_meta = None
+    if held_step is not None and best_meta is not None:
+        count = best_meta.get("n_updates")
+        lines.append(
+            _kv("Best model", f"step {held_step:,}{updates_note(count)}  [reward selection]")
+        )
     if best_meta is not None and headline_selection:
         try:
             selected_step = int(best_meta["timestep"])
@@ -1905,7 +1927,7 @@ def write_run_summary(
         ("total_timesteps", cfg.total_timesteps),
         ("n_envs", cfg.n_envs),
     ]
-    if n_updates is not None:
+    if on_policy and n_updates is not None:
         # What the run resolved, not the configured field: PPO's
         # normalize_reward=None means on, discounted at the model's
         # gamma (config.json's resolved_training block).
@@ -1920,15 +1942,13 @@ def write_run_summary(
 
     # The section describes the checkpoint that best_model.zip actually
     # holds: the task-metric-selected step, or under reward selection the
-    # step its meta binds (the series' best only for a pre-meta run);
+    # step its meta binds.
     # nothing when the best is unbound or no save completed (no step is
     # known to be the one on disk).
     if headline_selection:
         section_step = selected_step
-    elif held_step is not None:
-        section_step = held_step
     else:
-        section_step = best_step if reward_best_known else None
+        section_step = held_step
     if unbound is not None:
         section_step = None
     if section_step is not None:
@@ -1937,10 +1957,8 @@ def write_run_summary(
         )
         eval_info: dict[str, float]
         if selected_step is not None:
-            # Task-metric selection: report the batch that won it. The
-            # reward series in evaluations.npz is a different stream's
-            # episodes (and, merged or not, never the selecting batch),
-            # so it must not stand in for this checkpoint's reward.
+            # Read the selecting batch directly. The NPZ may instead
+            # contain the final-task stream under a curriculum.
             assert best_meta is not None
             eval_info = _selecting_batch_metrics(best_meta, log_dir, section_step)
             reward = eval_info.get("episode_reward_mean")
@@ -2050,7 +2068,7 @@ def write_run_summary(
         hw = max(len(k) for k in health) + 2
         for key in sorted(health):
             lines.append(f"  {(key + ':').ljust(hw)}{health[key]:.4g}")
-        if n_updates is not None:
+        if on_policy and n_updates is not None:
             target_kl, log_std_init, n_epochs = _on_policy_health_reference(
                 log_dir
             )

@@ -572,6 +572,7 @@ def _split_eval_metric(name: str) -> tuple[str, str]:
 _EVAL_HEADLINE_STEM_PREFIXES: tuple[str, ...] = (
     "bounce_count",
     "episode_reward",
+    "success_rate",
     "episode_length",
     "paddle_hit",
     "return_count",

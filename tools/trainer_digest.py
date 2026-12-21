@@ -159,7 +159,6 @@ def _job_sac_paddle_tennis_quick(log_dir: str) -> Any:
         eval_freq=768,
         checkpoint_freq=768,
         n_eval_episodes=2,
-        reward_eval_episodes=1,
         checkpoint_diagnosis={"episodes": 1, "seed_start": 5200},
         video_freq=0,
         record_video=False,

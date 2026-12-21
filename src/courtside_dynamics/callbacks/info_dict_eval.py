@@ -1067,17 +1067,10 @@ class InfoDictEvalCallback(BaseCallback):
         are only applied by the paired resets, so they would be a
         silent no-op.
     record_n_updates:
-        When ``True`` (``train()`` sets it for on-policy runs, PPO plan
-        Step 6), every evaluation's ``csv_path`` rows include
-        ``n_updates``: the model's SB3 ``_n_updates`` when the
-        evaluation ran, the count ``progress.csv`` logs as
-        ``train/n_updates`` (optimization epochs: ``n_epochs`` per
-        rollout, fewer when ``target_kl`` ends a rollout's epochs
-        early). An evaluation at ``0`` scored the initial policy. The
-        row is written to the CSV only: it is not an evaluation
-        metric, so selection, the gate and TensorBoard never see it.
-        ``best_model_meta.json`` records the selecting evaluation's
-        count as a top-level ``n_updates`` (outside its ``metrics``).
+        Record SB3's update count at evaluation in the CSV, logger
+        and selected checkpoint metadata. It counts optimization epochs
+        for PPO and gradient updates for SAC. The count stays separate
+        from the metrics used by the gate and selection rule.
     best_ledger:
         ``train()``'s ``experiments.records.BestSaveLedger``: every best
         save's digests, so the run record can tell a save split between
@@ -1375,8 +1368,16 @@ class InfoDictEvalCallback(BaseCallback):
         self.completed_evals += 1
 
         logger = self.logger
-        for name, value in metrics.items():
+        rows = self._csv_rows(metrics)
+        for name, value in rows.items():
             logger.record(f"{self.log_prefix}/{name}", value)
+        if self._last_episode_samples is not None:
+            episodes = len(self._last_episode_samples[0])
+            logger.record(f"{self.log_prefix}/n_episodes", episodes)
+            if self.evaluations_npz_path is not None:
+                logger.record("eval/n_episodes", episodes)
+                if self.record_n_updates:
+                    logger.record("eval/n_updates", rows[N_UPDATES_METRIC])
         if self.evaluations_npz_path is not None:
             # This stream owns evaluations.npz, i.e. it replaced the
             # reward evaluator. Mirror the two series that evaluator
@@ -1388,7 +1389,7 @@ class InfoDictEvalCallback(BaseCallback):
                 logger.record("eval/mean_ep_length", metrics["episode_length"])
 
         if self.csv_path is not None:
-            self._append_csv(self._csv_rows(metrics), self.num_timesteps)
+            self._append_csv(rows, self.num_timesteps)
         if self.evaluations_npz_path is not None:
             self._append_evaluations_npz(self.num_timesteps)
 
@@ -1967,10 +1968,7 @@ class InfoDictEvalCallback(BaseCallback):
                 if self.eval_seed is not None
                 else {}
             ),
-            # On-policy runs: the SB3 update count behind the saved
-            # policy. An evaluation runs before its rollout's update, so
-            # a best selected at 0 is the untrained initial policy, and
-            # the run summary says so.
+            # An evaluation observes the policy before its rollout update.
             **(
                 {N_UPDATES_METRIC: self._model_n_updates()}
                 if self.record_n_updates
