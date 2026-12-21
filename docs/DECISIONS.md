@@ -192,12 +192,9 @@ remembering:
   of those would be play-on in tennis. The rigid tape is unrealistic,
   popping clipped balls up at 60–93°. The rule teaches net clearance,
   so it stays until a compliant tape exists (baseline era).
-- **Spin frame and raw counters wait for the observation profile.**
-  Ball spin is body-frame and `rally_count`/`bounce_count` are raw.
-  Fixing either in place would silently re-mean every 48-dim
-  checkpoint. They ship with the context-blind
-  `observation_profile`, whose different shape and new
-  observation-name fingerprint refuse old checkpoints loudly.
+- **Court-frame spin shipped with a new observation identifier.**
+  The raw rally and bounce counters are unchanged. See the
+  [spin migration](paddle_tennis_world_spin.md).
 - **Seed blocks.** Derived paired evaluation seeds are ≥ 1,000,000.
   The installed `courtside_dynamics.seed_ledger` checks the whole range
   after offsets, including explicit evaluation seeds. Command-line tools
@@ -3049,7 +3046,7 @@ is gone.)* Still worth doing: encode at `env.metadata["render_fps"]` (100), not
 60 (replays were 0.6× slow-mo), and pass `camera_name="sideline"` (the default
 free camera renders the ball invisible).
 
-### Surface the task metric in `stage_summary`; un-pin `n_envs`; observe world-frame spin — *open (major)*
+### Surface the task metric and review fixed-stage worker counts · Partially open
 - `stage_summary.txt` renders `<key>_final` (the last eval *episode's* terminal
   value) and humanoid recipes set no `headline_key`, so the configured task
   metric (`stage_success`) never appears — the first file a human reads shows
@@ -3064,10 +3061,8 @@ free camera renders the ball invisible).
   56 inactive (96.6% dead weight), and the 0.5M/1M/2M budgets are ≈
   3.6h/7.3h/14.6h on 4-core CPU (undocumented). Un-pin `n_envs` for PPO
   (callback cadences are already `n_envs`-independent) for ~4–8× wall-clock.
-- Observed ball "spin" is free-joint `qvel[3:6]`, a body-*local* frame rotated by
-  the unobserved orientation quaternion — topspin and sidespin can read
-  identically. Only magnitude is reliable today (bounded because all launches use
-  zero spin). Expose world-frame angular velocity under the existing obs names.
+- [World-frame spin](paddle_tennis_world_spin.md) shipped in observation
+  version 2. Historical runs measured angular velocity in the ball frame.
 
 ### Don't re-litigate these (verified correct) — *characteristic*
 Shaping escrow has no double-pay path and is net-zero on Stage 0 success;
@@ -3086,6 +3081,33 @@ run (422 passed, 81 s). Don't chase phantom repo bugs on CPU-only environments.
 without a GPU).
 
 ---
+
+## Simulation corrections across the other four environments
+
+- **BallBalance** now samples legal coordinates at reset. This changes
+  both zero and random action traces, the observations and returns
+  used by SAC, DemoSAC and PPO, and downstream models and evaluations.
+  The input layout stays the same. Comparisons need the new reset law.
+- **BallBounce** compares velocities bracketing one contact. The old
+  delayed pairing awarded a false positive after a downward rebound
+  on seed 3. Check the upward rebound as a positive control.
+- **WallBall** stops before a nonfinite state can advance. A timeout
+  refunds the outstanding reward and shows zero balances in the
+  terminal observation and info.
+- **HumanoidTennisCoop** can no longer promote a policy between
+  configurations with different effective bounce rules. Report the
+  success and timeout counters independently.
+- **Shared behavior** includes corrected angular velocity, one human
+  draw per transition and replay timing from the control interval.
+  Expect changed world-spin observations on nonidentity rotations,
+  BallBounce rewards at impact and new stage outcome fields. The
+  PaddleTennis control traces stayed unchanged. BallBounce and
+  BallBalance return the same types, with different reset positions
+  in the stream as episode lengths change. Long random runs have 154
+  BallBounce endings (previously 158) and 130 BallBalance endings
+  (previously 122). Both MuJoCo 3.15 and the separate 3.16 Humanoid
+  regression fixture record world spin. Keep the [prior fixtures](https://github.com/kuds/courtside-dynamics/tree/5274f10232325aa24f4c2086ae2ee2676d597065)
+  with the matching environment revisions.
 
 ## Physics reference values
 

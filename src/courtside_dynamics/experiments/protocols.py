@@ -29,15 +29,12 @@ Registered protocols (:func:`get_protocol`):
     A control for the same task with contact and reach shaping enabled.
     These escrows are absent from the observations. Under the same policy
     and seeds only reward measurements should change.
-``<recipe>-inloop@v1``
-    One per other ungated recipe: its in-loop info-dict evaluator as
-    ``train()`` wires it today (``RECIPE_PROTOCOLS``), so the harness is
-    not paddle-only. These are derived from the live recipe and
-    checked against fingerprints pinned at registration
-    (``_PINNED_FINGERPRINTS``): once a recipe's in-loop evaluation
-    changes, its protocol refuses to load rather than silently score
-    something else. Declare the old version literally (as
-    ``paddle-shaped@v4`` is) before changing such a recipe.
+``<recipe>-inloop@v2``
+    Each other ungated recipe has its own in-loop info evaluator in
+    ``RECIPE_PROTOCOLS``. Its derived evaluation settings must match
+    ``_PINNED_FINGERPRINTS`` before scoring. Version 2 records the
+    corrected environment identities. Use the producing revision to
+    replay historical runs.
 
 **Performance-gated runs have no in-loop protocol.** A gate
 (``TrainConfig.performance_gate``) writes each stage's env attributes
@@ -1051,20 +1048,20 @@ def _paddle_npoint_v4() -> EvalProtocol:
 #: Recipe -> the protocol of its in-loop selection evaluation. The
 #: performance-gated recipes (:data:`GATED_RECIPES`) have none.
 RECIPE_PROTOCOLS: dict[str, str] = {
-    "BallBalance": "ball-balance-inloop@v1",
-    "BallBounce": "ball-bounce-inloop@v1",
-    "HumanoidTennisCoopSmoke": "humanoid-tennis-coop-smoke-inloop@v1",
-    "HumanoidTennisStage0Intercept": "humanoid-tennis-stage0-intercept-inloop@v1",
+    "BallBalance": "ball-balance-inloop@v2",
+    "BallBounce": "ball-bounce-inloop@v2",
+    "HumanoidTennisCoopSmoke": "humanoid-tennis-coop-smoke-inloop@v2",
+    "HumanoidTennisStage0Intercept": "humanoid-tennis-stage0-intercept-inloop@v2",
     "HumanoidTennisStage1AnchoredReturn": (
-        "humanoid-tennis-stage1-anchored-return-inloop@v1"
+        "humanoid-tennis-stage1-anchored-return-inloop@v2"
     ),
     "HumanoidTennisStage2RandomizedReturn": (
-        "humanoid-tennis-stage2-randomized-return-inloop@v1"
+        "humanoid-tennis-stage2-randomized-return-inloop@v2"
     ),
     "PaddleTennis": "paddle-npoint@v4",
-    "WallBall": "wall-ball-inloop@v1",
-    "WallBallBaseline": "wall-ball-baseline-inloop@v1",
-    "WallBallVolley": "wall-ball-volley-inloop@v1",
+    "WallBall": "wall-ball-inloop@v2",
+    "WallBallBaseline": "wall-ball-baseline-inloop@v2",
+    "WallBallVolley": "wall-ball-volley-inloop@v2",
 }
 
 #: The recipes whose ``train()`` runs a performance gate: their in-loop
@@ -1086,32 +1083,32 @@ GATED_RECIPES: frozenset[str] = frozenset(
 #: :func:`get_protocol` refuses: declare the old version literally
 #: before changing the recipe, and register the new one as ``@v2``.
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "ball-balance-inloop@v1": (
-        "fe5c579495647297fdcdf6ad7cc256d36756145d45497ad22936950804b7c25c"
+    "ball-balance-inloop@v2": (
+        "c470f4170d53186f9510bd0608f716df5447920f8dc67cf6059e52bd903da154"
     ),
-    "ball-bounce-inloop@v1": (
-        "049645eafc421195d3a82ab4802b2760c27372e8b261e1ecaa3a6b65e850c2cf"
+    "ball-bounce-inloop@v2": (
+        "b289e007ac5771cf7a8d1fa70690856c3b923500ae4fb9780103a799b09c2b36"
     ),
-    "humanoid-tennis-coop-smoke-inloop@v1": (
-        "03aa1eee91c986073962ff31185764ee160e8c4e71a1c7b8dd30ebb61456d513"
+    "humanoid-tennis-coop-smoke-inloop@v2": (
+        "a2be8bdc4758ffc15d6ceaf31aea23eb700d466ab6f5fb8773b6d73788f29b0d"
     ),
-    "humanoid-tennis-stage0-intercept-inloop@v1": (
-        "f28b3802abd4c5ea598fb29c890370fc0425af75eec67cbc23313f48d24f3762"
+    "humanoid-tennis-stage0-intercept-inloop@v2": (
+        "dd338c19b79a6c318d0ebe4106d71fb4497ee15c3feffdea86c5b07d2960b894"
     ),
-    "humanoid-tennis-stage1-anchored-return-inloop@v1": (
-        "5610f630569f3cddadd54fd6b299de2bcab3ccd22b3d9fd0226412ee296721eb"
+    "humanoid-tennis-stage1-anchored-return-inloop@v2": (
+        "1b9886e2f94044afe6fb55982bb2a1fb5a64125ea6bf975ce4a5fc020d3bc12b"
     ),
-    "humanoid-tennis-stage2-randomized-return-inloop@v1": (
-        "b16361080411a4d6ed725914fb5627e23860a0721e3dff6d8d4cc3e8900c2937"
+    "humanoid-tennis-stage2-randomized-return-inloop@v2": (
+        "5f03b718f39eb53a795b08330f409227c94a04d72f3a0df6a11f128d3be16c4b"
     ),
-    "wall-ball-inloop@v1": (
-        "e72a2238f8b7c3e1ed4e9903128cc429c66600baaf1946868cc35cfaf062a3b3"
+    "wall-ball-inloop@v2": (
+        "89e2bf0e8ee3313aaf41248982806ff9aa335ff216818d45f4b8bf2d5d41e097"
     ),
-    "wall-ball-baseline-inloop@v1": (
-        "2b386484cacbe2c669c2efeee7264c79fdf9e91f15b324ef0f9e16af94b845d2"
+    "wall-ball-baseline-inloop@v2": (
+        "7e27cd12f46e67959d83526dcdff1fad3246788fbcf9873fe66717817c6640bb"
     ),
-    "wall-ball-volley-inloop@v1": (
-        "b4d730b7e42af16ffa5e0f5222d71b390b9a83165e7dfa232050473d9918ea07"
+    "wall-ball-volley-inloop@v2": (
+        "3dfe4e34ee0be957f0122e0c9c0641a5fed0fd8ed6887456b2b8fe4962f95f93"
     ),
 }
 

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Final
 
 import mujoco
@@ -32,7 +32,9 @@ from gymnasium.spaces import Box
 
 from courtside_dynamics.assets import asset_path
 from courtside_dynamics.envs._base import (
+    BALL_WORLD_SPIN_NAMES,
     CourtsideMujocoEnv,
+    ball_world_spin,
     piecewise_targets,
 )
 from courtside_dynamics.envs._serve import (
@@ -154,7 +156,7 @@ def _racket_names(player: str) -> tuple[str, ...]:
 _BALL_OBSERVATION_NAMES: Final = (
     *(f"ball_position_{axis}" for axis in "xyz"),
     *(f"ball_linear_velocity_{axis}" for axis in "xyz"),
-    *(f"ball_angular_velocity_{axis}" for axis in "xyz"),
+    *BALL_WORLD_SPIN_NAMES,
 )
 
 _RELATIVE_OBSERVATION_NAMES: Final = tuple(
@@ -231,6 +233,9 @@ if len(HUMANOID_TENNIS_OBSERVATION_NAMES) != 299:
 
 class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Cooperate as two physical G1 humanoids to sustain a legal rally."""
+
+    task_id = "humanoid-tennis-coop/2"
+    observation_id = "humanoid-tennis-coop-observation/2"
 
     action_layout: Final[CentralizedActionLayout] = UNITREE_G1_ACTION_LAYOUT
     action_names: Final = HUMANOID_TENNIS_ACTION_NAMES
@@ -473,6 +478,7 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
             "curriculum_stage_name": config.name,
             "curriculum_matches_canonical_preset": (
                 config == get_curriculum_preset(config.stage).config
+                and self.rally_rules == config.rally_rules()
             ),
             "robot_model": self.robot_model,
             "episode_len": self.episode_len,
@@ -514,11 +520,7 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
             "target_miss_is_terminal": config.court.target_miss_is_terminal,
             "rally_target": self.rally_target,
             "fault_strictness": config.fault_strictness.value,
-            "effective_ball_net_is_fault": self.rally_rules.ball_net_is_fault,
-            "effective_strict_reverse_crossing": (
-                self.rally_rules.strict_reverse_crossing
-            ),
-            "effective_strict_double_hit": self.rally_rules.strict_double_hit,
+            "effective_rally_rules": asdict(self.rally_rules),
             "sampler_min_contact_force": self.sampler_config.min_contact_force,
             "sampler_release_substeps": self.sampler_config.release_substeps,
             "sampler_crossing_deadband": self.sampler_config.crossing_deadband,
@@ -1148,7 +1150,7 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
         # the curriculum's explicit physical landing target.
         return False, False, False, False
 
-    def step(self, action):
+    def _step(self, action):
         action_array = np.asarray(action, dtype=np.float64)
         if action_array.shape != (self.model.nu,):
             raise ValueError(
@@ -1195,8 +1197,6 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
                 stage_success_terminal=False,
                 target_miss_terminal=False,
             )
-            if self.render_mode == "human":
-                self.render()
             return observation, reward, True, False, info
 
         self.do_simulation(action_array, self.frame_skip)
@@ -1284,8 +1284,6 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
             stage_success_terminal=stage_success_terminal,
             target_miss_terminal=target_miss_terminal,
         )
-        if self.render_mode == "human":
-            self.render()
         return observation, reward, terminated, truncated, info
 
     def _reward(
@@ -1545,7 +1543,8 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
                 racket_a,
                 racket_b,
                 ball_qpos,
-                ball_qvel,
+                ball_qvel[:3],
+                ball_world_spin(self.data, self._ball_qposadr, self._ball_dofadr),
                 relative,
                 self._rally_observation(self._state_machine.snapshot()),
                 np.asarray(self._event_sampler.markov_state(), dtype=np.float64),

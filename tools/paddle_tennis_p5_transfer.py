@@ -1,13 +1,10 @@
 """PaddleTennis probe P5: wall-ball champion transfer to the paddle court.
 
-Design contract (docs/design_paddle_tennis.md §6 P5): drop the
-wall-ball era's two champions (runs ``20260731_132322`` and
-``20260801_144043``, both ``WallBallTrueBaseline``) onto the frozen
-paddle court against the scripted oracle, and measure whether the
-phase-P2 opponent pool can start warm. The champions were trained on
-the 23-value wall-ball observation against a wall at x = +3.9; this
-harness is the observation/action shim that lets them play side A of
-``PaddleTennisEnv`` unmodified.
+This probe maps a WallBall policy's 23 inputs and three controls onto
+side A of the paddle court. It requires a policy and normalization
+statistics trained on ``wall-ball-observation/2``. To reproduce the P5
+measurements with the original WallBallTrueBaseline champions, use the
+producing revision. Those models consumed body-frame spin.
 
 Two pre-declared shim variants (both anchored on the net-as-wall
 identification; picking between them is part of what P5 measures):
@@ -32,8 +29,7 @@ Instruments::
     # baseline reference band natively -- should rally here too.
     python tools/paddle_tennis_p5_transfer.py --stub-oracle
 
-    # The real champions (run where the Drive artifacts are mounted,
-    # e.g. Colab):
+    # A WallBall checkpoint with world-frame spin:
     python tools/paddle_tennis_p5_transfer.py \
         --model .../model/best_model.zip \
         --vec-normalize .../model/best_vec_normalize.pkl
@@ -165,9 +161,8 @@ def wall_ball_observation(
       net crossing plays the wall touch's gate-closing role)
     - 13    floor bounces     <- rules bounce_count (per-possession)
     - 14-16 paddle-to-ball    <- ball minus own paddle, dx scaled
-    - 17-19 ball spin         <- court-frame approximation. WallBall
-      uses body-local spin and PaddleTennis omits the orientation
-      needed to reconstruct that frame.
+    - 17-19 ball spin         <- court-frame radians per second. The
+      translational scale factor leaves the angular velocity unchanged.
     - 20-22 stall/advance/recovery tail <- 0 (no stall clock, no
       curriculum, no recovery resets on the paddle court)
     """

@@ -5428,6 +5428,8 @@ def test_config_json_records_algorithm_and_comparability_key(
     fingerprint = from_train_config(cfg, id="x").fingerprint
     assert payload["comparability_key"] == {
         "task": "BallBalanceEnv",
+        "task_id": "ball-balance/2",
+        "observation_id": "ball-balance-observation/1",
         "eval_protocol": {
             "id": None,
             "fingerprint": fingerprint,
@@ -5463,7 +5465,7 @@ def test_config_json_records_algorithm_and_comparability_key(
             "paddle-shaped@v4",
         ),
         ("PaddleTennis", {"episode_len": 300}, None),
-        ("BallBalance", None, "ball-balance-inloop@v1"),
+        ("BallBalance", None, "ball-balance-inloop@v2"),
     ],
 )
 def test_config_json_records_the_in_loop_evaluation_protocol(

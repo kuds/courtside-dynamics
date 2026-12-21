@@ -1865,15 +1865,18 @@ def record_best_model_video(
     algo: str | None = None,
     video_length: int = 750,
     deterministic: bool = True,
-    fps: int = 60,
+    fps: int | None = None,
     out_path: str | None = None,
     allow_legacy: bool = False,
 ) -> str:
     """Roll out ``best_model.zip`` against a fresh env and save MP4.
 
     The env returned by ``env_fn`` must be constructed with
-    ``render_mode='rgb_array'`` so frames can be captured. Replay uses
-    only the normalizer saved with this checkpoint. Historical runs
+    ``render_mode='rgb_array'`` so frames can be captured. Each control
+    step yields one frame. Playback defaults to the environment's
+    declared frame rate. Set ``fps`` to override the playback speed.
+
+    Replay uses only the normalizer saved with this checkpoint. Historical runs
     without bindings require explicit ``allow_legacy=True``.
 
     The model loads through the algorithm ``config.json`` records;
@@ -1915,6 +1918,13 @@ def record_best_model_video(
                 "so frames can be captured."
             )
         checkpoint.check_run_environment(env)
+        playback_fps = env.metadata.get("render_fps") if fps is None else fps
+        if (
+            isinstance(playback_fps, bool)
+            or not isinstance(playback_fps, (int, np.integer))
+            or playback_fps <= 0
+        ):
+            raise ValueError("fps or the environment's render_fps must be a positive integer")
         check_task_identity(model.observation_space, env.observation_space, label="policy")
         check_for_correct_spaces(env, model.observation_space, model.action_space)
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
@@ -1942,7 +1952,7 @@ def record_best_model_video(
     if not frames:
         raise RuntimeError("No frames captured; check render_mode='rgb_array'.")
 
-    imageio.mimsave(out_path, frames, fps=fps, codec="libx264", quality=8)
+    imageio.mimsave(out_path, frames, fps=int(playback_fps), codec="libx264", quality=8)
     print(
         f"Saved best-model rollout: {out_path}  "
         f"(return={total_reward:.2f}, frames={len(frames)})"

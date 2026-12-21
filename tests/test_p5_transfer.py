@@ -77,9 +77,11 @@ class TestObservationShim:
     def test_scaled_variant_scales_x_and_vx(self):
         shim = SHIM_VARIANTS["scaled"]
         observation = _obs(
-            ball_position_x=-6.5, ball_linear_velocity_x=-9.0
+            ball_position_x=-6.5, ball_linear_velocity_x=-9.0,
+            ball_court_spin_x=-3.0, ball_court_spin_y=4.0, ball_court_spin_z=7.0,
         )
         wall = wall_ball_observation(observation, shim)
+        np.testing.assert_array_equal(wall[17:20], [-3.0, 4.0, 7.0])
         # The paddle-court baseline lands on the wall-ball baseline.
         assert wall[0] == pytest.approx(-7.985)
         assert wall[3] == pytest.approx(-9.0 * shim.scale)

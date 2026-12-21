@@ -1235,10 +1235,10 @@ def test_every_registered_protocol_is_its_recipes_in_loop_evaluation():
 def test_a_recipe_change_refuses_its_pinned_protocol(monkeypatch):
     monkeypatch.setattr(protocols, "_CACHE", {})
     monkeypatch.setitem(
-        protocols._PINNED_FINGERPRINTS, "ball-balance-inloop@v1", "0" * 64
+        protocols._PINNED_FINGERPRINTS, "ball-balance-inloop@v2", "0" * 64
     )
     with pytest.raises(ValueError, match="never re-pin"):
-        get_protocol("ball-balance-inloop@v1")
+        get_protocol("ball-balance-inloop@v2")
     with pytest.raises(KeyError, match="paddle-shaped@v4"):
         get_protocol("paddle-npoint@v9")
 
@@ -1300,7 +1300,7 @@ def _seed_config(**settings):
 
 def test_seed_blocks_resolve_from_the_run_or_refuse():
     paired = get_protocol("paddle-shaped@v4")
-    unpaired = get_protocol("ball-balance-inloop@v1")
+    unpaired = get_protocol("ball-balance-inloop@v2")
     assert not unpaired.paired
     explicit = resolve_seed_block(paired, seed_start=6500)
     assert (explicit.start, explicit.source) == (6500, "explicit")
@@ -1348,7 +1348,7 @@ def test_ledger_checks_resolved_standard_and_confirmation_ranges():
     assert resolve_seed_block(paired, seed_start=1999).start == 1999
     with pytest.raises(ValueError, match="3000-3099"):
         resolve_seed_block(paired, seed_start=1999, blocks=harness.BLOCKS)
-    unpaired = get_protocol("ball-balance-inloop@v1")
+    unpaired = get_protocol("ball-balance-inloop@v2")
     tampered = _seed_config(seed=4)
     tampered["seed_plan"]["info_workers"] = [4100]
     with pytest.raises(ValueError, match="4100-4199"):
@@ -1941,7 +1941,7 @@ def test_probe_enforces_protocol_confirm_and_reports_confirm_seed_start(capsys):
     block's starting seed rather than the standard block's (eval-3)."""
     from courtside_dynamics.experiments import probe
 
-    no_confirm = get_protocol("ball-balance-inloop@v1")
+    no_confirm = get_protocol("ball-balance-inloop@v2")
     assert not no_confirm.confirm
     with pytest.raises(ValueError, match="defines no confirmation block"):
         probe.score_scripted("zero", no_confirm, seed_start=0, block="confirm")
@@ -1986,7 +1986,7 @@ def test_from_run_config_preserves_int_enum_kwargs_fingerprint(tmp_path):
     assert type(config["evaluation_env"]["constructor_kwargs"]["initial_serve_side"]) is int
 
     rebuilt = from_run_config(config, id="inloop:smoke")
-    registered = get_protocol("humanoid-tennis-coop-smoke-inloop@v1")
+    registered = get_protocol("humanoid-tennis-coop-smoke-inloop@v2")
     assert rebuilt.env_kwargs["initial_serve_side"] is CourtSide.A
     assert rebuilt.fingerprint == registered.fingerprint
 

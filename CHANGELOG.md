@@ -7,16 +7,28 @@ versions. Newest releases first.
 
 ## Unreleased
 
-The PaddleTennis environment — the two-sided rung between wall-ball
-and humanoid tennis — plus the infrastructure hardening between the
-campaigns. Existing environments other than the new PaddleTennis are
-unchanged on any healthy trajectory (the BallBalance and WallBall
-changes below are confined to already-pathological nonfinite states
-and to rendering), so their saved policies, `VecNormalize`
-statistics, and learning curves all remain comparable with 0.25.0.
-The ground rules now have a new observation version. Keep earlier
-results and the exact code that produced them together.
+All five tasks have changed. Keep historical scores, policies and
+statistics with their producing revision. Follow the
+[spin migration](docs/paddle_tennis_world_spin.md) before transferring
+policies. Rebuild normalization statistics on the new task.
 
+- **BallBounce.** Match the pre-impact and release samples and check
+  drops at the final pose. Seed 3 no longer earns a bounce bonus on
+  a downward rebound.
+- **BallBalance.** Reset noise is uniformly sampled inside the
+  intersection of the noise interval and compiled joint limits.
+  The plate hinges have ±0.25 degree limits expressed in radians
+  by MuJoCo. The reset distribution changes even on successful runs.
+- **WallBall.** Reject nonfinite states before advancing simulation.
+  Refund pending shaping before publishing terminal balances.
+- **HumanoidTennisCoop.** Promotion version 2 fingerprints all effective
+  rally rules, including the bounce requirement. Stage completion and
+  timeout now have separate counts.
+- **Spin and replay.** BallBounce, WallBall and HumanoidTennisCoop use
+  world-frame ball spin in version 2 observations. Start fresh policies.
+  Their in-loop protocols and BallBalance's move to version 2. All five
+  environments draw each human step once. Replay defaults to the
+  environment frame rate and accepts an explicit override.
 - **Episode endings and drill eligibility.** All five environments now
   own the horizon. Gymnasium's `max_episode_steps` sets the internal
   clock, and `env.spec.max_episode_steps` is unset. PaddleTennis settles

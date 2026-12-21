@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import importlib
 
+import mujoco
 import numpy as np
 import pytest
 
@@ -1195,12 +1196,18 @@ class TestWallBallRewardGate:
             ball = np.array(env.data.joint("ball_x").qpos[:3])
             paddle = np.array(env.data.body("paddle_head").xpos)
             np.testing.assert_allclose(obs[14:17], ball - paddle, atol=1e-6)
-            # Spin mirrors the free joint's rotational qvel.
-            np.testing.assert_allclose(
-                obs[17:20],
-                np.asarray(env.data.joint("ball_x").qvel)[3:6],
-                atol=1e-6,
+            # WallBall's noisy reset quaternion can be non-unit. Match
+            # MuJoCo's normalized pose without modifying the stored state.
+            rotation = env.data.joint("ball_x").qpos[3:7].copy()
+            assert not np.isclose(np.linalg.norm(rotation), 1.0)
+            velocity = np.empty(6)
+            mujoco.mj_objectVelocity(
+                env.model, env.data, mujoco.mjtObj.mjOBJ_BODY,
+                env.model.body("ball").id, velocity, 0,
             )
+            np.testing.assert_allclose(obs[17:20], velocity[:3], atol=1e-12, rtol=0)
+            env._get_obs()
+            np.testing.assert_array_equal(env.data.joint("ball_x").qpos[3:7], rotation)
             # Fresh reset: stall clock and pending advance both zero.
             assert obs[20] == 0.0
             assert obs[21] == 0.0

@@ -28,7 +28,9 @@ from gymnasium import utils
 from courtside_dynamics.assets import asset_path
 from courtside_dynamics.envs import _linalg
 from courtside_dynamics.envs._base import (
+    BALL_WORLD_SPIN_NAMES,
     CourtsideMujocoEnv,
+    ball_world_spin,
     finite_nonnegative,
     finite_positive,
 )
@@ -36,6 +38,9 @@ from courtside_dynamics.envs._base import (
 
 class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Deliberately rebound a ball from a 6-DOF paddle's top face."""
+
+    task_id = "ball-bounce/2"
+    observation_id = "ball-bounce-observation/2"
 
     action_names: tuple[str, ...] = (
         "act_x",
@@ -101,6 +106,7 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
 
         ball_joint = self.model.joint("ball_freejoint")
         self._ball_qposadr = int(ball_joint.qposadr[0])
+        self._ball_dofadr = int(ball_joint.dofadr[0])
         self._ball_geom_id = int(self.model.geom("ball_geom").id)
         self._paddle_geom_id = int(self.model.geom("paddle_geom").id)
         compiled_actions = tuple(
@@ -186,7 +192,12 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
 
     def _ball_paddle_height(self) -> float:
         """Signed ball-centre height above the paddle centre plane."""
-        normal, _, paddle_position, _, _ = self._paddle_kinematics()
+        # mj_step leaves geometry at the beginning of its final substep.
+        # Refresh positions only, after reading all impact forces.
+        mujoco.mj_fwdPosition(self.model, self.data)
+        paddle = self.data.geom("paddle_geom")
+        normal = np.asarray(paddle.xmat).reshape(3, 3)[:, 2]
+        paddle_position = np.asarray(paddle.xpos)
         ball_position = np.asarray(self.data.geom("ball_geom").xpos)
         return _linalg.dot(ball_position - paddle_position, normal)
 
@@ -285,13 +296,9 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
         self._substep_contact_started = False
 
         for _ in range(n_frames):
-            (
-                pre_normal,
-                pre_rotation,
-                pre_origin,
-                pre_angular_velocity,
-                pre_linear_velocity,
-            ) = self._paddle_kinematics()
+            # Euler mj_step integrates qvel but leaves the contact, geom
+            # poses and object velocities at the start of this substep.
+            # Save the matching ball velocity before integration.
             pre_ball_velocity = np.asarray(
                 self.data.joint("ball_freejoint").qvel[:3]
             ).copy()
@@ -308,6 +315,13 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
             if on_paddle:
                 self._contact_release_progress = 0
                 if not self._contact_latched:
+                    (
+                        pre_normal,
+                        pre_rotation,
+                        pre_origin,
+                        pre_angular_velocity,
+                        pre_linear_velocity,
+                    ) = self._paddle_kinematics()
                     pre_contact_point = (
                         pre_origin + _linalg.matvec(pre_rotation, local_position)
                     )
@@ -353,12 +367,11 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
                         linear_velocity=linear_velocity,
                         point=contact_point,
                     )
-                    ball_velocity = np.asarray(
-                        self.data.joint("ball_freejoint").qvel[:3]
-                    )
+                    # The first contact-free sample is already after
+                    # the rebound. Measure both bodies at that instant.
                     self._rebound_relative_speed = self._relative_normal_speed(
                         normal,
-                        ball_velocity,
+                        pre_ball_velocity,
                         paddle_point_velocity,
                     )
                 if (
@@ -398,7 +411,7 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
             result[:] = 0.0
         return result
 
-    def step(self, a):
+    def _step(self, a):
         action = np.asarray(a, dtype=np.float64)
         if action.shape != self.action_space.shape:
             raise ValueError(
@@ -545,9 +558,7 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
         "slider_y_qvel",
         "slider_z_qpos",
         "slider_z_qvel",
-        "ball_wx",
-        "ball_wy",
-        "ball_wz",
+        *BALL_WORLD_SPIN_NAMES,
         "contact_latched",
         "contact_candidate",
         "contact_force_qualified",
@@ -579,7 +590,7 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
                     "slider_y",
                     "slider_z",
                 ),
-                np.asarray(ball.qvel[3:6]),
+                ball_world_spin(self.data, self._ball_qposadr, self._ball_dofadr),
                 np.array(
                     [
                         float(self._contact_latched),

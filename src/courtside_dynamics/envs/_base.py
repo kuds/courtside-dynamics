@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+import mujoco
 import numpy as np
 from gymnasium import Env, spec
 from gymnasium.envs.mujoco import MujocoEnv
@@ -80,6 +81,28 @@ def finite_positive(name: str, value: float) -> float:
     return result
 
 
+BALL_WORLD_SPIN_NAMES = tuple(f"ball_world_spin_{axis}" for axis in "xyz")
+
+
+def ball_world_spin(
+    data: mujoco.MjData, qposadr: int, dofadr: int, *, normalize_quaternion: bool = False
+) -> np.ndarray:
+    """Rotate the free ball's body-local angular velocity into world coordinates.
+
+    Use the integrated pose. The derived MuJoCo body fields can still refer
+    to the previous substep after mj_step. WallBall perturbs every reset
+    coordinate, so normalize its quaternion on a private copy as mj_forward
+    does when computing the body transform.
+    """
+    rotation = data.qpos[qposadr + 3 : qposadr + 7]
+    if normalize_quaternion:
+        rotation = rotation.copy()
+        mujoco.mju_normalize4(rotation)
+    result = np.empty(3, dtype=np.float64)
+    mujoco.mju_rotVecQuat(result, data.qvel[dofadr + 3 : dofadr + 6], rotation)
+    return result
+
+
 def piecewise_targets(
     normalized: np.ndarray,
     low: np.ndarray,
@@ -131,7 +154,7 @@ def invert_piecewise_target(
 class CourtsideMujocoEnv(MujocoEnv):
     """Base class for the curriculum envs.
 
-    Subclasses implement ``step`` / ``reset_model`` / ``_get_obs`` as
+    Subclasses implement ``_step`` / ``reset_model`` / ``_get_obs`` as
     usual, call :meth:`_noisy_init_state` from ``reset_model``, and can
     use :meth:`_joints_obs` to assemble the per-joint part of the
     observation vector.
@@ -198,6 +221,17 @@ class CourtsideMujocoEnv(MujocoEnv):
             raise ValueError(f"episode_len must be at least 1, got {value}")
         self._episode_len = int(value)
 
+    def step(self, action):
+        """Draw each completed transition once in human mode, including terminals."""
+        result = self._step(action)
+        if self.render_mode == "human":
+            self.render()
+        return result
+
+    def _step(self, action):
+        """Advance one control interval and return the Gymnasium transition."""
+        raise NotImplementedError
+
     def _physics_state_is_finite(self) -> bool:
         """Whether the core MuJoCo state arrays are fully finite.
 
@@ -247,12 +281,31 @@ class CourtsideMujocoEnv(MujocoEnv):
         return observation
 
     def _noisy_init_state(
-        self, noise: float = 0.01
+        self, noise: float = 0.01, *, respect_joint_limits: bool = False
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Return ``(qpos, qvel)``: the model keyframe plus uniform noise."""
-        qpos = self.init_qpos + self.np_random.uniform(
-            size=self.model.nq, low=-noise, high=noise
-        )
+        """Perturb the keyframe, optionally sampling legal joint positions.
+
+        Intersect the noise interval with the compiled hinge and slider
+        ranges before sampling. Clipping a draw would put excess mass on
+        the stops, particularly when the initial position is a limit.
+        """
+        if respect_joint_limits:
+            lower = self.init_qpos - noise
+            upper = self.init_qpos + noise
+            scalar = np.isin(
+                self.model.jnt_type,
+                [mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE],
+            )
+            for joint in np.flatnonzero(scalar & self.model.jnt_limited):
+                address = self.model.jnt_qposadr[joint]
+                lo, hi = self.model.jnt_range[joint]
+                lower[address] = max(lower[address], lo)
+                upper[address] = min(upper[address], hi)
+            qpos = self.np_random.uniform(low=lower, high=upper)
+        else:
+            qpos = self.init_qpos + self.np_random.uniform(
+                size=self.model.nq, low=-noise, high=noise
+            )
         qvel = self.init_qvel + self.np_random.uniform(
             size=self.model.nv, low=-noise, high=noise
         )

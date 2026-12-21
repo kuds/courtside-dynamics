@@ -28,6 +28,7 @@ import numpy as np
 
 from courtside_dynamics.assets import asset_path
 from courtside_dynamics.envs import _linalg
+from courtside_dynamics.envs._base import ball_world_spin
 from courtside_dynamics.envs._paddle import PaddleInterface
 from courtside_dynamics.envs._serve import (
     mirror_for_side,
@@ -42,24 +43,6 @@ from courtside_dynamics.envs.tennis_rules import (
     CourtSide,
     RallyStateMachine,
 )
-
-
-def ball_world_spin(
-    data: mujoco.MjData, qposadr: int, dofadr: int
-) -> np.ndarray:
-    """Express a free ball's body-local angular velocity in court coordinates.
-
-    Read the current quaternion directly. After mj_step, cached body poses
-    and velocities may still describe the previous integration substep.
-    """
-    result = np.empty(3, dtype=np.float64)
-    mujoco.mju_rotVecQuat(
-        result,
-        data.qvel[dofadr + 3 : dofadr + 6],
-        data.qpos[qposadr + 3 : qposadr + 7],
-    )
-    return result
-
 
 #: Probe-frozen court (docs/paddle_tennis_probes_20260802.md §5).
 PADDLE_COURT = CourtGeometry(half_length=6.5, half_width=4.115)

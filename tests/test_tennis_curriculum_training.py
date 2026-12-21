@@ -143,7 +143,7 @@ def _provenance(
         curriculum_fingerprint=f"{stage + 1:064x}",
         evaluation_suite_fingerprint="a" * 64,
         canonical_evaluation_spec_id=(
-            f"humanoid-tennis-stage-{stage}-promotion-v1"
+            f"humanoid-tennis-stage-{stage}-promotion-v2"
         ),
         environment_class="tests.OneStepEnv",
         policy_id=policy_id,
@@ -382,6 +382,7 @@ def test_evaluator_uses_exact_schedule_and_ratio_of_sums():
     assert {item.name: item.rate for item in summary.termination_rates} == {
         "racket_b_net": 0.25,
         "second_bounce": 0.25,
+        "stage_success": 0.5,
     }
 
 
@@ -999,7 +1000,7 @@ def test_public_results_are_frozen_and_json_compatible():
         "python": "test",
     }
     assert payload["current"]["provenance"]["canonical_evaluation_spec_id"] == (
-        "humanoid-tennis-stage-0-promotion-v1"
+        "humanoid-tennis-stage-0-promotion-v2"
     )
     assert payload["current"]["episodes"][0]["seed"] == 60_000
     assert payload["current"]["episodes"][0]["serving_side"] == "a"
@@ -1084,7 +1085,7 @@ def test_humanoid_1_canonical_spec_matches_stage_0_1_2_recipes():
             spec_id = _canonical_evaluation_spec_id(
                 env.curriculum_metadata, suite, _CANONICAL_ENVIRONMENT_CLASS
             )
-            assert spec_id == f"humanoid-tennis-stage-{stage}-promotion-v1"
+            assert spec_id == f"humanoid-tennis-stage-{stage}-promotion-v2"
         finally:
             env.close()
 
@@ -1103,3 +1104,61 @@ def test_humanoid_1_canonical_spec_matches_stage_0_1_2_recipes():
         )
     finally:
         unshaped.close()
+
+
+def test_promotion_binds_every_rally_switch():
+    from dataclasses import asdict, fields, replace
+
+    from courtside_dynamics.envs import HumanoidTennisCoopEnv
+    from courtside_dynamics.training.tennis_curriculum import (
+        _CANONICAL_ENVIRONMENT_CLASS,
+        _canonical_evaluation_spec_id,
+        _metadata_fingerprint,
+    )
+
+    with HumanoidTennisCoopEnv(curriculum_config=0, episode_len=150) as env:
+        canonical = env.curriculum_metadata
+        rules = env.rally_rules
+    suite = HeldOutSeedSuite()
+    assert _canonical_evaluation_spec_id(canonical, suite, _CANONICAL_ENVIRONMENT_CLASS)
+    assert canonical["effective_rally_rules"] == asdict(rules)
+    for switch in fields(rules):
+        changed = replace(rules, **{switch.name: not getattr(rules, switch.name)})
+        with HumanoidTennisCoopEnv(
+            curriculum_config=0, episode_len=150, rally_rules=changed
+        ) as modified:
+            metadata = modified.curriculum_metadata
+        assert not metadata["curriculum_matches_canonical_preset"]
+        assert metadata["effective_rally_rules"] == asdict(changed)
+        assert _metadata_fingerprint(metadata) != _metadata_fingerprint(canonical)
+        # Even a stale preset flag cannot hide the modified rule.
+        metadata["curriculum_matches_canonical_preset"] = True
+        assert _canonical_evaluation_spec_id(
+            metadata, suite, _CANONICAL_ENVIRONMENT_CLASS
+        ) is None
+
+
+@pytest.mark.parametrize(("length", "outcome"), [(1, "timeout"), (150, "stage_success")])
+def test_mirrored_episode_outcomes_retain_rally_reason(length, outcome):
+    from courtside_dynamics.envs import HumanoidTennisCoopEnv
+    from courtside_dynamics.scripted_policies import humanoid_tennis_stage0_action
+
+    suite = HeldOutSeedSuite(
+        launch_count=1,
+        max_position_offset=(0.0, 0.0, 0.0),
+        max_velocity_offset=(0.0, 0.0, 0.0),
+    )
+    summary = evaluate_curriculum_stage(
+        humanoid_tennis_stage0_action,
+        lambda: HumanoidTennisCoopEnv(curriculum_config=0, episode_len=length),
+        policy_id="oracle",
+        normalization_id="raw",
+        suite=suite,
+    )
+    assert len(summary.episodes) == 2
+    for episode in summary.episodes:
+        assert episode.termination_reason == "none"
+        assert episode.episode_outcome == outcome
+        assert episode.to_dict()["episode_outcome"] == outcome
+    [rate] = summary.termination_rates
+    assert (rate.name, rate.count, rate.rate) == (outcome, 2, 1.0)
