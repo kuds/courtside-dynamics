@@ -39,17 +39,20 @@ def scale_forward(
     action: np.ndarray,
     paddle: PaddleInterface,
     gain: float,
+    *,
+    receiving_only: bool = False,
 ) -> np.ndarray:
     """Keep a fraction of the requested forward travel at each eligible step.
 
     Zero normalized action targets home. A negative action can still move
     A forward from deeper in the court. Measure forward travel from the
     observed paddle position in slide coordinates, then invert the shorter
-    world target using the same pivot.
+    world target using the same pivot. The current point's server can
+    change on every relaunch within an episode.
     """
     if not 0 <= gain <= 1:
         raise ValueError("forward travel gain must be between zero and one")
-    if gain == 1 or not eligible(obs):
+    if gain == 1 or (receiving_only and obs[_SERVING] != 0) or not eligible(obs):
         return action
 
     current = float(obs[_X])

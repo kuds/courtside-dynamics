@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -21,6 +21,7 @@ FRESH = {
 ROLES = {"receiving": "B", "serving": "A"}
 METRICS = ("k1", "contact", "crossed", "landed_in", "k2")
 _Episodes = Sequence[Mapping[str, Any]]
+_PointMetric = Callable[[Mapping[str, Any]], bool]
 
 
 def analyze_job(name: str, episodes: _Episodes) -> dict[str, Any]:
@@ -31,10 +32,15 @@ def analyze_job(name: str, episodes: _Episodes) -> dict[str, Any]:
     return _analyze(name, episodes, start)
 
 
-def _analyze(name: str, episodes: _Episodes, seed_start: int) -> dict[str, Any]:
+def _analyze(
+    name: str,
+    episodes: _Episodes,
+    seed_start: int,
+    draws: np.ndarray | None = None,
+) -> dict[str, Any]:
     from courtside_dynamics.training.return_summary import summarize_returns
 
-    job = pilot_analysis.analyze(name, episodes, seed_start=seed_start)
+    job = pilot_analysis.analyze(name, episodes, seed_start=seed_start, draws=draws)
     first = summarize_returns(episodes)
     if first is None:
         raise ValueError("missing first-return evidence")
@@ -46,9 +52,14 @@ def _analyze(name: str, episodes: _Episodes, seed_start: int) -> dict[str, Any]:
     return job
 
 
-def _resample(episodes: _Episodes, server: str, draws: np.ndarray) -> np.ndarray:
-    """One denominator and five numerators per episode, in METRICS order."""
-    counts = np.zeros((len(episodes), 1 + len(METRICS)), dtype=np.int64)
+def _resample(
+    episodes: _Episodes,
+    server: str,
+    draws: np.ndarray,
+    extra: Mapping[str, _PointMetric],
+) -> np.ndarray:
+    """One denominator followed by the standard and optional point counts."""
+    counts = np.zeros((len(episodes), 1 + len(METRICS) + len(extra)), dtype=np.int64)
     for i, episode in enumerate(episodes):
         for point in episode["points"]:
             if point["server"] != server:
@@ -61,6 +72,7 @@ def _resample(episodes: _Episodes, server: str, draws: np.ndarray) -> np.ndarray
                 shot["crossed"],
                 shot["landed_in"],
                 point["legal_hits_a"] >= 2,
+                *(metric(point) for metric in extra.values()),
             )
     return counts[draws].sum(axis=1)
 
@@ -70,6 +82,9 @@ def paired_differences(
     variant: _Episodes,
     baseline_job: Mapping[str, Any],
     variant_job: Mapping[str, Any],
+    *,
+    extra_metrics: Mapping[str, _PointMetric] | None = None,
+    draws: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Subtract pooled point rates on matched whole-episode draws.
 
@@ -77,16 +92,20 @@ def paired_differences(
     resample therefore has two denominators. Only draws with both positive
     contribute to the interval for a given role.
     """
-    draws = pilot_analysis.episode_draws()
+    if draws is None:
+        draws = pilot_analysis.episode_draws()
+    if len(baseline) != len(variant) or len(baseline) != draws.shape[1]:
+        raise ValueError("mismatched episode counts")
+    extra = extra_metrics or {}
     pair = {}
     for role, server in ROLES.items():
-        before = _resample(baseline, server, draws)
-        after = _resample(variant, server, draws)
+        before = _resample(baseline, server, draws, extra)
+        after = _resample(variant, server, draws, extra)
         valid = (before[:, 0] > 0) & (after[:, 0] > 0)
         if not valid.any():
             raise ValueError(f"no paired draws with {role} points")
         differences = {}
-        for col, key in enumerate(METRICS, start=1):
+        for col, key in enumerate((*METRICS, *extra), start=1):
             delta = (
                 after[valid, col] / after[valid, 0]
                 - before[valid, col] / before[valid, 0]
@@ -102,10 +121,14 @@ def paired_differences(
 
 
 def analyze_policy(
-    name: str, episodes: _Episodes, *, seed_start: int
+    name: str,
+    episodes: _Episodes,
+    *,
+    seed_start: int,
+    draws: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Reconcile first landings plus later returns with the episode counter."""
-    job = _analyze(name, episodes, seed_start)
+    job = _analyze(name, episodes, seed_start, draws)
     total = 0
     for episode in episodes:
         points = episode["points"]

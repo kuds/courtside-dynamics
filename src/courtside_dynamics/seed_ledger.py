@@ -65,6 +65,10 @@ SERVE_FRESH_BLOCKS = ((61_000_000, 61_000_029), (61_000_100, 61_000_129))
 SELECTION_FRESH_BLOCKS = tuple((s, s + 29) for s in range(62_000_000, 62_000_400, 100))
 
 
+# docs/paddle_receiving.md. Matched continuous episodes on new feeds.
+RECEIVING_FRESH = (63_000_000, 63_000_239)
+
+
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
 #: Each entry cites the booking or the measurement that consumed it.
@@ -145,6 +149,7 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     *(SeedBlock(*bounds, "PaddleTennis PPO fresh evaluation") for bounds in PPO_FRESH_BLOCKS),
     *(SeedBlock(*bounds, "PaddleTennis matched serve comparison") for bounds in SERVE_FRESH_BLOCKS),
     *(SeedBlock(*bounds, "PaddleTennis checkpoint selection") for bounds in SELECTION_FRESH_BLOCKS),
+    SeedBlock(*RECEIVING_FRESH, "PaddleTennis receiving-only swing comparison"),
 )
 
 

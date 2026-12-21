@@ -1,0 +1,59 @@
+{
+  "frozen_at": "2026-12-21T19:20:15+00:00",
+  "registration": {
+    "design": {
+      "schema": "paddle-receiving/1",
+      "source_report_sha256": "77f0ebc61e021bd5fe99e06080620cb2b68fe8d636d3ef7df8da1bccafa4908e",
+      "job": "straight-2",
+      "step": 983040,
+      "run_id": "train-5f0449e5",
+      "policy": "d973a522de33c64b310b9ca8e960c76b49ca8d45c299a7e8f4a77132c15616e0",
+      "normalizer": "1715fd647050456ef49c131c0f83fe8ac9740e01595ccd041058f088cb3e18fc",
+      "fresh_inclusive": [
+        63000000,
+        63000239
+      ],
+      "pairs": 240,
+      "horizon": 1500,
+      "first_server": "alternate A then B",
+      "intervention": "forward travel after bounce before first A hit on B serves",
+      "travel_fraction": 0.25,
+      "primary": "receiving minus original first landing rate on all B-served points",
+      "secondary": [
+        "first landing and legal hit rates on A serves",
+        "A double hits and second confirmed returns by role",
+        "all and later confirmed returns per episode"
+      ],
+      "bootstrap_draws": 10000,
+      "bootstrap_seed": 732
+    },
+    "installed_sha": "88648be30d3bc169c28afedc148609791e21cc63",
+    "versions": {
+      "python": "3.12.16",
+      "numpy": "2.5.5",
+      "stable_baselines3": "2.9.2",
+      "gymnasium": "1.4.0",
+      "mujoco": "3.15.0",
+      "torch": "2.16.0+cpu",
+      "courtside_dynamics": "0.25.0",
+      "libc": "glibc 2.41",
+      "mkl_cbwr": "COMPATIBLE"
+    },
+    "source_sha256": "c443d14ad2fbb6b2633135e222bb3118f8339e28595e6e3063be08c2ec8545c7",
+    "hardware": {
+      "machine": "x86_64",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "logical_cpus": 5,
+      "threads": {
+        "MKL_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "OPENBLAS_NUM_THREADS": "1"
+      },
+      "cpu.max": "400000 100000",
+      "memory.max": "17179869184"
+    },
+    "selection_rule_version": "courtside-selection/2",
+    "protocol_fingerprint": "326535bca06a59bf4c99b4e7a0ebda81e7151c241df9ee9d49994b169186a8a6"
+  },
+  "sha256": "189d2fb324ec6680c3464438764558fb00020bd721d890b9479f5d0fff2c9024"
+}
