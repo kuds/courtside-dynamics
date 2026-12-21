@@ -2041,6 +2041,15 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     assert set(verdict["select"]["metrics"]) == set(protocol.selection_keys)
     assert f"{registered}: select() over 4 checkpoints picks step" in out
 
+    # A later strict session must drop the prior verdict even when it
+    # reads the historical run as a sibling rather than scoring it again.
+    assert verdict["bindings_verified"] is False
+    strict = dict(ns, ALLOW_LEGACY=False, SCORED={}, REFUSED={})
+    _exec_rescore_notebook(strict, cells=("rs-read", "rs-verdict"))
+    assert registered not in strict["ALL_SCORES"]
+    assert registered not in json.loads((out_root / "verdicts.json").read_text())["runs"]
+    (out_root / "verdicts.json").write_text(json.dumps(verdicts))
+
     # Re-running resumes: the scored run is not scored again.
     written = scores.read_bytes()
     _exec_rescore_notebook(ns, cells=("rs-rescore",))
