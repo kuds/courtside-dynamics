@@ -1,46 +1,31 @@
-"""Offline best-model selection: a pure function of harness scores.
+"""Checkpoint selection shared by the training callback and offline scorer.
 
-``docs/design_env_ladder_and_structure_20261016.md`` M3 and
-``docs/design_campaign_structure_20261016.md`` step L2. The in-loop
-evaluator (``callbacks.info_dict_eval.InfoDictEvalCallback``) selects
-while training runs; :func:`select` makes the same decision afterwards,
-from the rows :func:`courtside_dynamics.experiments.harness.rescore`
-writes, so a selection can be re-made under another protocol (an era
-bump) without retraining.
+Selection compares a complete tuple of finite metrics in key order. A
+difference within the key's noise tolerance passes the decision to the
+next key. With paired confirmation, the first best and every replacement
+must supply both scores. Each challenger competes against the incumbent
+on the same seed block. Live evaluation only rolls a confirmation when
+the standard score qualifies. Offline replay validates the complete
+requested series before reporting a winner.
 
-The rule (:class:`SelectionRule`, from a protocol's
-``selection_rule()``) is the in-loop one: scores compare
-lexicographically over the selection keys, a key decides only when it
-differs from the best's by more than its delta (:func:`improves`, the
-one implementation the in-loop callback calls too), and with
-``confirm`` a candidate that beats the best on the standard block must
-also beat it on the confirmation block.
-
-**Confirmation is within-block here, and differs from the in-loop
-rule.** Each block's score of a candidate is compared only with the
-best's score *on the same block*, and the first best is scored on the
-confirmation block too, so it has a confirmation score to defend. The
-in-loop callback banks its first best without a confirmation score,
-and until a later candidate is accepted it compares every candidate's
-confirmation-block score with that first best's *standard*-block score
-(``repo_review_20261016.md`` section 2.2): a persistent bias whenever
-the two blocks differ in difficulty, which a paired, deterministic
-policy makes systematic rather than noise. Changing the in-loop rule
-waits on the maintainer's decision; :func:`in_loop_select` replays the
-in-loop rule over the same rows, so the difference can be measured on
-any run (the two agree whenever no candidate's confirmation lands
-between the first best's two block scores).
-
-Nothing here imports Stable-Baselines3, torch or MuJoCo: selection
-reads rows, never models.
+The selection rule version is independent of the evaluation fingerprint.
+Earlier cross-block verdicts belong to their producing revision. This
+module reads numbers and has no runtime dependency on the training stack.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from numbers import Real
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from courtside_dynamics.experiments.protocols import EvalProtocol
+
+SELECTION_RULE_VERSION = "courtside-selection/2"
+SCORE_SCHEMA = "courtside-score/2"
 
 #: :class:`Decision` values.
 FIRST = "first"
@@ -49,29 +34,52 @@ NOT_IMPROVED = "not_improved"
 CONFIRM_REJECTED = "confirm_rejected"
 
 
+class InvalidSelectionScore(ValueError):
+    """A selection or confirmation batch lacks usable evidence."""
+
+
+def selection_score(
+    metrics: object, keys: Sequence[str], *, label: str = "metrics"
+) -> tuple[float, ...]:
+    """Read every ranking key, including tie-breakers, before comparison."""
+    if not isinstance(metrics, Mapping):
+        raise InvalidSelectionScore(f"{label} must be a mapping. Rescore this batch.")
+    values: list[float] = []
+    for key in keys:
+        if key not in metrics:
+            raise InvalidSelectionScore(f"{label} has no selection key {key!r}")
+        value = metrics[key]
+        if isinstance(value, bool) or not isinstance(value, Real):
+            raise InvalidSelectionScore(
+                f"{label} selection key {key!r} must be a real number"
+            )
+        try:
+            number = float(value)
+        except OverflowError as error:
+            raise InvalidSelectionScore(
+                f"{label} selection key {key!r} overflowed"
+            ) from error
+        if not math.isfinite(number):
+            raise InvalidSelectionScore(f"{label} selection key {key!r} must be finite")
+        values.append(number)
+    return tuple(values)
+
+
 def improves(
     score: Sequence[float],
     best: Sequence[float] | None,
     min_deltas: Sequence[float],
 ) -> bool:
-    """Lexicographic improvement with a per-key noise threshold.
-
-    A key only decides the comparison when it differs from the best by
-    more than its delta; within the threshold the comparison falls
-    through to the next key, and a full tie is not an improvement.
-    With every delta 0.0 this is exactly the strict-``>`` tuple
-    comparison. ``best=None`` (nothing banked yet) is improved on by any
-    score without a ``NaN`` entry; any ``NaN`` in ``score`` never
-    improves. ``InfoDictEvalCallback._improves`` calls this function, so
-    the in-loop and offline selections share one comparison.
-    """
-    if any(math.isnan(value) for value in score):
+    """A complete finite tuple wins on the first difference outside tolerance."""
+    if not score or len(score) != len(min_deltas):
         return False
-    if best is None:
+    if any(isinstance(value, bool) or not math.isfinite(value) for value in score):
+        return False
+    if best is None or not all(map(math.isfinite, best)):
         return True
+    if len(score) != len(best):
+        raise ValueError("candidate and incumbent scores have different lengths")
     for new, old, delta in zip(score, best, min_deltas, strict=True):
-        if math.isnan(old):
-            return True
         if new > old + delta:
             return True
         if new < old - delta:
@@ -104,9 +112,7 @@ class SelectionRule:
             raise ValueError(f"selection keys repeat: {keys!r}")
         deltas = tuple(self.min_deltas)
         if len(deltas) != len(keys):
-            raise ValueError(
-                f"{len(deltas)} min_deltas for {len(keys)} selection keys"
-            )
+            raise ValueError(f"{len(deltas)} min_deltas for {len(keys)} selection keys")
         for key, delta in zip(keys, deltas, strict=True):
             if (
                 isinstance(delta, bool)
@@ -123,6 +129,48 @@ class SelectionRule:
         object.__setattr__(self, "keys", keys)
         object.__setattr__(self, "min_deltas", tuple(float(d) for d in deltas))
 
+    def decide(
+        self,
+        step: int,
+        metrics: object,
+        *,
+        best: tuple[float, ...] | None,
+        best_confirm: tuple[float, ...] | None,
+        confirmation: object = None,
+        collect_confirmation: Callable[[], Mapping[str, float]] | None = None,
+        paired: bool = True,
+    ) -> Decision:
+        """Compare this evaluation with the best on each respective block.
+
+        A recorded batch must be complete even when it loses. A live batch
+        can defer the second rollout until the first beats the incumbent.
+        Unpaired training uses a single incumbent for its two random draws
+        and takes the first draw alone when there is no incumbent.
+        """
+        label = f"evaluation at step {step}"
+        score = selection_score(metrics, self.keys, label=f"{label} metrics")
+        improved = improves(score, best, self.min_deltas)
+        confirm_score = None
+        if self.confirm and (paired or best is not None):
+            if paired and (best is None) != (best_confirm is None):
+                raise InvalidSelectionScore(
+                    f"{label} has an incomplete paired incumbent"
+                )
+            if collect_confirmation is not None:
+                if not improved:
+                    return Decision(step, NOT_IMPROVED, score, None)
+                confirmation = collect_confirmation()
+            confirm_score = selection_score(
+                confirmation, self.keys, label=f"{label} confirm_metrics"
+            )
+        if not improved:
+            return Decision(step, NOT_IMPROVED, score, None)
+        if confirm_score is not None and not improves(
+            confirm_score, best_confirm if paired else best, self.min_deltas
+        ):
+            return Decision(step, CONFIRM_REJECTED, score, confirm_score)
+        return Decision(step, FIRST if best is None else IMPROVED, score, confirm_score)
+
 
 @dataclass(frozen=True)
 class Decision:
@@ -132,6 +180,10 @@ class Decision:
     decision: str
     score: tuple[float, ...]
     confirm_score: tuple[float, ...] | None
+
+    @property
+    def accepted(self) -> bool:
+        return self.decision in (FIRST, IMPROVED)
 
 
 @dataclass(frozen=True)
@@ -151,11 +203,7 @@ class Selection:
     @property
     def accepted_steps(self) -> tuple[int, ...]:
         """Every step that became the best, in order (the last is ``step``)."""
-        return tuple(
-            decision.step
-            for decision in self.decisions
-            if decision.decision in (FIRST, IMPROVED)
-        )
+        return tuple(decision.step for decision in self.decisions if decision.accepted)
 
 
 def _rule_of(rule: Any) -> SelectionRule:
@@ -172,7 +220,72 @@ def _rule_of(rule: Any) -> SelectionRule:
     )
 
 
-def _ordered_rows(scores: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+# One offline series may vary the checkpoint and its scores only. The
+# harness verifies the individual artifacts against disk before cache reuse.
+_SERIES_FIELDS = (
+    "schema",
+    "run_id",
+    "artifact",
+    "algo",
+    "device",
+    "protocol",
+    "protocol_fingerprint",
+    "n_episodes",
+    "seed_start",
+    "seed_source",
+    "confirm_seed_start",
+    "versions",
+)
+
+
+def _check_protocol(row: Mapping[str, Any], protocol: EvalProtocol) -> None:
+    """Validate series-wide measurement settings without loading a model."""
+    from courtside_dynamics.experiments.protocols import SeedBlock, device_type
+
+    label = f"score row at step {row['step']}"
+    if row["protocol_fingerprint"] != protocol.fingerprint:
+        raise ValueError(f"{label} has a different protocol_fingerprint")
+    if row["protocol"] != protocol.id:
+        raise ValueError(f"{label} requires protocol {protocol.id!r}")
+    if type(row["n_episodes"]) is not int or row["n_episodes"] != protocol.n_episodes:
+        raise ValueError(f"{label} requires n_episodes={protocol.n_episodes}")
+    if (
+        not isinstance(row["device"], str)
+        or device_type(row["device"]) != protocol.device
+    ):
+        raise ValueError(f"{label} requires device {protocol.device!r}")
+
+    start, source = row["seed_start"], row["seed_source"]
+    if type(start) is not int or start < 0:
+        raise ValueError(f"{label} requires a nonnegative integer seed_start")
+    # Explicit overrides take precedence over a fixed protocol block.
+    # Run-relative starts can only be verified against the run by the harness.
+    if source != "explicit":
+        if protocol.seed_start is not None:
+            if source != "protocol" or start != protocol.seed_start:
+                raise ValueError(
+                    f"{label} requires the protocol seed_start and seed_source"
+                )
+        elif source not in (
+            ("run_paired_block", "run_seed_offset")
+            if protocol.paired
+            else ("run_info_eval_env",)
+        ):
+            raise ValueError(f"{label} has an incompatible seed_source")
+        elif source == "run_seed_offset" and start < protocol.run_seed_offset:
+            raise ValueError(f"{label} seed_start precedes the run seed offset")
+
+    seeds = SeedBlock(start, source)
+    seeds.for_block(protocol, "standard")
+    expected = seeds.for_block(protocol, "confirm") if protocol.confirm else None
+    actual = row["confirm_seed_start"]
+    if type(actual) is not type(expected) or actual != expected:
+        raise ValueError(f"{label} requires confirm_seed_start={expected}")
+
+
+def _ordered_rows(
+    scores: Iterable[Mapping[str, Any]], *, protocol: EvalProtocol | None
+) -> list[Mapping[str, Any]]:
     """The rows in step order; refuses a row without a step, or a repeat.
 
     Two rows at one step are two candidates for one evaluation (a
@@ -188,7 +301,34 @@ def _ordered_rows(scores: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]
         if not isinstance(row, Mapping):
             raise TypeError(f"score row {index} is not a mapping: {row!r}")
         step = row.get("step")
-        if isinstance(step, bool) or not isinstance(step, int):
+        # Synthetic metric-only rows can be compared under a bare rule.
+        # A persisted row must carry the current schema and rule version.
+        persisted = (
+            protocol is not None
+            or "schema" in rows[0]
+            or any(key in row for key in _SERIES_FIELDS)
+        )
+        if persisted:
+            if row.get("schema") != SCORE_SCHEMA:
+                raise ValueError(
+                    f"score row at step {step} requires schema {SCORE_SCHEMA}"
+                )
+            for key in _SERIES_FIELDS:
+                expected = rows[0].get(key)
+                if (
+                    key not in row
+                    or type(row[key]) is not type(expected)
+                    or row[key] != expected
+                ):
+                    raise ValueError(
+                        f"score row at step {step} has missing or inconsistent {key}"
+                    )
+        if persisted or "selection_rule_version" in row:
+            if row.get("selection_rule_version") != SELECTION_RULE_VERSION:
+                raise ValueError(
+                    f"score row at step {step} has an unsupported selection_rule_version"
+                )
+        if isinstance(step, bool) or not isinstance(step, int) or step < 0:
             raise ValueError(
                 f"score row {index} has no integer 'step' ({step!r}); a best "
                 f"model without a recorded step cannot be ordered"
@@ -200,158 +340,58 @@ def _ordered_rows(scores: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]
                 f"checkpoints), not both"
             )
         seen[step] = index
+        if protocol is not None:
+            # _SERIES_FIELDS are identical for each member, including types.
+            if index == 0:
+                _check_protocol(row, protocol)
+            if not protocol.confirm and row.get("confirm_metrics") is not None:
+                raise ValueError(
+                    f"score row at step {step} has unexpected confirm_metrics"
+                )
     return sorted(rows, key=lambda row: int(row["step"]))
 
 
-def _score(
-    row: Mapping[str, Any],
-    field: str,
-    keys: Sequence[str],
-    *,
-    missing_as_minus_inf: bool = False,
-) -> tuple[float, ...]:
-    metrics = row.get(field)
-    if not isinstance(metrics, Mapping):
-        raise ValueError(
-            f"score row at step {row.get('step')} has no {field!r}: "
-            + (
-                "the rule confirms candidates, so rescore with the "
-                "confirmation block"
-                if field == "confirm_metrics"
-                else "not a harness score row"
-            )
-        )
-    values: list[float] = []
-    for key in keys:
-        if key not in metrics:
-            if missing_as_minus_inf:
-                values.append(float("-inf"))
-                continue
-            raise ValueError(
-                f"score row at step {row.get('step')}: {field} has no "
-                f"selection key {key!r}"
-            )
-        values.append(float(metrics[key]))
-    return tuple(values)
-
-
 def select(scores: Iterable[Mapping[str, Any]], rule: Any) -> Selection:
-    """The best row under ``rule``, with confirmation compared within block.
+    """Replay a complete ordered series of measurements without loading models.
 
-    ``scores`` are harness rows (``rescore``'s jsonl): each has an
-    integer ``step``, the standard block's ``metrics`` and, where the
-    rule confirms, ``confirm_metrics``. ``rule`` is a
-    :class:`SelectionRule` or a protocol (its ``selection_rule()``).
-    Rows are taken in step order, the order the in-loop evaluator saw
-    them:
-
-    - the first row is the first best; under ``confirm`` its
-      confirmation-block score is banked with it;
-    - a later row is a candidate when its standard score
-      :func:`improves` on the best's standard score; under ``confirm``
-      it is accepted only when its confirmation score also improves on
-      the best's *confirmation* score (each block compared with
-      itself; see the module docstring for how the in-loop rule
-      differs).
-
-    Pure: no I/O, and the rows are not modified. A selection key
-    missing from a row, or a confirmation score the rule needs and a
-    row lacks, raises ``ValueError`` (the in-loop callback scores a
-    missing key as ``-inf``; offline, a missing key means the rows came
-    from another protocol).
+    Supply one artifact series and a :class:`SelectionRule` or protocol.
+    Missing or nonfinite selection values raise :class:`InvalidSelectionScore`
+    with the step, block and offending key. The caller can repair or rescore
+    the run without reporting a winner from incomplete evidence.
+    Use ``harness.validated_scores`` for cached artifacts. Selection checks
+    that rows belong to one series. A concrete protocol also verifies the
+    protocol identity, episode count, device and reset blocks. Checking the
+    exact run-derived seed requires the run configuration in the harness.
     """
     resolved = _rule_of(rule)
-    rows = _ordered_rows(scores)
     decisions: list[Decision] = []
     best_row: Mapping[str, Any] | None = None
-    best_score: tuple[float, ...] | None = None
-    best_confirm: tuple[float, ...] | None = None
-    for row in rows:
-        step = int(row["step"])
-        score = _score(row, "metrics", resolved.keys)
-        if best_row is None:
-            confirm_score = (
-                _score(row, "confirm_metrics", resolved.keys)
-                if resolved.confirm
-                else None
-            )
-            best_row, best_score, best_confirm = row, score, confirm_score
-            decisions.append(Decision(step, FIRST, score, confirm_score))
-            continue
-        if not improves(score, best_score, resolved.min_deltas):
-            decisions.append(Decision(step, NOT_IMPROVED, score, None))
-            continue
-        confirm_score = None
-        if resolved.confirm:
-            confirm_score = _score(row, "confirm_metrics", resolved.keys)
-            if not improves(confirm_score, best_confirm, resolved.min_deltas):
-                decisions.append(
-                    Decision(step, CONFIRM_REJECTED, score, confirm_score)
-                )
-                continue
-        best_row, best_score, best_confirm = row, score, confirm_score
-        decisions.append(Decision(step, IMPROVED, score, confirm_score))
-    assert best_row is not None
-    return Selection(resolved, int(best_row["step"]), best_row, tuple(decisions))
+    best: Decision | None = None
+    protocol = rule if hasattr(rule, "fingerprint") else None
+    for row in _ordered_rows(scores, protocol=protocol):
+        decision = resolved.decide(
+            row["step"],
+            row.get("metrics"),
+            best=best.score if best is not None else None,
+            best_confirm=best.confirm_score if best is not None else None,
+            confirmation=row.get("confirm_metrics"),
+        )
+        decisions.append(decision)
+        if decision.accepted:
+            best, best_row = decision, row
+    assert best is not None and best_row is not None
+    return Selection(resolved, best.step, best_row, tuple(decisions))
 
 
 def in_loop_select(scores: Iterable[Mapping[str, Any]], rule: Any) -> Selection:
-    """Replay the legacy in-loop paired selection rule over harness rows.
+    """Replay current paired in-loop selection on offline measurements.
 
-    For auditing historical runs trained before ``InfoDictEvalCallback``
-    confirmed its first paired best, not for choosing a model: that
-    legacy rule banked the first best without a confirmation score and,
-    until a candidate was accepted on a confirmation, compared each
-    candidate's confirmation-block score with the first best's
-    *standard*-block score (``repo_review_20261016.md`` section 2.2).
-    Current paired runs confirm the first best and match :func:`select`
-    directly. A missing selection key scores ``-inf``, as in the
-    callback. Where it and :func:`select` decide a row differently, the
-    difference is the legacy rule's cross-block comparison.
-
-    It replays the paired, ungated rule only. Unpaired with
-    confirmation, the callback banks the weaker of a candidate's two
-    samples, and a performance gate resets the selection at every
-    advance; neither is replayed. Passed a protocol, it refuses an
-    unpaired one that confirms (``ValueError``; gated runs have no
-    protocol, ``experiments.protocols``). A bare :class:`SelectionRule`
-    says nothing about pairing, so the caller vouches that the rows
-    come from a paired, ungated run's evaluations.
+    An unpaired training run uses a continuous RNG stream and banks the
+    weaker of two draws. Independent offline blocks cannot replay it.
     """
     if getattr(rule, "paired", True) is False and getattr(rule, "confirm", False):
         raise ValueError(
             f"protocol {getattr(rule, 'id', rule)!r} is unpaired and confirms: "
-            f"the in-loop callback banks the weaker of an unpaired "
-            f"candidate's two samples, which in_loop_select does not replay"
+            "independent blocks cannot replay the in-loop stream"
         )
-    resolved = _rule_of(rule)
-    rows = _ordered_rows(scores)
-    decisions: list[Decision] = []
-    best_row: Mapping[str, Any] | None = None
-    best_score: tuple[float, ...] | None = None
-    best_confirm: tuple[float, ...] | None = None
-    for row in rows:
-        step = int(row["step"])
-        score = _score(row, "metrics", resolved.keys, missing_as_minus_inf=True)
-        if best_row is None:
-            best_row, best_score, best_confirm = row, score, None
-            decisions.append(Decision(step, FIRST, score, None))
-            continue
-        if not improves(score, best_score, resolved.min_deltas):
-            decisions.append(Decision(step, NOT_IMPROVED, score, None))
-            continue
-        confirm_score = None
-        if resolved.confirm:
-            confirm_score = _score(
-                row, "confirm_metrics", resolved.keys, missing_as_minus_inf=True
-            )
-            reference = best_score if best_confirm is None else best_confirm
-            if not improves(confirm_score, reference, resolved.min_deltas):
-                decisions.append(
-                    Decision(step, CONFIRM_REJECTED, score, confirm_score)
-                )
-                continue
-        best_row, best_score, best_confirm = row, score, confirm_score
-        decisions.append(Decision(step, IMPROVED, score, confirm_score))
-    assert best_row is not None
-    return Selection(resolved, int(best_row["step"]), best_row, tuple(decisions))
+    return select(scores, rule)

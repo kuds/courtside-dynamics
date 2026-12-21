@@ -65,7 +65,12 @@ from courtside_dynamics.callbacks.eval_vec_env import (
     slice_vec_obs,
 )
 from courtside_dynamics.experiments.records import BestSaveLedger, ReplaceTogether
-from courtside_dynamics.experiments.select import improves
+from courtside_dynamics.experiments.select import (
+    SELECTION_RULE_VERSION,
+    InvalidSelectionScore,
+    SelectionRule,
+    improves,
+)
 from courtside_dynamics.seed_ledger import (
     validate_confirmation_offset,
     validate_seed_range,
@@ -958,11 +963,11 @@ class InfoDictEvalCallback(BaseCallback):
         dict, e.g. ``("bounce_count_ep_mean", "success_rate",
         "episode_reward_mean")``) compared lexicographically to decide
         whether an evaluation is a new best. Empty (the default)
-        disables selection entirely. A metric absent from an
-        evaluation compares as ``-inf`` and is reported on every such
-        evaluation; ``train()`` rejects, before training, any key the
-        eval env could never produce (see
-        :meth:`unresolvable_metrics`).
+        disables selection entirely. Missing and nonfinite ranking
+        values invalidate the evaluation. The callback reports the
+        offending key and leaves the current best unchanged. Before
+        training, ``train()`` rejects keys the environment could never
+        produce (see :meth:`unresolvable_metrics`).
     best_metric_min_delta:
         Per-key noise threshold for the lexicographic comparison: a key
         only counts as better (or worse) than the stored best when it
@@ -985,13 +990,11 @@ class InfoDictEvalCallback(BaseCallback):
         re-evaluated on a second, independent ``n_eval_episodes`` batch
         and only accepted when the improvement holds there too. Run
         20260714_050506's best checkpoint beat its plateau by exactly
-        one lucky 2-bounce episode in 30; confirmation makes a
-        single-batch fluke twice as unlikely at the cost of one extra
-        eval pass per candidate best. The first evaluation is always
-        accepted unconfirmed (there is no best to defend yet). Unpaired,
-        the stored best is the weaker of the two samples; paired (see
-        ``eval_seed``), the best keeps one score per seed block and each
-        batch is compared only with its own block's score.
+        one lucky 2-bounce episode in 30. Paired evaluation confirms even the
+        first best and keeps a separate score per seed block. Each
+        batch competes with its own block's score. Unpaired evaluation
+        accepts the first valid draw, then stores the weaker of the
+        two samples for each replacement.
     degenerate_stop_evals:
         When ``> 0``, stop training once this many *consecutive*
         evaluations produced a flat selection score (every
@@ -1203,6 +1206,11 @@ class InfoDictEvalCallback(BaseCallback):
             best_metric_min_delta, self.best_metric_keys
         )
         self.confirm_best = bool(confirm_best)
+        self._selection_rule = (
+            SelectionRule(self.best_metric_keys, self._min_deltas, self.confirm_best)
+            if self.best_metric_keys
+            else None
+        )
         if isinstance(degenerate_stop_evals, bool) or not isinstance(
             degenerate_stop_evals, int
         ):
@@ -1639,10 +1647,9 @@ class InfoDictEvalCallback(BaseCallback):
 
         ``context_names`` are context metrics a caller will set later
         (a performance gate stamps its stage index at training start).
-        A selection key in the result would score ``-inf`` at every
-        evaluation -- silently handing selection to the remaining keys
-        -- and a guard key in it would keep the degenerate-signal stop
-        disarmed for the whole run.
+        An unresolvable selection key would invalidate every batch.
+        An unresolvable guard key would keep the degenerate-signal
+        stop disarmed for the whole run.
         """
         available = set(info_scalar_keys)
         producible = self.producible_metric_names(available) | set(
@@ -1715,30 +1722,8 @@ class InfoDictEvalCallback(BaseCallback):
         self._evals_since_best = 0
         self._recent_signal.clear()
 
-    def _warn_missing_selection_metrics(
-        self, metrics: Mapping[str, float]
-    ) -> None:
-        """Say so, every evaluation, when a selection or guard key is absent.
-
-        Scoring is unchanged -- a missing selection key still compares
-        as ``-inf`` and a missing guard key still blocks the guard --
-        but neither may happen silently: a typo'd key otherwise hands
-        selection to the remaining keys (ultimately reward, the
-        failure run 20260712_190054 exists to prevent). ``train()``
-        rejects such keys before training; this covers callers that
-        wire the callback by hand.
-        """
-        missing_selection = [
-            key for key in self.best_metric_keys if key not in metrics
-        ]
-        if missing_selection:
-            print(
-                f"[InfoDictEvalCallback] selection key(s) "
-                f"{missing_selection} absent from the evaluation at "
-                f"{self.num_timesteps} steps: they score as -inf, so "
-                f"best-model selection falls through to the remaining "
-                f"keys"
-            )
+    def _warn_missing_guard_metrics(self, metrics: Mapping[str, float]) -> None:
+        """A missing guard metric prevents a degenerate-signal stop."""
         if self.degenerate_stop_evals > 0:
             missing_guard = [
                 key for key in self.degenerate_guard_keys if key not in metrics
@@ -1751,11 +1736,12 @@ class InfoDictEvalCallback(BaseCallback):
                     f"stop cannot fire while they are missing"
                 )
 
-    def _score_of(self, metrics: Mapping[str, float]) -> tuple[float, ...]:
-        return tuple(
-            float(metrics.get(key, float("-inf")))
-            for key in self.best_metric_keys
-        )
+    def _confirmation_metrics(self) -> dict[str, float]:
+        """Publish the independent sample even if the challenger loses."""
+        metrics = self._collect_confirmation_metrics()
+        self._merge_context(metrics)
+        self.last_confirmation_metrics = dict(metrics)
+        return metrics
 
     def _improves(
         self, score: tuple[float, ...], best: tuple[float, ...] | None
@@ -1783,77 +1769,42 @@ class InfoDictEvalCallback(BaseCallback):
         evaluations pass without a new best, or as soon as the
         degenerate-signal guard trips.
         """
-        if not self.best_metric_keys:
+        if self._selection_rule is None:
             return True
-        self._eval_count += 1
-        self._warn_missing_selection_metrics(metrics)
-        score = self._score_of(metrics)
-        improved = self._improves(score, self._best_score)
-        banked_score = score
-        confirmation: Mapping[str, float] | None = None
-        confirm_score: tuple[float, ...] | None = None
-        if improved and self.confirm_best and (
-            self._best_score is not None or self.eval_seed is not None
-        ):
-            # One independent second sample before dethroning the best:
-            # with 30-episode evals a single lucky episode moves an
-            # episode-mean by 1/30, enough to win a strict comparison.
-            # Under paired evaluation (eval_seed is not None), the first
-            # best also rolls its confirmation block so every subsequent
-            # candidate's confirmation block is compared strictly within
-            # the confirmation block (never cross-block against eval 1's
-            # standard block), matching experiments.select.select().
-            confirmation = self._collect_confirmation_metrics()
-            self._merge_context(confirmation)
-            # Published whether or not the candidate survives: as
-            # evidence about the *policy's* current performance the batch
-            # is valid either way, and a gate pooling it must not see a
-            # sample set that depends on the selection outcome.
-            self.last_confirmation_metrics = dict(confirmation)
-            confirm_score = self._score_of(confirmation)
-            if self.eval_seed is not None:
-                # Paired: the standard and confirmation batches each
-                # replay their own fixed seed block, so each is compared
-                # only with the stored best's score on the same block
-                # (the standard test above already is). Banking the
-                # weaker sample would store a confirmation-block score
-                # that every later standard batch is then measured
-                # against: a policy reading higher on the standard block
-                # would pass the first test and re-roll a confirmation
-                # at every evaluation, unchanged.
-                reference = (
-                    None
-                    if self._best_score is None
-                    else (
-                        self._best_score
-                        if self._best_confirm_score is None
-                        else self._best_confirm_score
-                    )
-                )
-                if not self._improves(confirm_score, reference):
-                    improved = False
-            elif self._improves(confirm_score, self._best_score):
-                # Unpaired: both batches are draws from one stream. Bank
-                # the weaker of the two samples symmetrically -- under
-                # the delta-tolerant ordering when they differ past
-                # delta, and min(score, confirm_score) on a within-delta
-                # tie -- without mutating ``score`` so the degenerate
-                # guard still sees the standard batch's reading.
-                if self._improves(score, confirm_score):
-                    banked_score = confirm_score
-                elif self._improves(confirm_score, score):
-                    banked_score = score
-                else:
-                    banked_score = min(score, confirm_score)
-            else:
-                improved = False
+        self._warn_missing_guard_metrics(metrics)
+        self.last_confirmation_metrics = None
+        paired = self.eval_seed is not None
+        try:
+            decision = self._selection_rule.decide(
+                self.num_timesteps,
+                metrics,
+                best=self._best_score,
+                best_confirm=self._best_confirm_score,
+                collect_confirmation=self._confirmation_metrics,
+                paired=paired,
+            )
+        except InvalidSelectionScore as error:
+            # A broken batch cannot establish a plateau or spend patience.
+            self._recent_signal.clear()
+            print(f"[InfoDictEvalCallback] skipping selection for {error}")
+            return True
 
-        if improved:
-            self._best_score = banked_score
-            if self.eval_seed is not None:
-                self._best_confirm_score = confirm_score
+        self._eval_count += 1
+        score = decision.score
+        if decision.accepted:
+            self._best_score = score
+            if paired:
+                self._best_confirm_score = decision.confirm_score
+            elif decision.confirm_score is not None:
+                # Unpaired draws share one distribution. Keep the weaker
+                # by delta order and break within-delta ties symmetrically.
+                other = decision.confirm_score
+                if self._improves(score, other):
+                    self._best_score = other
+                elif not self._improves(other, score):
+                    self._best_score = min(score, other)
             self._evals_since_best = 0
-            self._save_best(metrics, confirmation=confirmation)
+            self._save_best(metrics, confirmation=self.last_confirmation_metrics)
         elif self._eval_count > self.early_stop_min_evals:
             # Warm-up evaluations never count against the patience, so
             # the earliest stop is eval min_evals + patience -- the
@@ -1995,6 +1946,7 @@ class InfoDictEvalCallback(BaseCallback):
             vec_norm.save(artifact_paths["best_vec_normalize.pkl"])
         meta = {
             "timestep": int(self.num_timesteps),
+            "selection_rule_version": SELECTION_RULE_VERSION,
             "selection_keys": list(self.best_metric_keys),
             "selection_values": {
                 key: float(metrics[key])

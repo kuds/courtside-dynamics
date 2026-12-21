@@ -18,6 +18,18 @@ Within the unreleased PaddleTennis itself there are two eras: the
 initial volley-rules freeze and the ground-rules amendment that
 supersedes it (see the ground-rules bullet).
 
+- **Checkpoint selection and rescoring.** Live and offline selection
+  share `courtside-selection/2`, including finite-value checks and paired
+  confirmation for the first best. Recreate older score caches from the
+  original artifacts. `courtside-score/2` checks the model, normalizer,
+  run, evaluation settings and both seed blocks. The CLI and notebook
+  isolate incomplete runs and label partial comparisons as previews.
+- **PaddleTennis campaign decisions.** Scheduled probes now save episode
+  and point evidence. The notebook separates the selected checkpoint
+  from [campaign decisions](docs/experiments.md#replaying-a-paddletennis-campaign)
+  and checks the recorded source on resume. Old campaign fingerprints
+  require their producing revision. Intermediate or unverifiable outcomes
+  stop for a manual decision. The historical fallback is no longer implicit.
 - **Training and evaluation seeds.** The caller supplies one master seed.
   New runs record the trainer, worker and evaluation seeds. Training and
   scoring check each requested range against the shared seed ledger.

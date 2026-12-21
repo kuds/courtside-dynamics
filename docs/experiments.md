@@ -383,85 +383,128 @@ python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v3 \
     --which best,checkpoints --steps 100000,1000000,2000000 <run_dir>
 ```
 
-The harness checks the requested saves before scoring any model. It
-verifies the bindings described above, opens every zip and checks its
-CRC and algorithm family. It also reports unindexed snapshot files.
-A failure stops the batch before it writes scores. To score trusted
-August periodic checkpoints without a manifest, pass `--allow-legacy`.
-Their rows carry `bindings_verified: false`. A
-snapshot the run failed to save (listed in the index's `failures`) is
-a gap in the series, not a problem: the CLI prints it as a `note`
-before the `select()` pick, and the notebook beside its verdict
-(`harness.snapshot_gaps`). Rows go to `<run_dir>/scores/<protocol>.jsonl`
-(`courtside-score/1`: artifact, step, sha256s, protocol fingerprint,
-seed block, `metrics` and `confirm_metrics`), or one combined file under
-`--out`. `--steps` scores only the snapshots and checkpoints at those
-env steps (besides the best model); a step that names none is refused.
-The scoring code is the in-loop evaluator's own
-(`collect_episode_metrics`), so on the same device a snapshot's row
-under `inloop` equals its `eval_info.csv` row bit for bit for every
-evaluation of a paired run, and for the first evaluation only of an
-unpaired run (the BallBalance, WallBall and humanoid recipes' default,
-and the August runs'): its in-loop stream continues across
-evaluations, and its confirmation block is a fresh block with no
-in-loop counterpart. The CLI's summary notes an unpaired run; a gated
-run is refused (above). A model outside a run directory requires explicit legacy mode, its
-algorithm and either the matching normalizer or `raw_observations=True`
-(`probe --raw-observations`) for a model trained on raw observations. A full
-PaddleTennis score costs about 2.6 CPU-minutes per artifact (30
-episodes of 1,500 steps on each of the two blocks).
+The CLI checks each run independently. It verifies checkpoint bindings,
+ZIP integrity, algorithm family and snapshot inventory. A missing model
+listed in the manifest invalidates the requested series even if another
+kind of save exists at the same step. A refusal names the run and the
+problem. Other runs finish, and the CLI returns status 2 if any failed.
+The Python function `harness.rescore()` validates the requested batch
+together. Call it once per run to isolate failures.
 
-**Re-scoring a Drive runs folder: `notebooks/rescore_runs.ipynb`.** The
-Colab driver for design L3's re-scoring runs on CPU. Use an installed
-revision with checkpoint verification. Set `ALLOW_LEGACY = True` only
-for intentional rescoring of trusted unbound historical checkpoints. It
-indexes `training_runs/PaddleTennis/sac` (the run index above), picks
-the runs (by default every 2026-08 run that is not a stub and has a
-model, which must include the registered run `20260816_235141`), and
-scores each run's best model and every checkpoint under
-`paddle-npoint@v3` into
-`<Drive>/courtside-dynamics/rescores/PaddleTennis/sac/paddle-npoint@v3/<run id>/<series>/scores/`,
-beside `training_runs/`, never inside it: the run directories stay
-exactly what `train()` left, and the index of `training_runs/` never
-meets a score file. Each run is scored whole or refused with its
-reasons (a placeholder, torn or unbound file, a missing normalizer, an
-unreadable snapshot index or `config.json`) while the others go on; its file is written when the run is done, and re-running
-skips a run already scored for the same files (every model's and
-normalizer's sha256) under the same CPU numerics (rows from before the
-MKL pin record none, so they are re-scored; a session whose MKL is not
-pinned stops before it scores or records anything). It then prints the per-checkpoint k≥2 headline
-and k=1 (each point's first confirmed return:
-`episode_valid_return_count_a` minus the headline) on both blocks,
-plots them (`curves_<series>.png`), and writes a `select()` verdict per
-run and series (`verdicts.json`): the checkpoint the protocol's rule
-picks, next to the run's own `best_model` scored under the same
-protocol. The plot and the verdicts cover every run scored into the
-folder under this session's CPU numerics; a run scored under others is
-named and left out until it is picked again. A session merges its
-verdicts and refusals into `verdicts.json` rather than replacing what
-earlier sessions wrote, except that it drops every verdict picked under
-other numerics (each verdict records its `cpu_numerics`; those from
-before the pin record none). `QUICK =
-True` scores the best model and three checkpoints per run (first,
-middle, last) into a `-quick` folder; `SERIES = "snapshots"` scores a
-newer run's evaluation snapshots instead of its checkpoints. The August
-runs kept checkpoints every 100k against evaluations every 25k, so
-their offline pick can differ from the in-loop one for that reason
-alone.
+By default the CLI writes `<run_dir>/scores/<protocol>.jsonl`. With
+`--out` it publishes one combined file for all successful runs, rejecting
+duplicate run IDs. Choose a separate output directory for a partial
+query. `--steps` filters periodic checkpoints and evaluation snapshots
+and leaves a requested best model in the result. `--blocks standard`
+lets you inspect one block of a confirming protocol without selecting
+a winner. Use `--allow-legacy` only for trusted archives that lack
+producer bindings. Their rows have `bindings_verified` set to false.
 
-**Selecting.** `experiments.select.select(rows, protocol)` is the
-in-loop lexicographic rule as a pure function, except that confirmation
-is compared within block: the first best is also scored on the
-confirmation block, and a candidate must beat the best on each block
-separately. The in-loop callback still compares a candidate's
-confirmation with the first best's standard-block score until a later
-best is confirmed (`repo_review_20261016.md` section 2.2);
-`in_loop_select()` replays that rule over the same rows, so the two can
-be compared run by run. It replays the paired, ungated rule only: given
-an unpaired protocol that confirms (whose callback banks the weaker of
-a candidate's two samples) it refuses, and gated runs have no protocol
-(their selection resets at every advance). Changing the in-loop rule
-waits on the maintainer's decision.
+**Checking a cached result.** Each `courtside-score/2` row records the
+run, artifact type, step, update count, model and normalizer paths and
+SHA-256 digests, effective algorithm, protocol ID and fingerprint, device,
+software versions and numerical settings. `n_episodes` applies to each
+requested block. `seed_start`, `seed_source` and `confirm_seed_start`
+identify the resets used for `metrics` and `confirm_metrics`.
+
+Use `harness.validated_scores()` on a single run's file before reusing it.
+Supply the original protocol, artifact kinds and any step, block, device
+or seed overrides. The function rechecks the run and every expected
+row in order, including the required metrics and any additional
+`required_metrics` for plots. A mismatch requires rescoring from the
+verified source. Reading a JSON file alone only checks its format.
+
+```python
+from courtside_dynamics.experiments.harness import rescore, validated_scores
+from courtside_dynamics.experiments.protocols import protocol_for_run
+
+protocol = protocol_for_run(run_dir)
+kinds = ("best", "snapshots")
+[path] = rescore([run_dir], protocol, which=kinds, out_dir=output_dir)
+rows = validated_scores(path, run_dir, protocol, which=kinds)
+```
+
+The harness uses the live evaluator's `collect_episode_metrics`. On the
+same device with matching numerical settings, an `inloop` snapshot score
+reproduces every paired evaluation and only the first unpaired evaluation.
+An unpaired run continues its random stream across evaluations. Independent
+offline resets cannot reconstruct that stream. Performance-gated runs
+require an explicit protocol because promotion changes the task.
+
+**Drive rescoring.** `notebooks/rescore_runs.ipynb` indexes
+`training_runs/PaddleTennis/sac` and writes outside the training archive,
+under `rescores/PaddleTennis/sac/<protocol>/<run id>/<series>/scores/`.
+It validates new scores, cached runs and earlier sessions' sibling runs
+with the same checks. A stale selected run is rescored when possible.
+A refused sibling stays out of the curves and decisions until rescored.
+The notebook rebuilds `verdicts.json` from checked files for both
+`checkpoints` and `snapshots`. It keeps refusal reasons and compares the
+chosen step with the saved best evaluated under the same protocol.
+A quick sample, filtered steps, gaps in a snapshot series or unverified
+bindings permit a **preview only**. A preview leaves `select` empty.
+The CPU notebook requires the project's pinned MKL settings.
+
+**Selecting.** The live callback and `experiments.select.select` share
+`courtside-selection/2`. They compare finite metrics in priority order
+with the protocol's per-key tolerances. In paired confirmation, the first
+best and every replacement must qualify on both blocks. Each challenger
+faces the incumbent on the corresponding block. Live evaluation rolls
+confirmation only for a qualifying challenger. Persisted offline scores
+must contain both blocks for every candidate. A missing or nonfinite
+required value invalidates the offline series. `in_loop_select()` uses
+the same rule and refuses unpaired confirmation replay. Reward-only
+training records `sb3-mean-reward/1`. Both paths write the rule version
+to the best-model metadata and the run record.
+
+### Replaying a PaddleTennis campaign
+
+With checkpoint diagnosis enabled, `reports/diagnosis/diagnosis_probe_<step>.json`
+holds the scheduled `courtside-paddle-diagnosis/1` measurement. Its episode
+and point records include seeds, serving side, legal hits, post-bounce
+opportunities and touches, partial points and unsafe endings. Each rate
+has its denominator. A stop between probes belongs to the run record.
+The matching text and the diagnosis plot use the same measurements.
+
+```bash
+python tools/paddle_tennis_diagnosis_probe.py --model <run_dir>/model/best_model.zip --json
+```
+
+The CLI reconstructs the saved evaluation task and uses its recorded
+diagnosis schedule by default. `--one-point` produces a separate reading.
+A CLI reading cannot fill a gap in the original scheduled history.
+
+```python
+from courtside_dynamics.experiments.campaign_report import campaign_report
+from courtside_dynamics.experiments.records import resolve_best_checkpoint
+
+best = resolve_best_checkpoint(run_dir)
+history = campaign_report(run_dir, run_id=best.run_id)
+print(history["verdict"], history["issues"])
+print(history["registered_verdict"], history["registered_issues"])
+```
+
+The [registered rules](paddle_tennis_registered_run_prereg_20260816.md)
+use `paddle-registered-20260816/1`. A campaign report keeps the
+`checkpoint_reading` separate from `campaign`. Replay verifies each
+input against the producing manifest and records the digests it used.
+The from-scratch SAC gate uses 100k-step probes through 1M, each with
+30 continuous 1,500-step episodes on seeds 5200–5229. LS-C needs 10%
+touches by 500k. A guard abort before 500k fails LS-C. LS-K1 needs 10%
+receiving survival by 1M and fails if the peak stays at or below 2%.
+LS-G is diagnostic. A missing, inconsistent or unsafe history yields
+`REVIEW`. Both `REVIEW` and `MIDDLE` stop automatic routing.
+
+The separate 3M decision needs the full series and all 120 scheduled
+25k evaluations for M. RE3 requires two consecutive qualifying probes
+after 500k. Exactly 50% positive evaluations meets both written M
+boundaries, so the result requires review. A qualifying decision ends
+at `HELD_OUT_REQUIRED`. Replay never evaluates the held-out seeds.
+
+The campaign notebook rechecks the recorded decision and source on
+resume. Continuing pins the model and normalizer digests from the gate.
+A failed gate stops unless a verified fallback is explicitly configured.
+`FORCE_BRANCH` records a manual decision. A quick run, PPO cadence or
+two separate legs cannot stand in for the registered 3M history.
 
 **Probing.** `python -m courtside_dynamics.experiments.probe --recipe
 PaddleTennis --policy zero|random|oracle|camper|<model.zip>

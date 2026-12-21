@@ -487,7 +487,7 @@ def test_campaign_notebook_freezes_the_preregistered_plan() -> None:
     # Decision knobs are validated, and QUICK_TEST cannot silently
     # auto-branch on non-evidence gate numbers.
     assert "QUICK_TEST and FORCE_BRANCH is None" in source
-    assert 'GATE_MIDDLE_ACTION = "stop"' in source
+    assert "GATE_MIDDLE_ACTION" not in source
     assert "FORCE_BRANCH = None" in source
 
 
@@ -615,11 +615,7 @@ def test_campaign_notebook_resumes_and_branches_via_helpers() -> None:
     ) in source
     assert "load_campaign_manifest" in source
     assert "write_campaign_manifest" in source
-    assert (
-        "require_campaign_fingerprint(\n"
-        "        manifest, FINGERPRINT, late_keys=LATE_FINGERPRINT_KEYS\n"
-        "    )"
-    ) in source
+    assert "require_campaign_fingerprint(manifest, FINGERPRINT)" in source
     assert "next_stage_attempt_dir(CAMPAIGN_ROOT, stage_name)" in source
     # Each leg re-enters through the tested resume helper: a validated,
     # finished attempt that was never scored is re-scored, not retrained.
@@ -631,8 +627,7 @@ def test_campaign_notebook_resumes_and_branches_via_helpers() -> None:
         "pair = verify_best_checkpoint_pair(warm_start.source_run_dir)"
         in source
     )
-    # The branch decision records the middle-verdict rule it ran under.
-    assert '"middle_action": GATE_MIDDLE_ACTION,' in source
+    assert '"forced": FORCE_BRANCH is not None,' in source
     # The gate and final report use the shared scorer.
     assert "score_paddle_stage(" in source
     assert "bars=GATE_BARS" in source
@@ -715,12 +710,15 @@ def test_campaign_notebook_validates_config_and_plumbs_env_kwargs() -> None:
     assert '"config_validation": validation,' in source
     assert "RunConfigPlanMismatch," in source
     assert "except RunConfigPlanMismatch as err:" in source
-    assert "except ValueError" not in source
     assert 'validation = {"verdict": "mismatch", "error": str(err)}' in source
     # book_leg validates, then records, then writes the manifest; run_leg
     # calls it after train() returns, and the gate scores after that.
     book_leg = source[source.index("def book_leg(") : source.index("def run_leg(")]
     run_leg = source[source.index("def run_leg(") : source.index("def record_stage(")]
+    # Plotting can skip incomplete evidence. Booking must still propagate
+    # unexpected read and validation errors in both training paths.
+    assert "except ValueError" not in book_leg
+    assert "except ValueError" not in run_leg
     assert (
         book_leg.index("validate_run_config_against_plan(")
         < book_leg.index('"config_validation": validation,')
@@ -833,10 +831,10 @@ _PRE_ALGO_FINGERPRINT_KEYS = {
     "gate_bars",
     "fallback_warm_start_run_dir",
 }
-# Decision-shaping settings fingerprinted after campaigns were in flight
-# (2026-08-28 review section 3): every new manifest records them, and a
-# manifest recorded before them adopts them on its first resume.
-_LATE_FINGERPRINT_KEYS = {"gate_middle_action", "final_report_bars"}
+_RULE_FINGERPRINT_KEYS = {
+    "final_report_bars",
+    "campaign_rule_version", "selection_rule_version",
+}
 
 _DEMO_LEG_KWARGS = {
     "demo_library": "/content/drive/MyDrive/k2_demo_library.pkl",
@@ -889,30 +887,20 @@ def _exec_campaign_plan(
 
 
 def test_campaign_default_plan_is_unchanged_by_the_algo_knobs(tmp_path) -> None:
-    """With the knobs at their defaults the notebook builds exactly the
-    historical legs: the recipe's SAC, the recipe bundle (plus
-    learning_starts on a warm-started leg), no model-kwargs pins, and
-    the pre-knob fingerprint key set plus the late-joining keys -- which
-    a campaign already in flight adopts, so it still resumes."""
+    """Preserve the SAC geometry but require the new rules on resume."""
     from courtside_dynamics.notebook_utils import require_campaign_fingerprint
     from courtside_dynamics.recipes import RECIPES
     from courtside_dynamics.training import WarmStartConfig
 
     ns = _exec_campaign_plan()
     fingerprint = ns["FINGERPRINT"]
-    assert set(fingerprint) == _PRE_ALGO_FINGERPRINT_KEYS | _LATE_FINGERPRINT_KEYS
-    assert set(ns["LATE_FINGERPRINT_KEYS"]) == _LATE_FINGERPRINT_KEYS
-    pre_key_manifest = {
-        "fingerprint": {
-            key: value
-            for key, value in fingerprint.items()
-            if key in _PRE_ALGO_FINGERPRINT_KEYS
-        }
-    }
-    adopted = require_campaign_fingerprint(
-        pre_key_manifest, fingerprint, late_keys=ns["LATE_FINGERPRINT_KEYS"]
-    )
-    assert set(adopted) == _LATE_FINGERPRINT_KEYS
+    assert set(fingerprint) == _PRE_ALGO_FINGERPRINT_KEYS | _RULE_FINGERPRINT_KEYS
+    assert fingerprint["fallback_warm_start_run_dir"] is None
+    for name in ("campaign_rule_version", "selection_rule_version"):
+        old = dict(fingerprint)
+        del old[name]
+        with pytest.raises(ValueError, match=name):
+            require_campaign_fingerprint({"fingerprint": old}, fingerprint)
     assert ns["RESOLVED_ALGO"] == "SAC"
     recipe_bundle = RECIPES["PaddleTennis"].algo_cfg["SAC"]["model_kwargs"]
 
@@ -1207,47 +1195,20 @@ def test_campaign_settings_refuse_misconfigured_algo_knobs() -> None:
     )
 
 
-def test_campaign_fingerprint_freezes_middle_action_and_final_bars() -> None:
-    """2026-08-28 review section 3: GATE_MIDDLE_ACTION shapes the branch
-    decision and FINAL_REPORT_BARS defines the final reading, yet
-    neither was fingerprinted -- a resume could silently flip either."""
-    import pytest
-
+def test_campaign_fingerprint_freezes_both_rules_and_final_bars() -> None:
     from courtside_dynamics.notebook_utils import require_campaign_fingerprint
 
     created = _exec_campaign_plan()
     manifest = {"fingerprint": created["FINGERPRINT"]}
-    assert manifest["fingerprint"]["gate_middle_action"] == "stop"
-    assert (
-        manifest["fingerprint"]["final_report_bars"]
-        == created["FINAL_REPORT_BARS"]
-    )
+    for key in ("campaign_rule_version", "selection_rule_version"):
+        assert created["FINGERPRINT"][key]
+        with pytest.raises(ValueError, match=key):
+            require_campaign_fingerprint(manifest, {**created["FINGERPRINT"], key: "old"})
 
-    flipped = _exec_campaign_plan(
-        (('GATE_MIDDLE_ACTION = "stop"', 'GATE_MIDDLE_ACTION = "continue"'),)
-    )
-    with pytest.raises(ValueError, match="gate_middle_action"):
-        require_campaign_fingerprint(
-            manifest,
-            flipped["FINGERPRINT"],
-            late_keys=flipped["LATE_FINGERPRINT_KEYS"],
-        )
     rebarred = _exec_campaign_plan()
     rebarred["FINAL_REPORT_BARS"]["RK1"]["pass_at"] = 0.5
     with pytest.raises(ValueError, match="final_report_bars"):
-        require_campaign_fingerprint(
-            manifest,
-            rebarred["FINGERPRINT"],
-            late_keys=rebarred["LATE_FINGERPRINT_KEYS"],
-        )
-    # Adoption covers only a manifest that never recorded the key: one
-    # that recorded a different value is refused like any other key.
-    with pytest.raises(ValueError, match="gate_middle_action"):
-        require_campaign_fingerprint(
-            {"fingerprint": flipped["FINGERPRINT"]},
-            created["FINGERPRINT"],
-            late_keys=created["LATE_FINGERPRINT_KEYS"],
-        )
+        require_campaign_fingerprint(manifest, rebarred["FINGERPRINT"])
 
 
 def test_campaign_warm_start_comment_states_the_policy_warmup() -> None:
@@ -1305,7 +1266,9 @@ def _make_finished_attempt(attempt_dir: Path, status: str) -> Path:
     return attempt_dir
 
 
-def _run_campaign_loop(tmp_path: Path, gate_record: dict[str, Any]):
+def _run_campaign_loop(
+    tmp_path: Path, gate_record: dict[str, Any], *, history: str = "MIDDLE", branch=None
+):
     """Execute the campaign's loop cell against a manifest holding
     ``gate_record``, with training and scoring stubbed out; the gate
     scores MIDDLE so the default "stop" rule ends the execution."""
@@ -1319,6 +1282,7 @@ def _run_campaign_loop(tmp_path: Path, gate_record: dict[str, Any]):
     )
     manifest = {
         "campaign_id": "campaign_test",
+        "branch": branch,
         "status": "running",
         "fingerprint": ns["FINGERPRINT"],
         "stages": {ns["GATE_STAGE"]: gate_record},
@@ -1328,12 +1292,22 @@ def _run_campaign_loop(tmp_path: Path, gate_record: dict[str, Any]):
     fresh_dir = _make_finished_attempt(tmp_path / "fresh_attempt", "completed")
 
     def run_leg(stage_name, **kwargs):
+        if stage_name == ns["MAIN_STAGE"]:
+            assert kwargs["warm_start"].expected_artifact_sha256 == {
+                "best_model.zip": "a" * 64,
+                "best_vec_normalize.pkl": "b" * 64,
+            }
         trained.append(stage_name)
         return str(fresh_dir)
 
     def score_paddle_stage(run_dir, **kwargs):
         scored.append(str(run_dir))
-        return {"verdict": "MIDDLE", "bars": {"LS-C": {"verdict": "MIDDLE"}}}
+        return {
+            "campaign": {"run_id": "run", "verdict": history, "issues": []},
+            "policy": {"selected_timestep": 900_000, "sha256": "a" * 64},
+            "normalization": {"sha256": "b" * 64},
+            "checkpoint_reading": {"verdict": "PASS"},
+        }
 
     ns.update(
         manifest=manifest,
@@ -1369,14 +1343,67 @@ def test_campaign_resume_rescores_a_trained_leg_instead_of_retraining(
     assert record["status"] == "complete"
     assert record["run_dir"] == str(gate_dir)
     assert record["config_validation"] == {"verdict": "ok"}
-    # The decision records the middle-verdict rule that routed it.
+    # An intermediate result requires an explicit manual decision.
     assert manifest["branch"] == {
         "branch": "stop",
         "warm_start_source": None,
         "forced": False,
-        "middle_action": "stop",
     }
     assert manifest["status"] == "stopped_at_gate"
+
+
+def test_campaign_never_advances_a_passing_checkpoint_with_missing_history(tmp_path):
+    gate = _make_finished_attempt(tmp_path / "attempt_01", "completed")
+    ns, manifest, trained, _, _ = _run_campaign_loop(
+        tmp_path,
+        {"status": "trained", "run_dir": str(gate), "config_validation": {"verdict": "ok"}},
+        history="REVIEW",
+    )
+    report = manifest["stages"][ns["GATE_STAGE"]]["report"]
+    assert report["checkpoint"]["verdict"] == "PASS"
+    assert report["campaign"]["verdict"] == "REVIEW"
+    assert manifest["branch"]["branch"] == "stop"
+    assert trained == []
+
+
+@pytest.mark.parametrize("history", ["PASS", "FAIL", "REVIEW"])
+def test_campaign_resume_rejects_an_inconsistent_automatic_branch(tmp_path, history):
+    gate = _make_finished_attempt(tmp_path / "attempt_01", "completed")
+    with pytest.raises(ValueError, match="recorded branch"):
+        _run_campaign_loop(
+            tmp_path,
+            {"status": "trained", "run_dir": str(gate), "config_validation": {"verdict": "ok"}},
+            history=history,
+            branch={
+                "forced": False,
+                "branch": "continue",
+                "warm_start_source": "different-run" if history == "PASS" else str(gate),
+            },
+        )
+
+
+def test_campaign_continues_with_the_exact_scored_pair(tmp_path):
+    gate = _make_finished_attempt(tmp_path / "attempt_01", "completed")
+    ns, manifest, trained, _, _ = _run_campaign_loop(
+        tmp_path,
+        {"status": "trained", "run_dir": str(gate), "config_validation": {"verdict": "ok"}},
+        history="PASS",
+    )
+    assert manifest["branch"]["warm_start_source"] == str(gate)
+    assert trained == [ns["MAIN_STAGE"]]
+
+
+def test_campaign_resume_rechecks_the_original_evidence(tmp_path):
+    gate = _make_finished_attempt(tmp_path / "attempt_01", "completed")
+    with pytest.raises(ValueError, match="Gate evidence changed"):
+        _run_campaign_loop(
+            tmp_path,
+            {
+                "status": "complete",
+                "run_dir": str(gate),
+                "report": {"campaign": {"verdict": "PASS", "run_id": "run"}},
+            },
+        )
 
 
 def test_campaign_resume_retrains_an_interrupted_leg(tmp_path) -> None:
@@ -2035,11 +2062,19 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     assert list(verdicts["runs"]) == [registered]
     verdict = verdicts["runs"][registered]["checkpoints"]
     assert verdict["scored"] == 4 and verdict["series"] == "checkpoints"
-    assert verdict["select"]["step"] in steps
-    assert verdict["select"]["accepted_steps"][-1] == verdict["select"]["step"]
+    # ALLOW_LEGACY allows inspection but cannot make an unbound winner.
+    assert verdict["select"] is None
+    assert verdict["preview_reasons"] == ["unverified checkpoint bindings"]
+    preview = verdict["preview"]
+    assert preview["step"] in steps
+    assert preview["accepted_steps"][-1] == preview["step"]
     assert verdict["best_model"]["step"] == best_step
-    assert set(verdict["select"]["metrics"]) == set(protocol.selection_keys)
-    assert f"{registered}: select() over 4 checkpoints picks step" in out
+    assert set(preview["metrics"]) == set(protocol.selection_keys)
+    assert f"{registered}: Preview only over 4 checkpoints picks step" in out
+    assert verdicts["selection_rule_version"] == verdict["selection_rule_version"]
+    assert verdict["selection_rule_version"] == rows[0]["selection_rule_version"]
+    assert verdict["seed_start"] == rows[0]["seed_start"]
+    assert verdict["confirm_seed_start"] == rows[0]["confirm_seed_start"]
 
     # A later strict session must drop the prior verdict even when it
     # reads the historical run as a sibling rather than scoring it again.
@@ -2079,7 +2114,8 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
 
     # Track 0 N2: corrupt, empty, or confirm-less cache files are never
     # treated as already_scored or valid verdicts.
-    assert ns["same_numerics"]([]) is False
+    scores.write_text("")
+    assert not ns["already_scored"](scores, runs / registered, None)
     scores.write_text("{corrupt json\n")
     _exec_rescore_notebook(ns, cells=("rs-rescore",))
     assert f"{registered}: already scored" not in capsys.readouterr().out
@@ -2094,6 +2130,22 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     _exec_rescore_notebook(ns, cells=("rs-rescore",))
     assert f"{registered}: already scored" not in capsys.readouterr().out
     assert all(row["confirm_metrics"] is not None for row in read_scores(scores))
+
+    # A single wrong seed invalidates the series and triggers a fresh score.
+    wrong_seed = read_scores(scores)
+    wrong_seed[-1]["seed_start"] = 777
+    scores.write_text("".join(json.dumps(row) + "\n" for row in wrong_seed))
+    sibling = dict(ns, SCORED={}, REFUSED={})
+    _exec_rescore_notebook(sibling, cells=("rs-read", "rs-verdict"))
+    assert registered not in sibling["ALL_SCORES"]
+    stale = json.loads((out_root / "verdicts.json").read_text())
+    assert registered not in stale["runs"]
+    assert "seed_start" in stale["refused"][registered]["checkpoints"]
+    _exec_rescore_notebook(ns, cells=("rs-rescore",))
+    assert f"{registered}: already scored" not in capsys.readouterr().out
+    assert scores.read_bytes() == written
+    _exec_rescore_notebook(ns, cells=("rs-read", "rs-verdict"))
+    assert registered not in json.loads((out_root / "verdicts.json").read_text())["refused"]
 
     # Review 2026-11-27, N2: rows an earlier session scored before MKL was
     # pinned hold one host's kernels. They are re-scored, not reused,
@@ -2142,18 +2194,13 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     seeded["runs"][registered]["snapshots"] = {**pre_pin, "series": "snapshots"}
     (out_root / "verdicts.json").write_text(json.dumps(seeded))
     _exec_rescore_notebook(ns, cells=("rs-read", "rs-verdict"))
-    assert ns["OTHER_NUMERICS"] == {
-        "20260701_000000",
-        "20260702_000000",
-        "20260703_000000",
-    }
+    for missing in ("20260701_000000", "20260702_000000", "20260703_000000"):
+        assert "No unique source run" in ns["refused"][missing]["checkpoints"]
     assert "20260701_000000" not in ns["ALL_SCORES"]
     assert "20260702_000000" not in ns["ALL_SCORES"]
     assert "20260703_000000" not in ns["ALL_SCORES"]
     out = capsys.readouterr().out
-    assert "Skipping unreadable score file" in out
-    assert "Left out, scored under other CPU numerics" in out
-    assert f"Dropped verdicts picked under other CPU numerics: {registered} (snapshots)" in out
+    assert "No unique source run" in out
     after = json.loads((out_root / "verdicts.json").read_text())
     assert "20260701_000000" not in after["runs"]
     assert list(after["runs"][registered]) == ["checkpoints"]
@@ -2216,6 +2263,9 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
         ("checkpoint", 1024),
     ]
     assert quick["OUT_ROOT"] == Path(f"{out_root}-quick")
+    assert quick["VERDICTS"][registered]["select"] is None
+    assert "quick sample" in quick["VERDICTS"][registered]["preview_reasons"]
+    assert quick["VERDICTS"][registered]["preview"]["step"] in (256, 768, 1024)
     capsys.readouterr()
 
     # An explicit run list: the tiny run's own snapshots (a run record).
@@ -2238,8 +2288,42 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     assert (out_root / "curves_snapshots.png").stat().st_size > 0
     merged = json.loads((out_root / "verdicts.json").read_text())
     assert merged["runs"][registered] == verdicts["runs"][registered]
-    assert merged["refused"] == verdicts["refused"]
-    assert merged["runs"][tiny_id]["snapshots"]["scored"] == 4
+    for run_id, reasons in verdicts["refused"].items():
+        assert merged["refused"][run_id] == reasons
+    snapshots = merged["runs"][tiny_id]["snapshots"]
+    assert snapshots["scored"] == 4
+    assert snapshots["bindings_verified"] is True
+    assert snapshots["preview_reasons"] == []
+    assert snapshots["select"]["step"] in steps and snapshots["preview"] is None
+
+    # The other series belongs to a real indexed run. A missing confirmation,
+    # foreign protocol, missing plot input or corrupt row must remove its prior
+    # verdict without affecting the verified snapshot decision.
+    for field, value in (
+        ("confirm_metrics", None),
+        ("protocol_fingerprint", get_protocol("paddle-npoint@v2").fingerprint),
+        ("seed_start", 777),
+        ("metrics", {key: 0.0 for key in protocol.selection_keys}),
+    ):
+        bad_rows = read_scores(scores)
+        bad_rows[-1][field] = value
+        scores.write_text("".join(json.dumps(row) + "\n" for row in bad_rows))
+        # Start from the same prior report to test each independent defect.
+        (out_root / "verdicts.json").write_text(json.dumps(merged))
+        _exec_rescore_notebook(explicit, cells=("rs-read", "rs-verdict"))
+        checked = json.loads((out_root / "verdicts.json").read_text())
+        assert registered not in checked["runs"]
+        assert checked["refused"][registered]["checkpoints"]
+        assert checked["runs"][tiny_id]["snapshots"] == snapshots
+        scores.write_bytes(written)
+
+    # Repair a refused series by picking it, without losing its sibling.
+    _exec_rescore_notebook(ns, cells=("rs-rescore", "rs-read", "rs-verdict"))
+    repaired = json.loads((out_root / "verdicts.json").read_text())
+    assert registered not in repaired["refused"]
+    assert repaired["runs"][registered]["checkpoints"] == verdict
+    assert repaired["runs"][tiny_id]["snapshots"] == snapshots
+
     # A run refused later (a snapshot replaced) loses its verdict for the
     # series, and a later session that does not pick it never revives it
     # from its now stale score file.
@@ -2291,7 +2375,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     assert _tree_digest(runs) == before
     capsys.readouterr()
 
-    # Refusals before any scoring: an unknown protocol, a missing run.
+    # An unknown protocol is a session error. A missing run is local.
     with pytest.raises(ValueError, match="bump REPO_REF"):
         _exec_rescore_notebook(
             {},
@@ -2301,8 +2385,14 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
             ),
         )
     shutil.rmtree(runs / registered)
-    with pytest.raises(ValueError, match="registered run 20260816_235141"):
-        _exec_rescore_notebook({}, cells=_RESCORE_CELLS[:5])
+    partial = _exec_rescore_notebook({}, cells=_RESCORE_CELLS[:5])
+    assert registered not in partial["PICKED"]
+    assert "registered run 20260816_235141" in capsys.readouterr().out
+    explicit_partial = _exec_rescore_notebook(
+        {}, cells=_RESCORE_CELLS[:5],
+        settings=(("RUN_IDS = None", f'RUN_IDS = ["{registered}", "{tiny_id}"]'),),
+    )
+    assert explicit_partial["PICKED"] == [tiny_id]
 
 
 def test_sb3_training_catches_final_mirror_error_so_run_all_finishes(
@@ -2437,8 +2527,18 @@ def test_campaign_notebook_booking_retry_and_plots_edge_cases(
     recorded = ns["record_stage"](
         "leg_done",
         run_dir=str(crashed_dir),
-        report={"verdict": "pass", "bars": {}},
+        report={
+            "campaign": {"verdict": "REVIEW", "issues": ["missing history"]},
+            "policy": {"selected_timestep": 25_000, "sha256": "a" * 64},
+            "normalization": {"sha256": "b" * 64},
+            "checkpoint_reading": {"verdict": "PASS"},
+        },
     )
+    assert recorded["report"]["campaign"]["verdict"] == "REVIEW"
+    assert recorded["report"]["checkpoint"] == {
+        "step": 25_000, "sha256": "a" * 64, "normalizer_sha256": "b" * 64,
+        "verdict": "PASS",
+    }
     assert "local_dir" not in recorded
     assert "leg_done" not in json.loads(local_bookings.read_text())
 

@@ -18,9 +18,11 @@ Each run's summary lists the scored artifacts with the protocol's
 selection keys, and, when the snapshots were scored, any snapshot the
 run failed to save (a gap in the series) and the offline ``select()``
 pick next to the run's in-loop best (``best_model_meta.json``). Exit
-status 0, or 2 when the rescore is refused (an unbound pair, a missing
-normalizer, an unreadable model zip, an unknown protocol, an in-loop
-protocol of another device).
+status 0 on success and 2 if any run was refused. Each run is checked
+independently. With ``--out``, all successful runs are published together
+in one atomic write. A standard-only report omits any pick that needs
+confirmation. Gaps, filtered steps or unverified bindings allow a
+preview only.
 """
 
 from __future__ import annotations
@@ -28,16 +30,21 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from courtside_dynamics.experiments.harness import (
     ARTIFACT_KINDS,
     BLOCKS,
-    read_scores,
+    RESCORE_ERRORS,
+    SCORES_DIR_NAME,
+    _write_rows,
+    preview_reasons,
     rescore,
-    run_id_of,
     snapshot_gaps,
+    validated_scores,
 )
 from courtside_dynamics.experiments.protocols import (
     INLOOP,
@@ -80,7 +87,9 @@ def _in_loop_best(run_dir: Path) -> int | None:
         return None
 
 
-def _summarize(rows: Sequence[Mapping[str, Any]], run_dir: Path | None) -> None:
+def _summarize(
+    rows: Sequence[Mapping[str, Any]], run_dir: Path, *, filtered: bool
+) -> None:
     if not rows:
         return
     first = rows[0]
@@ -90,10 +99,7 @@ def _summarize(rows: Sequence[Mapping[str, Any]], run_dir: Path | None) -> None:
         f"{first['seed_start']} ({first['seed_source']})"
     )
     if str(first["protocol"]).startswith(f"{INLOOP}:"):
-        protocol = protocol_for_run(run_dir) if run_dir is not None else None
-    else:
-        protocol = get_protocol(str(first["protocol"]))
-    if protocol is not None and str(first["protocol"]).startswith(f"{INLOOP}:"):
+        protocol = protocol_for_run(run_dir)
         if not protocol.paired:
             print(
                 "  note: the run evaluated unpaired, so only its first "
@@ -101,8 +107,9 @@ def _summarize(rows: Sequence[Mapping[str, Any]], run_dir: Path | None) -> None:
                 "continues across evaluations; the confirmation block has no "
                 "in-loop counterpart)"
             )
-    keys = () if protocol is None else protocol.selection_keys
-    rule = protocol.selection_rule() if protocol is not None and keys else None
+    else:
+        protocol = get_protocol(str(first["protocol"]))
+    keys = protocol.selection_keys
     for row in rows:
         values = ", ".join(
             f"{key}={row['metrics'][key]:.4g}" for key in keys if key in row["metrics"]
@@ -110,20 +117,25 @@ def _summarize(rows: Sequence[Mapping[str, Any]], run_dir: Path | None) -> None:
         note = " (unverified legacy pair)" if row.get("bindings_verified") is False else ""
         print(f"  {row['artifact']:<10} step {row['step']!s:>10}  {values}{note}")
     snapshots = [row for row in rows if row["artifact"] == "snapshot"]
-    if snapshots and run_dir is not None:
-        for gap in snapshot_gaps(run_dir):
-            print(f"  note: {gap}")
-    if rule is not None and snapshots:
-        try:
-            chosen = select(snapshots, rule)
-        except ValueError as error:
-            print(f"  select(): {error}")
-        else:
-            in_loop = _in_loop_best(run_dir) if run_dir is not None else None
-            print(
-                f"  select() over the snapshots: step {chosen.step}"
-                + (f"; in-loop best_model: step {in_loop}" if in_loop is not None else "")
-            )
+    gaps = snapshot_gaps(run_dir) if snapshots else []
+    for gap in gaps:
+        print(f"  note: {gap}")
+    if keys and snapshots:
+        if protocol.confirm and first["confirm_metrics"] is None:
+            print("  No selection without the confirmation block.")
+            return
+        chosen = select(snapshots, protocol)
+        reasons = preview_reasons(
+            rows, sample="filtered steps" if filtered else None, gaps=gaps
+        )
+        if reasons:
+            print(f"  Preview only ({', '.join(reasons)}): step {chosen.step}")
+            return
+        in_loop = _in_loop_best(run_dir)
+        print(
+            f"  select() over the snapshots: step {chosen.step}"
+            + (f"; in-loop best_model: step {in_loop}" if in_loop is not None else "")
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,31 +182,44 @@ def main(argv: list[str] | None = None) -> int:
         help="permit historical artifacts without producer bindings, never invalid modern saves",
     )
     args = parser.parse_args(argv)
-    try:
-        written = rescore(
-            args.run_dirs,
-            args.protocol,
-            which=args.which,
-            out_dir=args.out,
-            blocks=args.blocks,
-            seed_start=args.seed_start,
-            steps=args.steps,
-            allow_legacy=args.allow_legacy,
-            n_envs=args.n_envs,
-        )
-    except (OSError, KeyError, ValueError) as error:
-        print(f"rescore: {error}", file=sys.stderr)
-        return 2
-    for path in written:
-        rows = read_scores(path)
-        if args.out is None:
-            _summarize(rows, path.parent.parent)
-        else:
-            for run_dir in args.run_dirs:
-                run_id = run_id_of(run_dir)
-                _summarize([row for row in rows if row["run_id"] == run_id], run_dir)
-        print(f"wrote {path}")
-    return 0
+    refused = False
+    combined: list[dict[str, Any]] = []
+    destination: Path | None = None
+    seen: set[str] = set()
+    for run_dir in args.run_dirs:
+        try:
+            # Stage a combined output away from its destination so a later
+            # refusal or a second invocation cannot truncate a good series.
+            with (TemporaryDirectory() if args.out else nullcontext()) as stage:
+                [path] = rescore(
+                    [run_dir], args.protocol, which=args.which, out_dir=stage,
+                    blocks=args.blocks, seed_start=args.seed_start, steps=args.steps,
+                    allow_legacy=args.allow_legacy, n_envs=args.n_envs,
+                )
+                rows = validated_scores(
+                    path, run_dir, args.protocol, which=args.which, steps=args.steps,
+                    blocks=args.blocks, seed_start=args.seed_start, allow_legacy=args.allow_legacy,
+                )
+            run_id = rows[0]["run_id"]
+            if args.out and run_id in seen:
+                raise ValueError(f"duplicate run_id {run_id!r} in combined output")
+            _summarize(rows, run_dir, filtered=args.steps is not None)
+            if args.out:
+                seen.add(run_id)
+                combined.extend(rows)
+                destination = args.out / SCORES_DIR_NAME / path.name
+            else:
+                print(f"wrote {path}")
+        except RESCORE_ERRORS as error:
+            refused = True
+            print(f"rescore: {run_dir}: {error}", file=sys.stderr)
+    if destination is not None:
+        try:
+            print(f"wrote {_write_rows(destination, combined)}")
+        except OSError as error:
+            print(f"rescore: {error}", file=sys.stderr)
+            return 2
+    return 2 if refused else 0
 
 
 if __name__ == "__main__":

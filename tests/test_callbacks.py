@@ -903,6 +903,7 @@ class TestSaveBestOnNewBest:
             "best_vec_normalize.pkl",
         ]
         from courtside_dynamics.experiments.records import (
+            REWARD_RULE_VERSION,
             best_model_meta_unbound,
             sha256_file,
         )
@@ -910,6 +911,7 @@ class TestSaveBestOnNewBest:
         meta = json.loads(meta_path.read_text())
         assert meta == {
             "selected_by": "reward",
+            "selection_rule_version": REWARD_RULE_VERSION,
             "timestep": 0,
             "selection_keys": ["mean_reward"],
             "selection_values": {"mean_reward": 2.5},
@@ -928,6 +930,16 @@ class TestSaveBestOnNewBest:
         np.testing.assert_allclose(loaded.obs_rms.var, vec_norm.obs_rms.var)
         dummy.close()
         vec_norm.close()
+
+    @pytest.mark.parametrize("reward", [float("nan"), float("inf"), -float("inf")])
+    def test_nonfinite_reward_cannot_publish_a_best(self, tmp_path, reward):
+        cb = self._callback(
+            tmp_path / "model.zip", tmp_path / "norm.pkl", tmp_path / "meta.json"
+        )
+        cb.parent.best_mean_reward = reward
+        with pytest.raises(ValueError, match="nonfinite"):
+            cb._on_step()
+        assert not list(tmp_path.iterdir())
 
     def test_no_normalizer_when_model_has_no_vec_normalize(self, tmp_path):
         """A model trained without VecNormalize saves the model alone."""
@@ -1906,6 +1918,7 @@ def test_info_dict_eval_selection_writes_artifacts_end_to_end(tmp_path):
     with open(tmp_path / "best_model_meta.json") as f:
         meta = json.load(f)
     assert meta["timestep"] == 12345
+    assert meta["selection_rule_version"] == "courtside-selection/2"
     assert meta["selection_keys"] == [
         "bounce_count_ep_mean",
         "success_rate",
@@ -2295,9 +2308,7 @@ def test_unresolvable_metrics_flags_typos_only():
 
 
 def test_missing_selection_key_is_reported_every_evaluation(capsys):
-    """Review §2.1: a missing selection key scores -inf and a missing
-    guard key blocks the degenerate stop. Scoring is unchanged, but it
-    must never be silent -- and a well-keyed evaluation prints nothing."""
+    """Report every incomplete evaluation and keep the last valid best."""
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
 
     cb = InfoDictEvalCallback(
@@ -2317,11 +2328,10 @@ def test_missing_selection_key_is_reported_every_evaluation(capsys):
         cb.num_timesteps = step
         cb._update_best_and_maybe_stop({"episode_reward_mean": 5.0})
         out = capsys.readouterr().out
-        assert "selection key(s) ['crossings_ep_mean'] absent" in out
-        assert f"at {step} steps" in out
+        assert "has no selection key 'crossings_ep_mean'" in out
+        assert f"at step {step}" in out
         assert "degenerate guard key(s) ['hits_ep_mean'] absent" in out
-    # The documented -inf semantics are untouched: a reward jump cannot
-    # dethrone a best banked on the (now missing) primary key.
+    # A reward jump cannot win on an incomplete score.
     assert cb._best_score == (1.0, 1.0)
 
 
@@ -2781,6 +2791,50 @@ def test_degenerate_signal_does_not_treat_nan_as_flat():
         {"crossings_ep_mean": nan, "success_rate": 0.0}
     )
     assert cb.stop_reason is None
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf"), None])
+@pytest.mark.parametrize("block", ["metrics", "confirm_metrics"])
+def test_invalid_live_selection_never_publishes_or_replaces_a_best(
+    tmp_path, monkeypatch, capsys, invalid, block
+):
+    from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
+
+    cb = InfoDictEvalCallback(
+        eval_env=object(), best_metric_keys=("headline", "reward"), eval_seed=10,
+        confirm_best=True, best_model_save_path=str(tmp_path), early_stop_patience=1,
+    )
+    cb.model = _FakeSavableModel(action_dim=1)
+    cb.model.get_vec_normalize_env = lambda: None
+    path = tmp_path / "best_model_meta.json"
+
+    def evaluate(step, *, broken):
+        cb.num_timesteps = step
+        primary = {"headline": step, "reward": 1.0}
+        confirm = {"headline": step / 2, "reward": 1.0}
+        if broken:
+            target = primary if block == "metrics" else confirm
+            if invalid is None:
+                del target["reward"]
+            else:
+                target["reward"] = invalid
+        monkeypatch.setattr(cb, "_collect_metrics", lambda: confirm)
+        assert cb._update_best_and_maybe_stop(primary)
+
+    evaluate(1, broken=True)
+    assert not path.exists()
+    assert cb._best_score is cb._best_confirm_score is None
+    assert f"step 1 {block}" in capsys.readouterr().out
+    evaluate(2, broken=False)
+    saved = path.read_bytes()
+    assert json.loads(saved)["selection_rule_version"] == "courtside-selection/2"
+    evaluate(3, broken=True)
+    assert path.read_bytes() == saved
+    assert cb._best_score == (2, 1)
+    assert cb._best_confirm_score == (1, 1)
+    assert cb._evals_since_best == 0
+    evaluate(4, broken=False)
+    assert json.loads(path.read_bytes())["timestep"] == 4
 
 
 def test_paired_confirm_best_first_best_eliminates_cross_block_bias():

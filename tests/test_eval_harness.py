@@ -4,9 +4,8 @@ and the probe CLI (design M3 + L2).
 The gate: on a fresh CPU-trained tiny run (SAC and PPO, PaddleTennis
 with the recipe's paired evaluation), ``harness.evaluate`` on every
 saved snapshot equals that evaluation's ``eval_info.csv`` row bit for
-bit, and ``select()`` over the harness rows picks the in-loop best
-unless a confirmation disagreement occurs (where ``in_loop_select()``
-reproduces the in-loop pick instead).
+bit. Paired selection confirms the initial best and every replacement.
+Offline selection reproduces the same decisions.
 """
 
 from __future__ import annotations
@@ -37,8 +36,7 @@ from courtside_dynamics.experiments.protocols import (
     resolve_seed_block,
 )
 from courtside_dynamics.experiments.select import (
-    CONFIRM_REJECTED,
-    IMPROVED,
+    SELECTION_RULE_VERSION,
     in_loop_select,
     select,
 )
@@ -162,16 +160,100 @@ def test_select_over_harness_rows_picks_the_in_loop_best(tiny_runs, inloop_rows,
     chosen = next(row for row in rows if row["step"] == meta["timestep"])
     for key, value in meta["confirmation_values"].items():
         assert chosen["confirm_metrics"][key] == value
-    # Legacy in_loop_select remains available for pre-fix historical runs
-    # and can only differ from within-block select() on confirmation gates.
-    replay = in_loop_select(rows, rule)
-    for mine, its in zip(
-        (d.decision for d in within.decisions),
-        (d.decision for d in replay.decisions),
-        strict=True,
-    ):
-        if mine != its:
-            assert {mine, its} == {IMPROVED, CONFIRM_REJECTED}
+    assert in_loop_select(rows, rule) == within
+    assert meta["selection_rule_version"] == SELECTION_RULE_VERSION
+    assert harness.validated_scores(
+        run_dir / "scores/inloop.jsonl", run_dir, INLOOP, which=("snapshots",)
+    ) == rows
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("schema", "courtside-score/1"),
+        ("selection_rule_version", "old"),
+        ("run_id", "other"),
+        ("artifact", "checkpoint"),
+        ("step", 1024.0),  # equal in Python, invalid JSON step type
+        ("n_updates", -1),
+        ("bindings_verified", 1),
+        ("model.path", "other.zip"),
+        ("model.sha256", "0" * 64),
+        ("normalizer.path", "other.pkl"),
+        ("normalizer.sha256", "1" * 64),
+        ("normalizer", None),
+        ("algo", "DemoSAC"),
+        ("device", "cuda"),
+        ("protocol", "paddle-npoint@v2"),
+        ("protocol_fingerprint", "old"),
+        ("seed_start", 777),
+        ("seed_source", "explicit"),
+        ("n_episodes", 1),
+        ("confirm_seed_start", 777),
+        ("versions.torch", "old"),
+        ("versions.libc", "other"),
+        ("versions.cpu_numerics.pinned", False),
+        ("versions.cpu_numerics.mkl_cbwr", "AUTO"),
+        ("metrics.success_rate", float("nan")),
+        ("confirm_metrics.episode_reward_mean", float("inf")),
+        ("confirm_metrics", None),
+    ],
+)
+def test_cached_scores_check_every_row(tmp_path, tiny_runs, inloop_rows, field, value):
+    rows = json.loads(json.dumps(inloop_rows["SAC"]))
+    node = rows[-1]
+    *parents, name = field.split(".")
+    for key in parents:
+        node = node[key]
+    node[name] = value
+    cache = harness._write_rows(tmp_path / "stale.jsonl", rows)
+    expected = "courtside-score/2" if field == "schema" else field.split(".")[0]
+    with pytest.raises(ValueError, match=expected):
+        harness.validated_scores(cache, tiny_runs["SAC"], INLOOP, which=("snapshots",))
+
+
+def test_cache_is_bound_to_exact_series_and_report_inputs(tmp_path, tiny_runs, inloop_rows):
+    run = tiny_runs["SAC"]
+    protocol = protocol_for_run(run)
+    rows = inloop_rows["SAC"]
+    assert rows[0]["confirm_seed_start"] == rows[0]["seed_start"] + protocol.confirm_seed_offset
+    cache = tmp_path / "scores.jsonl"
+
+    def checked(**kwargs):
+        return harness.validated_scores(cache, run, protocol, which=("snapshots",), **kwargs)
+
+    harness._write_rows(cache, rows[:2])
+    assert checked(steps=[256, 512]) == rows[:2]
+    with pytest.raises(ValueError, match="expected 4 artifacts"):
+        checked()
+    with pytest.raises(ValueError, match="missing step"):
+        checked(steps=[256, 768])
+    with pytest.raises(ValueError, match="display_metric"):
+        checked(steps=[256, 512], required_metrics=("display_metric",))
+    with pytest.raises(ValueError, match="seed_start"):
+        checked(steps=[256, 512], seed_start=777)
+    harness._write_rows(cache, [*rows[:-1], rows[0]])
+    with pytest.raises(ValueError, match="missing step"):
+        checked()
+    harness._write_rows(cache, [*rows, rows[-1]])
+    with pytest.raises(ValueError, match="expected 4 artifacts"):
+        checked()
+    cache.write_text("")
+    with pytest.raises(ValueError, match="empty"):
+        checked()
+
+
+def test_cached_scores_require_current_artifact_bindings(tmp_path, tiny_runs, inloop_rows):
+    # A copied directory keeps the producer's run ID even if the basename changes.
+    run = shutil.copytree(tiny_runs["PPO"], tmp_path / "alias")
+    protocol = protocol_for_run(tiny_runs["PPO"])
+    path = run / "scores/inloop.jsonl"
+    assert harness.validated_scores(
+        path, run, protocol, which=("snapshots",)
+    ) == inloop_rows["PPO"]
+    (run / "snapshots/snapshot_vecnormalize_512_steps.pkl").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="sha256 differs"):
+        harness.validated_scores(path, run, protocol, which=("snapshots",))
 
 
 def test_snapshots_are_recorded_sealed_and_survive_rescoring(tiny_runs, inloop_rows):
@@ -341,10 +423,23 @@ def test_score_rows_name_the_algorithm_as_the_run_records_it(tmp_path, tiny_runs
     config = json.loads(config_path.read_text())
     config["train_config"]["algo"] = "DemoSAC"
     config_path.write_text(json.dumps(config, indent=2))
+    protocol = _legacy_protocol().derive("unconfirmed@v1", confirm=False)
     [path] = harness.rescore(
-        [run_dir], _legacy_protocol(), which=("checkpoints",), blocks=("standard",), allow_legacy=True
+        [run_dir], protocol, which=("checkpoints",), allow_legacy=True
     )
-    assert [row["algo"] for row in harness.read_scores(path)] == ["DemoSAC"]
+    with pytest.raises(ValueError, match="allow_legacy"):
+        harness.validated_scores(path, run_dir, protocol, which=("checkpoints",))
+    [row] = harness.validated_scores(
+        path, run_dir, protocol, which=("checkpoints",), allow_legacy=True
+    )
+    assert row["algo"] == "DemoSAC"
+    assert row["bindings_verified"] is False
+    assert row["confirm_seed_start"] is row["confirm_metrics"] is None
+    harness._write_rows(path, [{**row, "confirm_metrics": row["metrics"]}])
+    with pytest.raises(ValueError, match="expected null confirm_metrics"):
+        harness.validated_scores(
+            path, run_dir, protocol, which=("checkpoints",), allow_legacy=True
+        )
 
 
 def test_rescore_scores_only_the_steps_asked_for(tmp_path, tiny_runs, capsys):
@@ -552,10 +647,18 @@ def test_snapshot_files_the_index_does_not_bind_are_named(tmp_path, tiny_runs):
         "snapshot was interrupted between its renames): none is bound, so "
         "none is scored; rescore without snapshots"
     ]
-    # An empty snapshots/ (opened, nothing written yet) is no snapshots.
+    # Emptying a sealed directory loses the index promised by the producer.
     for path in directory.iterdir():
         path.unlink()
     assert snapshots.snapshot_summary(run_dir) is None
+    assert harness.run_artifacts(run_dir, ("best", "snapshots"))[1] == [
+        "run: missing or changed sealed snapshots/index.json"
+    ]
+    # A run sealed without a snapshot series is valid.
+    record = records.read_json_object(run_dir / "run_record.json")
+    record["snapshots"] = None
+    records.write_run_record(run_dir, record)
+    records.write_sync_manifest(run_dir, run_id=record["run_id"])
     assert harness.run_artifacts(run_dir, ("best", "snapshots"))[1] == []
 
 
@@ -570,8 +673,66 @@ def test_rescore_cli(tiny_runs, capsys, tmp_path):
     assert "select() over the snapshots: step" in out
     assert "in-loop best_model: step" in out
     assert (run_dir / "scores" / "inloop.jsonl").is_file()
+    assert main([
+        "--protocol", INLOOP, "--which", "snapshots", "--steps", "256",
+        "--out", str(tmp_path), str(run_dir),
+    ]) == 0
+    out = capsys.readouterr().out
+    assert "Preview only (filtered steps): step 256" in out
+    assert "select() over" not in out and "in-loop best_model" not in out
     assert main(["--protocol", "no-such@v1", str(run_dir)]) == 2
     assert "unknown evaluation protocol" in capsys.readouterr().err
+
+
+def test_cli_isolates_incomplete_runs_and_publishes_successes_together(
+    tiny_runs, capsys, tmp_path
+):
+    from courtside_dynamics.experiments.rescore import main
+
+    out = tmp_path / "combined"
+    args = [
+        "--protocol", INLOOP, "--out", str(out),
+        "--which", "snapshots", "--steps", "256", "--blocks", "standard",
+    ]
+    missing = str(tmp_path / "incomplete")
+    first, second = (str(tiny_runs[algo]) for algo in ("SAC", "PPO"))
+    # A duplicate ID must never put two candidates for one step in the file.
+    assert main([*args, first, missing, second, first]) == 2
+    captured = capsys.readouterr()
+    assert missing in captured.err and "duplicate run_id" in captured.err
+    assert "No selection without the confirmation block" in captured.out
+    assert "select() over" not in captured.out
+    result = out / "scores/inloop.jsonl"
+    rows = harness.read_scores(result)
+    assert [row["run_id"] for row in rows] == [
+        harness.run_id_of(first), harness.run_id_of(second)
+    ]
+    assert [row["algo"] for row in rows] == ["SAC", "PPO"]
+    before = result.read_bytes()
+    assert main([*args, missing]) == 2
+    assert result.read_bytes() == before
+
+
+def test_cli_rechecks_the_output_before_combining_runs(
+    tiny_runs, monkeypatch, capsys, tmp_path
+):
+    from courtside_dynamics.experiments import rescore
+
+    def change_first_identity(roots, *args, **kwargs):
+        [path] = harness.rescore(roots, *args, **kwargs)
+        if roots[0] == tiny_runs["SAC"]:
+            [row] = harness.read_scores(path)
+            harness._write_rows(path, [{**row, "run_id": "another-run"}])
+        return [path]
+
+    monkeypatch.setattr(rescore, "rescore", change_first_identity)
+    assert rescore.main([
+        "--protocol", INLOOP, "--out", str(tmp_path),
+        "--which", "best", str(tiny_runs["SAC"]), str(tiny_runs["PPO"]),
+    ]) == 2
+    assert "run_id" in capsys.readouterr().err
+    [row] = harness.read_scores(tmp_path / "scores/inloop.jsonl")
+    assert row["run_id"] == harness.run_id_of(tiny_runs["PPO"])
 
 
 def test_a_failed_snapshot_is_a_gap_the_rescore_names(tiny_runs, capsys, tmp_path):
@@ -606,7 +767,8 @@ def test_a_failed_snapshot_is_a_gap_the_rescore_names(tiny_runs, capsys, tmp_pat
     assert main(["--protocol", INLOOP, "--which", "snapshots", str(run_dir)]) == 0
     out = capsys.readouterr().out
     assert f"  note: {gap}\n" in out
-    assert out.index(gap) < out.index("select() over the snapshots")
+    assert out.index(gap) < out.index("Preview only (snapshot gaps)")
+    assert "select() over" not in out and "in-loop best_model" not in out
     # No snapshots, no gaps; an index unreadable now says so.
     assert harness.snapshot_gaps(tiny_runs["SAC"]) == []
     assert harness.snapshot_gaps(tmp_path / "absent") == []
@@ -999,15 +1161,14 @@ def test_v2_and_v3_differ_only_in_the_shaping_reward(tiny_runs, tmp_path):
     run_dir = tiny_runs["SAC"]
     rows: dict[str, list[dict[str, Any]]] = {}
     short = {"episode_len": _EPISODE_LEN}
-    for protocol in (
-        v2.derive("v2-gate-short@v1", env_overrides=short),
-        v3.derive("v3-gate-short@v1", env_overrides=short),
-    ):
+    short_v2 = v2.derive("v2-gate-short@v1", env_overrides=short)
+    short_v3 = v3.derive("v3-gate-short@v1", env_overrides=short)
+    for protocol in (short_v2, short_v3):
         [path] = harness.rescore(
             [run_dir], protocol, which=("best", "snapshots"), out_dir=tmp_path / protocol.id
         )
         rows[protocol.id] = harness.read_scores(path)
-    rows_v2, rows_v3 = rows["v2-gate-short@v1"], rows["v3-gate-short@v1"]
+    rows_v2, rows_v3 = rows[short_v2.id], rows[short_v3.id]
     assert [(r["artifact"], r["step"]) for r in rows_v2] == [
         (r["artifact"], r["step"]) for r in rows_v3
     ]
@@ -1020,7 +1181,7 @@ def test_v2_and_v3_differ_only_in_the_shaping_reward(tiny_runs, tmp_path):
     # through the reward tie-break: the era boundary, and nothing else.
     snapshots_v2 = [r for r in rows_v2 if r["artifact"] == "snapshot"]
     snapshots_v3 = [r for r in rows_v3 if r["artifact"] == "snapshot"]
-    for chosen in (select(snapshots_v2, v2), select(snapshots_v3, v3)):
+    for chosen in (select(snapshots_v2, short_v2), select(snapshots_v3, short_v3)):
         assert chosen.step in {r["step"] for r in snapshots_v2}
 
 
@@ -1951,3 +2112,54 @@ def test_raw_run_does_not_require_observation_statistics(tmp_path, reward_only):
     expected = _eval_info_rows(tmp_path)[128]
     expected.pop("n_updates")
     assert actual == expected
+
+
+@pytest.mark.parametrize("remove_normalizer", [False, True])
+def test_missing_sealed_checkpoint_refuses_truncated_series(tiny_runs, tmp_path, remove_normalizer):
+    run = shutil.copytree(tiny_runs["SAC"], tmp_path / "copy")
+    folder = run / "checkpoints"
+    (folder / "paddle_tennis_sac_512_steps.zip").unlink()
+    if remove_normalizer:
+        (folder / "paddle_tennis_sac_vecnormalize_512_steps.pkl").unlink()
+
+    assert harness.series_steps(run, "checkpoints") == [512, 1024]
+    with pytest.raises(ValueError, match="missing sealed checkpoint checkpoints/paddle_tennis_sac_512"):
+        harness.rescore(
+            [run], INLOOP, which=("best", "checkpoints"), out_dir=tmp_path / "out",
+            allow_legacy=True,
+        )
+    assert not (tmp_path / "out").exists()
+
+    # A snapshot at the same step cannot cover for the absent checkpoint.
+    artifacts, problems = harness.run_artifacts(run, ("snapshots", "checkpoints"), steps=[512])
+    assert [(a.kind, a.step) for a in artifacts] == [("snapshot", 512)]
+    assert len(problems) == 1 and "missing sealed checkpoint" in problems[0]
+    artifacts, problems = harness.run_artifacts(run, ("checkpoints",), steps=[1024])
+    assert not problems
+    assert [a.step for a in artifacts] == [1024]
+
+
+def test_missing_sealed_checkpoint_directory_is_not_an_empty_series(tiny_runs, tmp_path):
+    run = shutil.copytree(tiny_runs["SAC"], tmp_path / "copy")
+    shutil.rmtree(run / "checkpoints")
+    artifacts, problems = harness.run_artifacts(run, ("best", "checkpoints"))
+    assert [a.kind for a in artifacts] == ["best"]
+    assert len(problems) == 2
+    assert all("missing sealed checkpoint" in problem for problem in problems)
+    assert not harness.run_artifacts(run, ("best",))[1]
+
+
+@pytest.mark.parametrize("empty_index", [True, False])
+def test_best_save_cannot_mask_lost_snapshot_history(tiny_runs, tmp_path, empty_index):
+    run = shutil.copytree(tiny_runs["PPO"], tmp_path / "run")
+    folder = run / "snapshots"
+    index = records.read_json_object(folder / "index.json")
+    shutil.rmtree(folder)
+    if empty_index:
+        records.write_json_atomic(folder / "index.json", {**index, "snapshots": []})
+    artifacts, problems = harness.run_artifacts(run, ("best", "snapshots"))
+    assert [row.kind for row in artifacts] == ["best"]
+    assert any("sealed snapshots/index.json" in message for message in problems)
+    with pytest.raises(ValueError, match="sealed snapshots/index.json"):
+        harness.series_steps(run, "snapshots")
+    assert harness.run_artifacts(run, ("best",))[1] == []
