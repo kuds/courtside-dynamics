@@ -367,7 +367,7 @@ def check_feeds() -> None:
         )
         results: dict[str, dict[str, Any]] = {}
         with protocol.make_env() as env:
-            for witness, policy in {
+            policies: dict[str, Callable] = {
                 "parked": scripted_policy("camper", env, SEEDS.start),
                 "weak": partial(_centerline, stroke="weak"),
                 "full": partial(_centerline, stroke="full"),
@@ -375,7 +375,8 @@ def check_feeds() -> None:
                 "half_follow_through": partial(
                     _centerline, stroke="half_follow_through"
                 ),
-            }.items():
+            }
+            for witness, policy in policies.items():
                 episodes = [_episode(env, policy, seed, B) for seed in SEEDS]
                 feeds = [ep["launch"] for ep in episodes]
                 if launches is None:

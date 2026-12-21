@@ -161,7 +161,9 @@ def _publish(run: Path, cfg: TrainConfig, protocol: protocols.EvalProtocol) -> N
     ):
         plot(run, show=False, save_path=str(run / "reports" / f"{name}.png"))
         plt.close("all")
-    nu.score_paddle_stage(run, bars=_bars(), **PROBE)
+    nu.score_paddle_stage(
+        run, bars=_bars(), episodes=PROBE["episodes"], seed_start=PROBE["seed_start"]
+    )
     nu.record_best_model_video(run, cfg.eval_env_fn or cfg.env_fn, video_length=REPLAY_FRAMES)
     harness.rescore([run], protocol, which=["snapshots"])
 
