@@ -3312,6 +3312,7 @@ def test_plot_eval_info_routes_any_headline_key_to_eval_headline_first(tmp_path)
     (metrics_dir / "eval_info.csv").write_text(
         "timestep,metric,value\n"
         "100,custom_task_metric_ep_mean,1.5\n"
+        "100,success_rate,0.5\n"
         "100,episode_reward_mean,2.0\n"
         "100,some_other_diag,0.3\n"
     )
@@ -3321,6 +3322,7 @@ def test_plot_eval_info_routes_any_headline_key_to_eval_headline_first(tmp_path)
         headline_titles = [ax.get_title() for ax in figs[0].axes if ax.get_visible()]
         diag_titles = [ax.get_title() for ax in figs[3].axes if ax.get_visible()]
         assert headline_titles[0] == "custom_task_metric (headline)"
+        assert "success_rate" in headline_titles
         assert all("custom_task_metric" not in t for t in diag_titles)
     finally:
         plt.close("all")

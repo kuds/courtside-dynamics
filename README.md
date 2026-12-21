@@ -221,10 +221,9 @@ pip-installed sessions can bootstrap a config without cloning the repo.
   per-checkpoint curves and a verdict for each verified series.
   Partial samples and unbound archives can supply previews only.
 
-The campaign and rescoring notebooks require the new campaign and cache
-readers. Their current Colab install pins predate these changes. For local
-development install this checkout with `pip install -e '.[train,notebooks]'`
-and skip the Colab install cell.
+All four drivers verify the installed revision against the notebook pin.
+Campaign resumes and rescoring also check the selection rule. See
+[reading training reports](docs/experiments.md#reading-training-reports).
 
 The humanoid notebook advances after a passing canonical evaluation. It
 warm-starts the next stage from the passing policy and its matching observation

@@ -2881,9 +2881,7 @@ def test_run_summary_labels_final_counters_as_last_episode(tmp_path):
     def env_fn():
         raise RuntimeError("no env needed; probe degrades gracefully")
 
-    # A reward-selected best from before the reward path wrote a meta:
-    # the series' best is the one best_model.zip holds.
-    (tmp_path / "best_model.zip").write_bytes(b"policy")
+    _write_reward_best(tmp_path, 25_000)
     write_run_summary(
         TrainConfig(env_fn=env_fn, log_dir=str(tmp_path)),
         str(tmp_path),
@@ -3722,7 +3720,7 @@ def test_run_summary_flags_zero_policy_updates(tmp_path, capsys):
         assert f"SB3 n_updates:  {n_updates} (optimization epochs" in text
         assert ("WARNING: no update ran" in text) is flagged
         assert ("ran no update" in capsys.readouterr().out) is flagged
-    # None (the SAC family) leaves the summary as it was.
+    # An absent counter stays unknown.
     write_run_summary(
         cfg,
         str(tmp_path),
@@ -3761,7 +3759,7 @@ def test_ppo_run_stopped_inside_its_first_rollout_reports_zero_updates(tmp_path)
     assert model._n_updates == 0
     text = (log_dir / "stage_summary.txt").read_text()
     assert "SB3 n_updates:  0 (optimization epochs over all rollouts)  <-- WARNING" in text
-    # A SAC run's summary has no update line (unchanged).
+    # SAC counts gradient steps, PPO counts optimization epochs.
     sac_dir = tmp_path / "sac"
     sac = TrainConfig(
         env_fn=lambda: BallBalanceEnv(episode_len=12),
@@ -3777,9 +3775,11 @@ def test_ppo_run_stopped_inside_its_first_rollout_reports_zero_updates(tmp_path)
         info_dict_eval=False,
         model_kwargs={"buffer_size": 64, "learning_starts": 4},
     )
-    train(sac)
-    # (Its Training Health section still lists train/n_updates.)
-    assert "SB3 n_updates:" not in (sac_dir / "stage_summary.txt").read_text()
+    model = train(sac)
+    text = (sac_dir / "stage_summary.txt").read_text()
+    assert f"SB3 n_updates:  {model._n_updates} (gradient steps)" in text
+    assert "Samples:        8 environment transitions collected" in text
+    assert "Periodic eval:  batches=1, episodes per batch=1" in text
 
 
 # -- PPO plan Step 6: guards counted in policy updates ------------------------
@@ -4859,10 +4859,10 @@ def test_run_summary_flags_on_policy_health_against_the_record(tmp_path, capsys)
     printed = capsys.readouterr().out
     assert printed.count("[train] WARNING: on-policy training health:") == 4
 
-    # The off-policy summary (n_updates None) keeps its old shape.
+    # Missing optimizer telemetry cannot erase the actual rollout overrun.
     text = summary(n_updates=None)
     assert "On-policy flags" not in text and "FLAG" not in text
-    assert "Timesteps:      10,000\n" in text
+    assert "Timesteps:      12,288 of 10,000 budget" in text
     assert "train/approx_kl:" in text
 
 
@@ -4937,6 +4937,23 @@ def _write_reward_best(log_dir, step: int) -> None:
         json.dump(meta, stream)
 
 
+def test_series_peak_requires_a_finite_sample_and_never_proves_a_save(tmp_path):
+    from courtside_dynamics.training.artifacts import write_run_summary
+
+    cfg = TrainConfig(env_fn=BallBalanceEnv, log_dir=str(tmp_path))
+    (tmp_path / "best_model.zip").write_bytes(b"unverified")
+    for value, expected in ((0.5, "0.500 at 200 steps"), (float("inf"), "unavailable")):
+        _write_eval_artifacts(tmp_path, [(100, float("nan"), 0), (200, value, 1)])
+        write_run_summary(
+            cfg, str(tmp_path), final_mean_reward=None, final_std_reward=None,
+            duration_seconds=1.0,
+        )
+        text = (tmp_path / "stage_summary.txt").read_text()
+        assert f"Series peak:    {expected}" in text
+        assert "Best Checkpoint Evaluation" not in text
+        assert "deploy best_model.zip" not in text
+
+
 def test_run_summary_reads_the_reward_best_from_its_meta(tmp_path):
     """Phase-4 verifier r2 (major): SB3 appends an evaluation to
     evaluations.npz before the new-best save runs, so after an interrupt
@@ -4983,6 +5000,8 @@ def test_run_summary_reads_the_reward_best_from_its_meta(tmp_path):
     assert "Final vs best:  -388.000  <-- policy regressed after best; deploy" in text
     assert "Best Checkpoint Evaluation (step 500)" in text
     assert "Reward:         500.000 +/- 0.000" in text
+    assert "Series peak:    1000.000 at 1,000 steps" in text
+    assert "Best model:     step 500" in text
     assert "step 1,000" not in text
     # Both saves committed: the series' best is the one on disk.
     _write_reward_best(tmp_path, 1_000)
@@ -5119,8 +5138,8 @@ def test_run_summary_flags_a_first_rollout_best_without_eval_info(
     tmp_path, capsys
 ):
     """PPO verifier round 2: a reward-selected run with
-    info_dict_eval=False writes neither best_model_meta.json nor
-    eval_info.csv, so a best picked at the first one-rollout evaluation
+    info_dict_eval=False has no eval_info.csv. If the bound metadata
+    lacks an update count, a best picked at the first rollout evaluation
     (0 updates) went unflagged. config.json's rollout_env_steps decides
     it: an evaluation inside the first rollout precedes every update.
     A warm-started run's zero-update best is its source's policy, not
@@ -5133,6 +5152,7 @@ def test_run_summary_flags_a_first_rollout_best_without_eval_info(
     os.makedirs(os.path.dirname(npz_path), exist_ok=True)
 
     def summary(rewards: list[float], **overrides: Any) -> str:
+        _write_reward_best(tmp_path, 128 * (1 + int(np.argmax(rewards))))
         results = np.array([[reward] for reward in rewards])
         np.savez(
             npz_path,
@@ -5420,7 +5440,7 @@ def test_train_runs_each_family_end_to_end(tmp_path, algo):
     )
     assert "[closing eval, fresh episodes]" in summary
     assert "[task-metric selection]" in summary
-    assert ("SB3 n_updates" in summary) is on_policy
+    assert f"SB3 n_updates:  {model._n_updates} " in summary
     assert ("On-policy flags" in summary) is on_policy
     # Evaluation 1 sets the best and every later one ties it, so the
     # stop lands at warm-up + patience evaluations: 2 + 2 for SAC,

@@ -735,8 +735,10 @@ def _versions() -> dict[str, Any]:
 
     from courtside_dynamics.digests import libc_version
     from courtside_dynamics.numerics import cpu_numerics
+    from courtside_dynamics.training.artifacts import notebook_release
 
     return {
+        "installed_sha": notebook_release()["installed_sha"],
         "python": platform.python_version(),
         "numpy": numpy.__version__,
         "mujoco": mujoco.__version__,

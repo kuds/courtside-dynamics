@@ -67,6 +67,30 @@ run's keys are `["mean_reward"]`. The summary's best evaluation and
 Best Checkpoint Evaluation section, the notebooks' best-checkpoint
 marker and the harness's best step all read the bound meta's step.
 
+### Reading training reports
+
+A timestep counts environment transitions. A callback can finish the
+sample budget while the optimizer still has zero updates. Read both
+numbers in the stage summary. SAC counts gradient steps and PPO counts
+optimization epochs. A warm start with zero updates retains the source
+policy. Selection may precede the final update at the same timestep.
+
+Each scheduled evaluation publishes its actual step and episode count
+to the logger after the active streams finish. Filter progress.csv to
+rows with a nonempty eval/mean_reward before comparing to evaluations.npz
+and TensorBoard. Other rows can carry training measurements at the same
+step. Each NPZ row contains the individual returns and episode lengths.
+With a curriculum, check which stream owns the NPZ before comparing its
+values with the matched-stage or final-task CSV.
+
+The periodic reward maximum, selected model and fresh closing evaluation
+are separate observations. A selection depends on verified artifacts.
+The closing evaluation uses new episodes. Run configuration records the
+software revision and selection rule. Pin all four notebook drivers to
+the same tested revision. The campaign fingerprint and score cache
+include the imported revision, so a changed installation requires a new
+campaign or a fresh rescore.
+
 ### Loading a checkpoint
 
 Use `experiments.records.resolve_best_checkpoint(run_dir)` for the selected

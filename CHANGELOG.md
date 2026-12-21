@@ -18,6 +18,11 @@ Within the unreleased PaddleTennis itself there are two eras: the
 initial volley-rules freeze and the ground-rules amendment that
 supersedes it (see the ground-rules bullet).
 
+- **Training reports.** Evaluation rows reach the progress log and
+  TensorBoard at their measured step, including the final partial rollout.
+  SAC and PPO report the update count of each evaluated policy and their
+  actual batch sizes. The unused `reward_eval_episodes` option is removed.
+  Re-score caches from a different package revision before reuse.
 - **Checkpoint selection and rescoring.** Live and offline selection
   share `courtside-selection/2`, including finite-value checks and paired
   confirmation for the first best. Recreate older score caches from the

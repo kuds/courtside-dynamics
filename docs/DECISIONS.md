@@ -720,6 +720,21 @@ exactly one return. It is not one bug — it is the confluence of rules 2, 3, an
 
 ## Training harness & instrumentation
 
+### Record evaluations at the measured step · Implemented
+
+A 160-step SAC run with evaluations every 40 steps could lose whole
+batches in the progress log. Deferred logging now flushes after every
+active stream has completed for that step and again on exit for any
+remaining training values. This changes log timing and metadata. The
+policy, reward, normalization and seed schedules stay fixed.
+
+A callback can stop at the sample budget before SB3 runs its first
+update. Report collected transitions, SAC gradient steps or PPO epochs,
+series maximum, selected save and fresh closing score separately.
+The periodic return matrix supplies the actual episode count. Every
+notebook checks its installed revision, and campaigns and score caches
+bind the revision used for the decision.
+
 ### Replay each decision from its own evidence · Implemented
 
 A stale cache from an earlier notebook session could enter a verdict

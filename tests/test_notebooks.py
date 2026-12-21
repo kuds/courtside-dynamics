@@ -833,7 +833,7 @@ _PRE_ALGO_FINGERPRINT_KEYS = {
 }
 _RULE_FINGERPRINT_KEYS = {
     "final_report_bars",
-    "campaign_rule_version", "selection_rule_version",
+    "campaign_rule_version", "selection_rule_version", "installed_sha",
 }
 
 _DEMO_LEG_KWARGS = {
@@ -1200,7 +1200,7 @@ def test_campaign_fingerprint_freezes_both_rules_and_final_bars() -> None:
 
     created = _exec_campaign_plan()
     manifest = {"fingerprint": created["FINGERPRINT"]}
-    for key in ("campaign_rule_version", "selection_rule_version"):
+    for key in ("campaign_rule_version", "selection_rule_version", "installed_sha"):
         assert created["FINGERPRINT"][key]
         with pytest.raises(ValueError, match=key):
             require_campaign_fingerprint(manifest, {**created["FINGERPRINT"], key: "old"})
@@ -1430,6 +1430,7 @@ def test_every_notebook_installs_a_pinned_immutable_ref() -> None:
     Each notebook installs the package from ``REPO_REF``, which must be a
     full commit SHA or a dated tag. Every install line goes through it.
     """
+    pins = set()
     for path in (
         SB3_NOTEBOOK, CAMPAIGN_NOTEBOOK, HUMANOID_NOTEBOOK, RESCORE_NOTEBOOK
     ):
@@ -1444,6 +1445,8 @@ def test_every_notebook_installs_a_pinned_immutable_ref() -> None:
         refs = re.findall(r'^REPO_REF = "([^"]*)"$', source, flags=re.MULTILINE)
         assert len(refs) == 1, path.name
         assert _IMMUTABLE_REF.fullmatch(refs[0]), (path.name, refs[0])
+        pins.add(refs[0])
+        assert "notebook_release(REPO_REF)" in source
         installs = [
             line
             for line in source.splitlines()
@@ -1455,6 +1458,16 @@ def test_every_notebook_installs_a_pinned_immutable_ref() -> None:
                 path.name,
                 line,
             )
+    assert len(pins) == 1
+
+
+def test_imported_release_must_match_the_notebook_pin(monkeypatch):
+    from courtside_dynamics.training import artifacts
+
+    monkeypatch.setattr(artifacts, "_git_sha", lambda: "a" * 40)
+    assert artifacts.notebook_release("a" * 40)["installed_sha"] == "a" * 40
+    with pytest.raises(RuntimeError, match="restart"):
+        artifacts.notebook_release("b" * 40)
 
 
 # -- Local-then-sync knobs (design L1) ----------------------------------------
@@ -2073,6 +2086,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     assert f"{registered}: Preview only over 4 checkpoints picks step" in out
     assert verdicts["selection_rule_version"] == verdict["selection_rule_version"]
     assert verdict["selection_rule_version"] == rows[0]["selection_rule_version"]
+    assert verdict["installed_sha"] == rows[0]["versions"]["installed_sha"]
     assert verdict["seed_start"] == rows[0]["seed_start"]
     assert verdict["confirm_seed_start"] == rows[0]["confirm_seed_start"]
 
