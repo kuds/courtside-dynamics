@@ -106,6 +106,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="write the complete diagnosis record to stdout",
     )
+    parser.add_argument(
+        "--alternate-first-serve",
+        action="store_true",
+        help="start episodes with A then B, independent of the previous point count",
+    )
     add_checkpoint_arguments(parser)
     args = parser.parse_args(argv)
     if args.model and args.oracle:
@@ -152,7 +157,11 @@ def main(argv: list[str] | None = None) -> int:
         label = f"checkpoint:{args.model}"
 
     traces, travels = run_player(
-        policy, episodes=episodes, seed_start=seed_start, env_fn=env_fn
+        policy,
+        episodes=episodes,
+        seed_start=seed_start,
+        env_fn=env_fn,
+        alternate_first_serve=args.alternate_first_serve,
     )
     record = diagnosis_record(
         traces,

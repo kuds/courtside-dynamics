@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import os
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -44,6 +45,7 @@ from courtside_dynamics.envs.tennis_rules import (
     CourtSide,
     RallyEventKind,
     TerminationReason,
+    _event_side,
 )
 from courtside_dynamics.experiments import records
 from courtside_dynamics.experiments.campaign import DIAGNOSIS_SCHEMA
@@ -52,6 +54,7 @@ from courtside_dynamics.seed_ledger import (
     validate_diagnosis_seeds,
 )
 from courtside_dynamics.training.algos import CheckpointPolicy
+from courtside_dynamics.training.return_summary import format_returns, summarize_returns
 
 P_DIAG_SEED_START = DIAGNOSIS_CALIBRATION[0]
 P_DIAG_EPISODES = 100
@@ -96,6 +99,83 @@ class ShotRecord:
 
 
 @dataclasses.dataclass(slots=True)
+class _FirstApproach:
+    """One A-side approach per point. Positive X points from A toward B.
+
+    Capture only the first incoming ball, even in long rallies. The rules
+    sampler supplies physics-substep timestamps. Positions and velocities
+    are sampled at control boundaries, never on a relaunched ball.
+    """
+
+    contact: bool = False
+    bounce_substep: int | None = None
+    bounce_gap_xy_m: float | None = None
+    closest_gap_m: float | None = None
+    bounce_to_hit_ms: float | None = None
+    face_elevation_deg: float | None = None
+    approach_angle_deg: float | None = None
+    paddle_forward_m_s: float | None = None
+
+    def sample_gap(self, observation: np.ndarray) -> None:
+        """Minimum 3D center distance in the playable window, before contact."""
+        if self.bounce_substep is None or self.contact:
+            return
+        gap = float(np.linalg.norm(observation[21:24]))  # ball minus own head
+        if math.isfinite(gap) and (
+            self.closest_gap_m is None or gap < self.closest_gap_m
+        ):
+            self.closest_gap_m = gap
+
+    def hit(self, env: PaddleTennisEnv, substep: int, before: np.ndarray) -> None:
+        if self.bounce_substep is not None:
+            self.bounce_to_hit_ms = (
+                (substep - self.bounce_substep) * float(env.model.opt.timestep) * 1000
+            )
+        # The face is the thin X axis of a box on three slide joints.
+        # Its orientation is fixed. The angle of approach can still change
+        # with paddle motion. Use pre-step velocities to exclude the impulse.
+        face = env.data.geom("player_a_racket_face").xmat.reshape(3, 3)[:, 0]
+        self.face_elevation_deg = math.degrees(
+            math.atan2(face[2], math.hypot(face[0], face[1]))
+        )
+        self.paddle_forward_m_s = float(before[12])
+        relative = before[3:6] - before[12:15]
+        speed = float(np.linalg.norm(relative))
+        if speed > 0:
+            cosine = float(-relative @ face) / speed
+            self.approach_angle_deg = math.degrees(
+                math.acos(min(1.0, max(-1.0, cosine)))
+            )
+
+    def record(
+        self, shots: list[ShotRecord], termination: TerminationReason
+    ) -> dict[str, Any]:
+        """Read the first legal A shot from the existing ordered shot ledger."""
+        shot = next((s for s in shots if s.hitter is CourtSide.A), None)
+        outcome = shot.outcome if shot else "no_hit"
+        if outcome == "open" and termination is not TerminationReason.NONE:
+            outcome = {
+                TerminationReason.FAILED_TO_CROSS: "failed_to_cross",
+                TerminationReason.OUT_OF_BOUNDS: "out",
+            }.get(termination, "terminal")
+        return {
+            "contact": self.contact,
+            "legal_hit": shot is not None,
+            "crossed": shot is not None and shot.crossed,
+            "landed_in": outcome == "in",
+            "outcome": outcome,
+            "bounce_gap_xy_m": self.bounce_gap_xy_m,
+            "closest_gap_m": self.closest_gap_m,
+            "bounce_to_hit_ms": self.bounce_to_hit_ms,
+            "face_elevation_deg": self.face_elevation_deg,
+            "approach_angle_deg": self.approach_angle_deg,
+            "paddle_forward_m_s": self.paddle_forward_m_s,
+            "landing_x_m": shot.landing_depth if shot else None,
+            "landing_y_m": shot.landing_lateral if shot else None,
+        }
+
+
+@dataclasses.dataclass(slots=True)
 class EpisodeTrace:
     """Instrumented record of one point."""
 
@@ -114,6 +194,7 @@ class EpisodeTrace:
     episode_len: int = 0
     points_per_episode: int | None = 1
     episode_rally_returns_a: int = 0
+    first_return: dict[str, Any] | None = None
 
 
 def _attribute_ender(
@@ -205,6 +286,7 @@ def run_episode(
     point_crossings_start = 0
 
     shots: list[ShotRecord] = []
+    approach = _FirstApproach()
     open_shot: ShotRecord | None = None
     hits_by_side = {CourtSide.A: 0, CourtSide.B: 0}
     recovery_travel: list[float] = []
@@ -223,7 +305,7 @@ def run_episode(
     window_active = False
     window_travel = 0.0
     awaiting_touch = False
-    previous_paddle = observation[9:12].copy()
+    raw = observation.copy()
 
     def close_window() -> None:
         nonlocal window_active, window_countdown, window_travel
@@ -236,6 +318,8 @@ def run_episode(
     info: dict = {}
     last_nudges = 0
     while True:
+        before = raw
+        previous_paddle = before[9:12]
         observation, _, terminated, truncated, info = env.step(policy(observation))
         raw = env.observation_for_side(CourtSide.A)
         paddle = raw[9:12]
@@ -255,8 +339,6 @@ def run_episode(
             window_travel += float(np.linalg.norm(paddle[:2] - previous_paddle[:2]))
         if interpoint_active and not nudged_step:
             interpoint_travel += float(np.linalg.norm(paddle[:2] - previous_paddle[:2]))
-        previous_paddle = paddle.copy()
-
         transition = env._last_transition
         assert transition is not None
         # A racket event that the rules rejected as a terminal fault
@@ -267,10 +349,13 @@ def run_episode(
         legal_credits = Counter(transition.valid_racket_hits)
         for event in transition.processed_events:
             if event.kind is RallyEventKind.BALL_RACKET_A:
+                approach.contact = True
                 if legal_credits[CourtSide.A] <= 0:
                     continue
                 legal_credits[CourtSide.A] -= 1
                 hits_by_side[CourtSide.A] += 1
+                if hits_by_side[CourtSide.A] == 1:
+                    approach.hit(env, event.substep, before)
                 if open_shot is not None and open_shot.outcome == "open":
                     open_shot.outcome = "opponent_hit"
                 open_shot = ShotRecord(
@@ -301,7 +386,10 @@ def run_episode(
                 RallyEventKind.NET_CROSSING_TO_A,
                 RallyEventKind.NET_CROSSING_TO_B,
             ):
-                if open_shot is not None:
+                if (
+                    open_shot is not None
+                    and _event_side(event.kind) is open_shot.hitter.opponent
+                ):
                     open_shot.crossed = True
             elif event.kind in (
                 RallyEventKind.BALL_COURT_A,
@@ -319,6 +407,7 @@ def run_episode(
                     open_shot is not None
                     and open_shot.crossed
                     and open_shot.outcome == "open"
+                    and _event_side(event.kind) is open_shot.hitter.opponent
                 ):
                     open_shot.landing_depth = abs(float(event.position[0]))
                     open_shot.landing_lateral = float(event.position[1])
@@ -344,15 +433,21 @@ def run_episode(
                     # also fired on the policy's own failed-to-cross
                     # landings and second bounces, polluting the
                     # ready-error and touch-rate baselines.
+                    head = previous_paddle if nudged_step else paddle
                     error = float(
                         np.hypot(
-                            paddle[0] - float(event.position[0]),
-                            paddle[1] - float(event.position[1]),
+                            head[0] - float(event.position[0]),
+                            head[1] - float(event.position[1]),
                         )
                     )
+                    if not approach.contact and approach.bounce_substep is None:
+                        approach.bounce_substep = event.substep
+                        approach.bounce_gap_xy_m = error
                     ready_errors.append(error)
                     awaiting_touch = True
         point_ended = bool(transition.terminated_now and not terminated)
+        if not point_ended and not terminated:
+            approach.sample_gap(raw)
         if point_ended or terminated or truncated:
             # Finalize the current point's trace (boundary, episode
             # fault, or cap truncation mid-point).
@@ -398,6 +493,7 @@ def run_episode(
                     episode_len=env.episode_len,
                     points_per_episode=env.points_per_episode,
                     episode_rally_returns_a=int(info["episode_rally_returns_a"]),
+                    first_return=approach.record(shots, termination),
                 )
             )
             point_crossings_start = int(info["crossings"])
@@ -409,6 +505,7 @@ def run_episode(
                 serve_side_is_policy = env._serving_side is CourtSide.A
                 feed_receiver = CourtSide.B if serve_side_is_policy else CourtSide.A
                 shots = []
+                approach = _FirstApproach()
                 open_shot = None
                 hits_by_side = {CourtSide.A: 0, CourtSide.B: 0}
                 recovery_travel = []
@@ -584,6 +681,7 @@ def diagnosis_record(
                         "partial": t.ender == "cap",
                         "termination": t.termination,
                         "ender": t.ender,
+                        "first_return": t.first_return,
                     }
                     for t in points
                 ],
@@ -609,6 +707,7 @@ def diagnosis_record(
         "seed_stop": traces[-1].episode_seed + 1,
         "metrics": metrics,
         "episode_records": episodes,
+        "first_returns": summarize_returns(episodes),
         "shot_ledger": shot_ledger,
         "enders": dict(Counter(t.ender for t in traces).most_common()),
         "terminations": dict(Counter(t.termination for t in traces).most_common()),
@@ -626,6 +725,8 @@ def format_diagnosis(record: Mapping[str, Any]) -> str:
     ]
     if record["stop_reason"] is not None:
         lines.append(f"training stop: {record['stop_reason']}")
+    if record.get("first_returns"):
+        lines.extend(format_returns(record["first_returns"]))
     lines.append("shot ledger:")
     for label, stats in record["shot_ledger"].items():
         n = stats["shots"]
@@ -773,11 +874,14 @@ def run_player(
     episodes: int,
     seed_start: int,
     env_fn: Callable[[], PaddleTennisEnv] = PaddleTennisEnv,
+    alternate_first_serve: bool = False,
 ) -> tuple[list[EpisodeTrace], list[float]]:
     """All point traces plus inter-point recovery travels.
 
     One trace per point (== one per episode under the frozen
-    one-point default, where the travel list is always empty).
+    one-point default, where the travel list is always empty). Set
+    ``alternate_first_serve`` to alternate A then B by episode, independently
+    of point counts in earlier episodes.
     """
     if episodes <= 0:
         raise ValueError("episodes must be positive")
@@ -787,7 +891,12 @@ def run_player(
     travels: list[float] = []
     try:
         for seed in range(seed_start, seed_start + episodes):
-            episode_traces, episode_travels = run_episode(env, policy, seed)
+            first_server = (
+                "ab"[(seed - seed_start) % 2] if alternate_first_serve else None
+            )
+            episode_traces, episode_travels = run_episode(
+                env, policy, seed, first_server=first_server
+            )
             traces.extend(episode_traces)
             travels.extend(episode_travels)
         return traces, travels
