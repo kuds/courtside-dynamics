@@ -194,6 +194,7 @@ class EpisodeTrace:
     episode_len: int = 0
     points_per_episode: int | None = 1
     episode_rally_returns_a: int = 0
+    episode_valid_return_count_a: int = 0
     first_return: dict[str, Any] | None = None
 
 
@@ -493,6 +494,7 @@ def run_episode(
                     episode_len=env.episode_len,
                     points_per_episode=env.points_per_episode,
                     episode_rally_returns_a=int(info["episode_rally_returns_a"]),
+                    episode_valid_return_count_a=int(info["episode_valid_return_count_a"]),
                     first_return=approach.record(shots, termination),
                 )
             )

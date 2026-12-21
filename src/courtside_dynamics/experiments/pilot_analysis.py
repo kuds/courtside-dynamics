@@ -112,6 +112,38 @@ def analyze(
     return result
 
 
+def check_diagnosis(
+    diagnosis: Mapping[str, Any], analysis: Mapping[str, Any], block: tuple[int, int]
+) -> None:
+    """Reconcile the saved diagnosis with the independent point recount."""
+    if (
+        diagnosis["mode"] != "continuous"
+        or diagnosis["points_per_episode"] is not None
+        or diagnosis["episodes"] != EPISODES
+        or diagnosis["episode_len"] != HORIZON
+        or diagnosis["seed_start"] != block[0]
+        or diagnosis["seed_stop"] != block[1] + 1
+        or diagnosis["metrics"]["unsafe_terminations"]
+    ):
+        raise ValueError("fresh report disagrees with the evaluation task")
+    if (
+        "first_returns" in analysis
+        and analysis["first_returns"] != diagnosis["first_returns"]
+    ):
+        raise ValueError("first-return summary disagrees with point records")
+    metrics = diagnosis["metrics"]
+    for side in ("receiving", "serving"):
+        split = analysis[side]
+        if (
+            split["points"] != metrics[f"{side}_points"]
+            or split["partial_points"] != metrics[f"{side}_partial_points"]
+            or any(
+                split[k]["count"] != metrics[f"{k}_{side}_count"] for k in ("k1", "k2")
+            )
+        ):
+            raise ValueError("fresh point totals disagree with the diagnosis ledger")
+
+
 RECOMMENDATION = {
     "BENCHMARK": "Measure one complete training and evaluation cycle before budgeting both pilot jobs.",
     "PILOT": "Complete both initial jobs before assessing receiving k=1.",

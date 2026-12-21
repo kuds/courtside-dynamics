@@ -8,6 +8,7 @@ import io
 import json
 import math
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -156,16 +157,17 @@ def _audit_job(
     }
 
 
-def audit_selection(
-    root: Path, *, evidence: Path = Path("docs/paddle_serve_evidence")
-) -> dict[str, Any]:
-    """Check the four archived CSVs against the published study and replay selection.
+@dataclass(frozen=True)
+class ServeHistory:
+    rows: list[dict[str, Any]]
+    metrics: dict[int, dict[str, float]]
+    audit: dict[str, Any]
 
-    The evidence directory supplies trusted manifests and the frozen decision.
-    Only the CSVs come from the supplied study root. Component means are from
-    standard batches, pooled over both servers. Confirmation batches
-    record ranking and safety keys, without the full reward breakdown. Initial incumbents are not comparisons.
-    """
+
+def verified_histories(
+    root: Path, *, evidence: Path = Path("docs/paddle_serve_evidence")
+) -> dict[str, ServeHistory]:
+    """Bind each original CSV to its manifest, trace and published selection."""
     frozen = records.read_json_object(evidence / "plan.json")
     plan = frozen["registration"]
     report = records.read_json_object(evidence / "report.json")
@@ -196,7 +198,15 @@ def audit_selection(
         if trace["plan_sha256"] != frozen["sha256"]:
             raise ValueError(f"unexpected selection plan for {name}")
         history = _evaluations(_sealed(root / name / "train", entries, _CSV))
-        results[name] = _audit_job(
-            job, trace["measurements"], history, protocol.selection_rule()
-        )
+        rows = trace["measurements"]
+        audit = _audit_job(job, rows, history, protocol.selection_rule())
+        results[name] = ServeHistory(rows, history, audit)
     return results
+
+
+def audit_selection(
+    root: Path, *, evidence: Path = Path("docs/paddle_serve_evidence")
+) -> dict[str, Any]:
+    """Attribute standard batches pooled across roles and replay paired decisions."""
+    histories = verified_histories(root, evidence=evidence)
+    return {name: history.audit for name, history in histories.items()}

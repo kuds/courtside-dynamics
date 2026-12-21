@@ -148,11 +148,9 @@ def _block(name: str) -> tuple[int, int]:
 
 def _analyze(name: str, diagnosis: dict[str, Any]) -> dict[str, Any]:
     episodes = diagnosis["episode_records"]
-    if name not in serve_analysis.JOBS:
-        return analyze(name, episodes)
-    result = serve_analysis.analyze_job(name, episodes)
-    if result["first_returns"] != diagnosis["first_returns"]:
-        raise ValueError("first-return summary disagrees with point records")
+    analyzer = serve_analysis.analyze_job if name in serve_analysis.JOBS else analyze
+    result = analyzer(name, episodes)
+    pilot_analysis.check_diagnosis(diagnosis, result, _block(name))
     return result
 
 
@@ -160,6 +158,16 @@ def _fresh(checkpoint: records.VerifiedCheckpoint, name: str) -> dict[str, Any]:
     """Open only the selected job's dedicated fresh evaluation block."""
     start, _ = _block(name)
     allowed = SERVE_FRESH_BLOCKS if name in serve_analysis.JOBS else PPO_FRESH_BLOCKS
+    return fresh_evaluation(checkpoint, start, allowed=allowed)
+
+
+def fresh_evaluation(
+    checkpoint: records.VerifiedCheckpoint,
+    start: int,
+    *,
+    allowed: tuple[tuple[int, int], ...],
+) -> dict[str, Any]:
+    """Measure the same full-variation task and record both A return counters."""
     validate_seed_range(start, EPISODES, allow=allowed)
     policy = CheckpointPolicy(checkpoint, PaddleTennisEnv, algo="PPO")
     env = PaddleTennisEnv(**evaluation_kwargs(checkpoint.config))
@@ -169,7 +177,12 @@ def _fresh(checkpoint: records.VerifiedCheckpoint, name: str) -> dict[str, Any]:
             batch, distances = run_episode(
                 env, policy, start + i, first_server="ab"[i % 2]
             )
-            headline.append(batch[-1].episode_rally_returns_a)
+            headline.append(
+                (
+                    batch[-1].episode_rally_returns_a,
+                    batch[-1].episode_valid_return_count_a,
+                )
+            )
             points.extend(batch)
             travels.extend(distances)
     finally:
@@ -182,7 +195,7 @@ def _fresh(checkpoint: records.VerifiedCheckpoint, name: str) -> dict[str, Any]:
         interpoint_travels=travels,
     )
     for episode, value in zip(raw["episode_records"], headline, strict=True):
-        episode["rally_returns_a"] = value
+        episode["rally_returns_a"], episode["valid_return_count_a"] = value
     return {
         "policy": checkpoint.model_sha256,
         "normalizer": checkpoint.normalizer_sha256,
@@ -240,26 +253,9 @@ def _result(
         or fresh["normalizer"] != saved.normalizer_sha256
         or diagnosis["run_id"] != saved.run_id
         or diagnosis["step"] != saved.step
-        or diagnosis["mode"] != "continuous"
-        or diagnosis["points_per_episode"] is not None
-        or diagnosis["episodes"] != EPISODES
-        or diagnosis["seed_start"] != _block(name)[0]
-        or diagnosis["seed_stop"] != _block(name)[1] + 1
-        or diagnosis["metrics"]["unsafe_terminations"]
     ):
         raise ValueError("fresh report disagrees with the selected checkpoint or task")
     analysis = _analyze(name, diagnosis)
-    metrics = diagnosis["metrics"]
-    for side in ("receiving", "serving"):
-        split = analysis[side]
-        if (
-            split["points"] != metrics[f"{side}_points"]
-            or split["partial_points"] != metrics[f"{side}_partial_points"]
-            or any(
-                split[k]["count"] != metrics[f"{k}_{side}_count"] for k in ("k1", "k2")
-            )
-        ):
-            raise ValueError("fresh point totals disagree with the diagnosis ledger")
     if verified is not None:
         verified[name] = diagnosis["episode_records"]
     result.update(
