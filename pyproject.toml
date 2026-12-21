@@ -1,9 +1,6 @@
 [build-system]
-# >=77: the first setuptools that accepts the SPDX string form of
-# `project.license` below (PEP 639). The TOML-table form plus a License
-# classifier that it replaces is slated for removal by 2027-02-18, which
-# would break every `pip install git+...` on Colab.
-requires = ["setuptools>=77", "wheel"]
+# 84.1.0 fixes GHSA-xmj3-9gf7-h52w and supports the SPDX license below.
+requires = ["setuptools>=84.1.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -83,7 +80,8 @@ notebooks = [
     "mediapy",
 ]
 dev = [
-    "pytest>=7",
+    # First release with the fix for GHSA-6w46-j5rx-g56g.
+    "pytest>=9.0.3",
     "pytest-timeout",
     # Parallel test execution. Only ever use it with OMP_NUM_THREADS=1 /
     # MKL_NUM_THREADS=1 -- see the addopts comment below.
@@ -92,7 +90,8 @@ dev = [
     # deliberately no fail-under gate -- the report exists to make gaps
     # visible before a new env lands, not to block on a number.
     "pytest-cov",
-    "ruff>=0.5",
+    # Tested with the full rule set and all five notebooks.
+    "ruff>=0.16.10",
     "mypy>=1.10",
 ]
 
