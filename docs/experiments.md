@@ -349,7 +349,7 @@ which is not its in-loop evaluation.
 |---|---|
 | `paddle-npoint@v4` | The PaddleTennis recipe uses corrected spin and 30 paired 1,500-step episodes with alternating serves on the run's block, selected on the k≥2 headline (`episode_rally_returns_a_ep_mean`), `success_rate` and reward (deltas 1/60, 1/60, 0.25), confirmed on the block 100,000 on. The eval env has `contact_shaping`, `reach_shaping` and `hold_shaping` at 0, so the reward is task reward only |
 | `paddle-shaped@v4` | The same task and evaluation with contact and reach shaping enabled |
-| `<recipe>-inloop@v1` | Every other ungated recipe's in-loop info-dict evaluator, derived from the recipe and pinned to its registration fingerprint (a recipe change makes it refuse to load: declare the old version literally, never re-pin) |
+| `<recipe>-inloop@v2` | Every other ungated recipe's in-loop info-dict evaluator, derived from the recipe and pinned to its registration fingerprint (a recipe change makes it refuse to load: declare the old version literally, never re-pin) |
 
 Both v4 protocols use the corrected spin observations. Given the same policy
 and seeds, toggling shaping leaves the actions, k≥2 headline and success rate
