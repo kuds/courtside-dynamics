@@ -51,6 +51,8 @@ def validate_feed_geometry(
     ``half_length``/``half_width`` default to the regulation court; a
     smaller court passes its own dimensions.
     """
+    if np.shape(position_noise) != (3,):
+        raise ValueError(f"{kind} position_noise must contain exactly three values")
     scalars = (
         start_distance_from_net,
         lateral_position,

@@ -27,6 +27,7 @@ import mujoco
 import numpy as np
 
 from courtside_dynamics.assets import asset_path
+from courtside_dynamics.envs import _linalg
 from courtside_dynamics.envs._paddle import PaddleInterface
 from courtside_dynamics.envs._serve import (
     mirror_for_side,
@@ -67,6 +68,8 @@ NET_HEIGHT = 0.914
 #: Probe-frozen paddle placement: bases at x = -/+1.7, damping 8,
 #: world-space x workspaces bounded to each half (see paddle_court.xml).
 PADDLE_HOME_X = 1.7  # magnitude; side A at -1.7, side B mirrored
+SERVE_CLEARANCE = 0.45
+SERVE_REDRAWS = 10
 
 #: Candidate side-relative observation layout, to be frozen by the env
 #: definition after the probes (design doc §3 extends the wall-ball
@@ -122,6 +125,10 @@ class PaddleCourtServe:
         for name, value in (
             ("speed", self.speed),
             ("elevation_degrees", self.elevation_degrees),
+            ("lateral_degrees", self.lateral_degrees),
+            ("speed_noise", self.speed_noise),
+            ("elevation_noise_degrees", self.elevation_noise_degrees),
+            ("lateral_noise_degrees", self.lateral_noise_degrees),
         ):
             if not np.isfinite(value):
                 raise ValueError(f"serve {name} must be finite")
@@ -134,6 +141,78 @@ class PaddleCourtServe:
             or self.lateral_noise_degrees < 0.0
         ):
             raise ValueError("serve angle noise must be non-negative")
+
+        # Reject an impossible launch even before allocating a simulation.
+        offset = self._home_offset(
+            self.start_distance_from_net, self.lateral_position, self.height
+        )
+        farthest = np.abs(offset) + self.position_noise
+        if _linalg.norm(farthest) < SERVE_CLEARANCE:
+            raise ValueError("serve noise box cannot clear the home paddle")
+
+    @staticmethod
+    def _home_offset(x: float, y: float, z: float) -> np.ndarray:
+        """Distances from the nearest home pose in either serving half."""
+        return np.array([abs(x) - PADDLE_HOME_X, y, z - PADDLE_LOCAL_Z[0]])
+
+    def initial_draw(
+        self, serving_side: CourtSide, rng: np.random.Generator
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Start clear of both home poses, including custom noisy serves."""
+        for _ in range(SERVE_REDRAWS + 1):
+            position, velocity = self.draw(serving_side, rng)
+            delta = self._home_offset(*position)
+            if _linalg.norm(delta) >= SERVE_CLEARANCE:
+                return position, velocity
+        raise ValueError("serve could not clear the home paddle after retries")
+
+    def draw(
+        self, serving_side: CourtSide, rng: np.random.Generator
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Draw one candidate in the serving side's world frame."""
+        position_noise = rng.uniform(
+            low=-np.asarray(self.position_noise),
+            high=np.asarray(self.position_noise),
+        )
+        speed = float(
+            rng.uniform(
+                self.speed - self.speed_noise,
+                self.speed + self.speed_noise,
+            )
+        )
+        elevation = np.radians(
+            rng.uniform(
+                self.elevation_degrees - self.elevation_noise_degrees,
+                self.elevation_degrees + self.elevation_noise_degrees,
+            )
+        )
+        lateral = np.radians(
+            rng.uniform(
+                self.lateral_degrees - self.lateral_noise_degrees,
+                self.lateral_degrees + self.lateral_noise_degrees,
+            )
+        )
+        position = (
+            np.array(
+                [
+                    -self.start_distance_from_net,
+                    self.lateral_position,
+                    self.height,
+                ]
+            )
+            + position_noise
+        )
+        horizontal = speed * np.cos(elevation)
+        velocity = np.array(
+            [
+                horizontal * np.cos(lateral),
+                horizontal * np.sin(lateral),
+                speed * np.sin(elevation),
+            ]
+        )
+        mirror_for_side(position, serving_side)
+        mirror_for_side(velocity, serving_side)
+        return position, velocity
 
 
 class PaddleCourtScene:
@@ -280,48 +359,7 @@ class PaddleCourtScene:
         Resets the rules machine and primes the sampler.
         """
         serving_side = CourtSide(serving_side)
-        position_noise = rng.uniform(
-            low=-np.asarray(serve.position_noise),
-            high=np.asarray(serve.position_noise),
-        )
-        speed = float(
-            rng.uniform(
-                serve.speed - serve.speed_noise,
-                serve.speed + serve.speed_noise,
-            )
-        )
-        elevation = np.radians(
-            rng.uniform(
-                serve.elevation_degrees - serve.elevation_noise_degrees,
-                serve.elevation_degrees + serve.elevation_noise_degrees,
-            )
-        )
-        lateral = np.radians(
-            rng.uniform(
-                serve.lateral_degrees - serve.lateral_noise_degrees,
-                serve.lateral_degrees + serve.lateral_noise_degrees,
-            )
-        )
-        position = (
-            np.array(
-                [
-                    -serve.start_distance_from_net,
-                    serve.lateral_position,
-                    serve.height,
-                ]
-            )
-            + position_noise
-        )
-        horizontal = speed * np.cos(elevation)
-        velocity = np.array(
-            [
-                horizontal * np.cos(lateral),
-                horizontal * np.sin(lateral),
-                speed * np.sin(elevation),
-            ]
-        )
-        mirror_for_side(position, serving_side)
-        mirror_for_side(velocity, serving_side)
+        position, velocity = serve.initial_draw(serving_side, rng)
 
         mujoco.mj_resetData(self.model, self.data)
         qpos = self.data.qpos

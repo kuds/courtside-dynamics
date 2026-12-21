@@ -111,7 +111,7 @@ class TestObservationContract:
             == "rally_phase_initial_feed"
         )
 
-    def test_registration_matches_episode_len_default(self):
+    def test_registration_uses_internal_episode_len_default(self):
         import gymnasium
 
         spec = gymnasium.spec("CourtsideDynamics/PaddleTennis")
@@ -120,7 +120,8 @@ class TestObservationContract:
             .parameters["episode_len"]
             .default
         )
-        assert spec.max_episode_steps == default == 1500
+        assert spec.max_episode_steps is None
+        assert default == 1500
 
     def test_reset_observation_shape_and_reset_info(self):
         env = PaddleTennisEnv()
@@ -3062,12 +3063,20 @@ class TestK2Drill:
         with open(path, "wb") as f:
             pickle.dump({**library, "entries": violating_entries}, f)
 
+        for context in ("feed", "full"):
+            with pytest.raises(ValueError, match="clearance"):
+                PaddleTennisEnv(
+                    drill_library=str(path), drill_fraction=1.0, drill_context=context
+                )
         env = PaddleTennisEnv(
             points_per_episode=None,
-            drill_library=str(path),
+            drill_library=drill_library_path,
             drill_fraction=1.0,
         )
         try:
+            # A damaged file is refused before training. Retain the last
+            # line of defense against post-load corruption in memory.
+            env._drill_entries = violating_entries
             obs, info = env.reset(seed=_SMOKE_SEEDS[0], options={"serve_side": "b"})
             assert info["serve_side"] == "b"
             assert info["drill_point"] == 0.0

@@ -48,6 +48,13 @@ observation, reward, terminated, truncated, info = env.step(
 env.close()
 ```
 
+Set the horizon with `episode_len` in a constructor or recipe.
+With `gym.make`, you can also pass `max_episode_steps`. If you supply
+both limits they must agree. Inspect `env.unwrapped.episode_len` for the
+effective value. A separate `gym.wrappers.TimeLimit` added after construction
+can cut play short before the game refunds pending shaping rewards. Remove
+that wrapper and set the limit when constructing the environment.
+
 Train from a curated Stable-Baselines3 (SB3) recipe:
 
 ```python
