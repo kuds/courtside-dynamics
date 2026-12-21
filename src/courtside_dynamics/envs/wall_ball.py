@@ -1415,7 +1415,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # only computed on demand after stepping.
         mujoco.mj_rnePostConstraint(self.model, self.data)
 
-    def step(self, a):
+    def _step(self, a):
         action = np.asarray(a, dtype=np.float64)
         if action.shape != self.action_space.shape:
             raise ValueError(

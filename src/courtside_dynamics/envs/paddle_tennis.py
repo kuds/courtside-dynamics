@@ -783,7 +783,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                 break
         self._latest_event_batch = self._event_sampler.end_control_step()
 
-    def step(self, a):
+    def _step(self, a):
         action = np.asarray(a, dtype=np.float64)
         if action.shape != self.action_space.shape:
             raise ValueError(

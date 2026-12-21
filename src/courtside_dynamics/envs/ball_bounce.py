@@ -408,7 +408,7 @@ class BallBounceEnv(CourtsideMujocoEnv, utils.EzPickle):
             result[:] = 0.0
         return result
 
-    def step(self, a):
+    def _step(self, a):
         action = np.asarray(a, dtype=np.float64)
         if action.shape != self.action_space.shape:
             raise ValueError(

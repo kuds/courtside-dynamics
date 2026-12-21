@@ -1148,7 +1148,7 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
         # the curriculum's explicit physical landing target.
         return False, False, False, False
 
-    def step(self, action):
+    def _step(self, action):
         action_array = np.asarray(action, dtype=np.float64)
         if action_array.shape != (self.model.nu,):
             raise ValueError(
@@ -1195,8 +1195,6 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
                 stage_success_terminal=False,
                 target_miss_terminal=False,
             )
-            if self.render_mode == "human":
-                self.render()
             return observation, reward, True, False, info
 
         self.do_simulation(action_array, self.frame_skip)
@@ -1284,8 +1282,6 @@ class HumanoidTennisCoopEnv(CourtsideMujocoEnv, utils.EzPickle):
             stage_success_terminal=stage_success_terminal,
             target_miss_terminal=target_miss_terminal,
         )
-        if self.render_mode == "human":
-            self.render()
         return observation, reward, terminated, truncated, info
 
     def _reward(

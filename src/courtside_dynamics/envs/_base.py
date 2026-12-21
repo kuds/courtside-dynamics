@@ -132,7 +132,7 @@ def invert_piecewise_target(
 class CourtsideMujocoEnv(MujocoEnv):
     """Base class for the curriculum envs.
 
-    Subclasses implement ``step`` / ``reset_model`` / ``_get_obs`` as
+    Subclasses implement ``_step`` / ``reset_model`` / ``_get_obs`` as
     usual, call :meth:`_noisy_init_state` from ``reset_model``, and can
     use :meth:`_joints_obs` to assemble the per-joint part of the
     observation vector.
@@ -198,6 +198,17 @@ class CourtsideMujocoEnv(MujocoEnv):
         if value < 1:
             raise ValueError(f"episode_len must be at least 1, got {value}")
         self._episode_len = int(value)
+
+    def step(self, action):
+        """Draw each completed transition once in human mode, including terminals."""
+        result = self._step(action)
+        if self.render_mode == "human":
+            self.render()
+        return result
+
+    def _step(self, action):
+        """Advance one control interval and return the Gymnasium transition."""
+        raise NotImplementedError
 
     def _physics_state_is_finite(self) -> bool:
         """Whether the core MuJoCo state arrays are fully finite.

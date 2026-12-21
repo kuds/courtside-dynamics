@@ -35,7 +35,7 @@ class BallBalanceEnv(CourtsideMujocoEnv, utils.EzPickle):
             **kwargs,
         )
 
-    def step(self, a):
+    def _step(self, a):
         action = np.asarray(a, dtype=np.float64)
         if action.shape != self.action_space.shape:
             raise ValueError(
