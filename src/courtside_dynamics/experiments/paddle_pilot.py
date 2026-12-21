@@ -413,6 +413,18 @@ def launch(root: Path, plan: dict[str, Any], name: str) -> dict[str, Any]:
         raise
 
 
+def _markdown(plan: dict[str, Any], result: dict[str, Any]) -> str:
+    if plan["schema"] == SCHEMA:
+        return summary(result)
+    lines = pilot_analysis.job_table(result, title="PaddleTennis serve comparison")
+    if "pairs" in result:
+        jobs = {name: row["analysis"] for name, row in result["jobs"].items()}
+        lines.extend(
+            ("", serve_analysis.summary({"pairs": result["pairs"], "jobs": jobs}))
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["freeze", "benchmark", "run", "report"])
@@ -444,26 +456,7 @@ def main(argv: list[str] | None = None) -> int:
         result = report(args.root, plan)
         if args.action == "report" and not args.read_only:
             records.write_json_atomic(args.root / "report.json", result)
-            if plan["schema"] == serve_training.SCHEMA:
-                lines = pilot_analysis.job_table(
-                    result, title="PaddleTennis serve comparison"
-                )
-                if "pairs" in result:
-                    lines.append(
-                        serve_analysis.summary(
-                            {
-                                "pairs": result["pairs"],
-                                "jobs": {
-                                    name: row["analysis"]
-                                    for name, row in result["jobs"].items()
-                                },
-                            }
-                        )
-                    )
-                markdown = "\n".join(lines) + "\n"
-            else:
-                markdown = summary(result)
-            records.write_text_atomic(args.root / "report.md", markdown)
+            records.write_text_atomic(args.root / "report.md", _markdown(plan, result))
     print(json.dumps(result, indent=2, allow_nan=False))
     return 2 if result.get("decision") == "REVIEW" else 0
 

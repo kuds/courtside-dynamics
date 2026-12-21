@@ -20,6 +20,7 @@ mistaken for a point-in-time snapshot:
 |---|---|---|---|
 | [`DECISIONS.md`](DECISIONS.md) | Living | — | Decisions & lessons-learned journal: the non-obvious choices, bugs, and dead ends, distilled from the reviews and version history. **Start here** for "why is it built this way." |
 | [`run_config_file_spec.md`](run_config_file_spec.md) | Living | spec v1.1 (impl. 0.13.0) | The per-experiment TOML run-config format: tables, precedence, deep-merge semantics, validation, and provenance. Referenced by the README, the training notebook, and `run_config.py`. |
+| [`paddle_serves.md`](paddle_serves.md) | Preregistered | Corrected task v4 | Two matched PPO pairs with a single change to the training feed and full-variation scoring. |
 | [`paddle_first_returns.md`](paddle_first_returns.md) | Measured | Corrected task v4 | First-return geometry, contact timing and landing outcomes on 30 calibration episodes per player. |
 | [`paddle_pilot_results.md`](paddle_pilot_results.md) | Measured | `cdb9eda` | Fresh scores, first-hit failures, verified evidence and decision to stop before replication. |
 | [`paddle_ppo_pilot.md`](paddle_ppo_pilot.md) | Preregistered | Corrected task v4 | Bounded PPO pilot, fresh receiving rates, stop rules and conditional replication. |
