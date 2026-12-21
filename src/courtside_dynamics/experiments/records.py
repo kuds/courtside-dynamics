@@ -670,6 +670,14 @@ def build_run_record(
     algorithm = _mapping(config.get("algorithm"))
     eval_protocol = _mapping(config.get("comparability_key")).get("eval_protocol")
     versions = config.get("versions")
+    seeds = {
+        "seed": train_config.get("seed"),
+        "evaluation_seeding": config.get("evaluation_seeding"),
+    }
+    # Older snapshots lack worker provenance. Never infer it retrospectively.
+    if isinstance(config.get("seed_plan"), Mapping):
+        seeds["requested_eval_seed"] = train_config.get("eval_seed")
+        seeds["effective"] = config["seed_plan"]
     selection = selection_from_best_model_meta(
         best_model_meta, directory=best_model_dir
     )
@@ -713,10 +721,7 @@ def build_run_record(
             ),
         },
         "comparability_key": config.get("comparability_key"),
-        "seeds": {
-            "seed": train_config.get("seed"),
-            "evaluation_seeding": config.get("evaluation_seeding"),
-        },
+        "seeds": seeds,
         "git": {"sha": config.get("git_sha"), "dirty": git_dirty},
         "versions": dict(versions) if isinstance(versions, Mapping) else None,
         "warm_start": _warm_start_section(config),

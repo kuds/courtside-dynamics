@@ -52,8 +52,10 @@ from courtside_dynamics.training.paddle_diagnosis import native_checkpoint_polic
 
 try:
     from tools._checkpoint import add_checkpoint_arguments
+    from tools._seed_ledger import refuse_reserved
 except ModuleNotFoundError:  # run as a script: tools/ itself is on sys.path
     from _checkpoint import add_checkpoint_arguments  # type: ignore[no-redef]
+    from _seed_ledger import refuse_reserved  # type: ignore[no-redef]
 
 
 def _git_sha() -> str:
@@ -302,6 +304,7 @@ def main() -> None:
     parser.add_argument("--reset-seed", type=int, default=9147)
     parser.add_argument("--json", default=None)
     args = parser.parse_args()
+    refuse_reserved(args.reset_seed, 1, allow=((9147, 9147),))
 
     with open(args.library, "rb") as f:
         library = pickle.load(f)

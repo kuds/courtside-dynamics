@@ -43,6 +43,7 @@ from courtside_dynamics.training.train import (
     _load_warm_start_normalizer,
     _offset_seed,
     _prepare_warm_start,
+    resolve_seed_plan,
     train,
 )
 
@@ -130,6 +131,22 @@ def test_train_rejects_unknown_algo_before_any_setup(tmp_path):
     )
 
 
+def test_promotion_requires_an_emitted_phase_label():
+    from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
+    from courtside_dynamics.training.train import _validate_eval_metric_keys
+
+    callback = InfoDictEvalCallback(
+        eval_env=object(), phase_key="rally_phase", phase_labels={0: "initial_feed"}
+    )
+    gate = {"metric_key": "phase_frac_initial_feed"}
+    cfg = TrainConfig(env_fn=_unbuildable_env, performance_gate=gate)
+    _validate_eval_metric_keys(cfg, callback, {"rally_phase"})
+    for key in ("phase_frac_0", "phase_frac_999"):
+        gate["metric_key"] = key
+        with pytest.raises(ValueError, match="phase_labels"):
+            _validate_eval_metric_keys(cfg, callback, {"rally_phase"})
+
+
 def test_offset_seed_passes_through_none():
     assert _offset_seed(None, 1) is None
 
@@ -139,6 +156,97 @@ def test_offset_seed_is_distinct_per_offset():
     assert _offset_seed(base, 0) == 100
     assert _offset_seed(base, 1) == 101
     assert _offset_seed(base, 2) == 102
+
+
+@pytest.mark.parametrize("seed", [10, 20])
+def test_direct_train_refuses_a_second_seed_before_setup(tmp_path, seed):
+    log_dir = tmp_path / "run"
+    cfg = TrainConfig(
+        env_fn=_unbuildable_env, log_dir=str(log_dir),
+        seed=seed, model_kwargs={"seed": 777},
+    )
+    with pytest.raises(ValueError, match="model_kwargs.*seed"):
+        train(cfg)
+    assert not log_dir.exists()
+
+
+@pytest.mark.parametrize(
+    "settings,block",
+    [
+        ({"seed": 2999, "n_envs": 2}, "3000-3099"),  # last training worker
+        ({"seed": 2999}, "3000-3099"),  # closing evaluation
+        ({"seed": 2998}, "3000-3099"),  # info worker
+        ({"seed": 2997, "record_video": True, "video_freq": 10}, "3000-3099"),
+        ({"seed": 2996}, "3000-3099"),  # final info evaluation
+        ({"eval_seed": 2999, "n_eval_episodes": 2}, "3000-3099"),
+        ({"eval_seed": 4100}, "4100-4199"),
+        ({"eval_seed": 1_000_000, "n_eval_episodes": 100_001,
+          "confirm_best_eval": True}, "confirmation seed ranges overlap"),
+        ({"checkpoint_freq": 10, "checkpoint_diagnosis": {
+            "seed_start": 5299, "episodes": 2,
+        }}, "5300-5399"),
+    ],
+)
+def test_seed_ranges_fail_before_environment_or_artifact_creation(tmp_path, settings, block):
+    log_dir = tmp_path / "run"
+    cfg = _merged_eval_cfg(log_dir, env_fn=_unbuildable_env, **settings)
+    with pytest.raises(ValueError, match=block):
+        train(cfg)
+    assert not log_dir.exists()
+
+
+def test_seed_plan_tracks_only_active_workers_and_draws(tmp_path):
+    cfg = _merged_eval_cfg(
+        tmp_path, seed=10, n_envs=2, eval_n_envs=8, eval_seed=100,
+        n_eval_episodes=3, confirm_best_eval=True, record_video=True, video_freq=10,
+    )
+    plan = resolve_seed_plan(cfg)
+    assert plan.train_workers == (10, 11)
+    assert plan.reward_and_closing_worker == 12
+    assert plan.info_workers == (13, 14, 15)
+    assert plan.video == 16
+    assert plan.final_info_worker == 17
+    assert plan.streams["eval_info"] == 100
+    assert plan.streams["eval_info_confirmation"] == 100_100
+    cfg.eval_seed = None
+    cfg.seed = None
+    plan = resolve_seed_plan(cfg)
+    assert plan.train_workers == (None, None)
+    assert plan.info_workers == (None,)
+    assert all(start is None for start in plan.streams.values())
+
+
+def test_trainer_and_worker_seeds_reproduce_learned_policy(tmp_path):
+    """Exercise the real record writer, SB3 and paired confirmation."""
+    policies = []
+    for run, seed in enumerate((10, 20, 10)):
+        path = tmp_path / str(run)
+        cfg = _merged_eval_cfg(
+            path, seed=seed, n_envs=2, total_timesteps=16, eval_freq=16,
+            eval_reset_options=({},), confirm_best_eval=True,
+            model_kwargs={
+                "learning_starts": 8, "buffer_size": 32, "batch_size": 4,
+                "policy_kwargs": {"net_arch": [8, 8]}, "device": "cpu",
+            },
+        )
+        model = train(cfg)
+        assert model._n_updates > 0
+        policies.append(model.policy.state_dict())
+        config = json.loads((path / "config.json").read_text())
+        record = json.loads((path / "run_record.json").read_text())
+        effective = record["seeds"]["effective"]
+        assert record["seeds"]["seed"] == seed
+        assert record["seeds"]["requested_eval_seed"] is None
+        assert config["seed_plan"] == effective
+        assert config["resolved_model"]["hyperparameters"]["seed"] == seed
+        assert model.seed == effective["trainer"] == seed
+        assert effective["train_workers"] == [seed, seed + 1]
+        assert effective["info_workers"] == [seed + 3]
+        assert effective["info_episodes"] == 2
+        assert effective["streams"]["eval_info"] == seed + 1_000_000
+        assert effective["streams"]["eval_info_confirmation"] == seed + 1_100_000
+    assert any(not torch.equal(v, policies[1][k]) for k, v in policies[0].items())
+    assert all(torch.equal(v, policies[2][k]) for k, v in policies[0].items())
 
 
 def test_env_steps_to_calls_scales_with_n_envs():
@@ -2119,6 +2227,9 @@ def test_unreadable_best_model_meta_is_reported(tmp_path, capsys):
             "at least one",
         ),
         ({"eval_seed": True}, TypeError, "eval_seed must be an integer"),
+        ({"seed": True}, TypeError, "seed must be an integer"),
+        ({"seed": -1}, ValueError, "seed must be between"),
+        ({"seed": 2**32}, ValueError, "seed must be between"),
         ({"eval_seed": 2.0}, TypeError, "eval_seed must be an integer"),
         ({"eval_seed": -3}, ValueError, "eval_seed must be nonnegative"),
         (
@@ -2316,7 +2427,7 @@ def test_paired_evaluation_repeats_identical_metrics_end_to_end(tmp_path):
         model_kwargs={"learning_starts": 10_000, "buffer_size": 500},
         # Pairing is opt-in (an explicit seed, or reset options to
         # derive one for); this env takes no reset options.
-        eval_seed=4_321,
+        eval_seed=14_321,
     )
     train(cfg)
     by_step = _eval_rows_by_step(tmp_path / "metrics" / "eval_info.csv")
@@ -2339,7 +2450,7 @@ def test_final_info_eval_stream_stays_fresh_random_under_pairing(tmp_path):
         total_timesteps=400,
         n_eval_episodes=3,
         model_kwargs={"learning_starts": 10_000, "buffer_size": 500},
-        eval_seed=4_321,
+        eval_seed=14_321,
     )
     train(cfg)
     selection = _eval_rows_by_step(tmp_path / "metrics" / "eval_info.csv")
@@ -5317,7 +5428,7 @@ def _family_e2e_cfg(log_dir, algo: str, **overrides) -> TrainConfig:
         "info_dict_eval": True,
         "headline_key": "steps_alive",
         "confirm_best_eval": True,
-        "eval_seed": 4_000,
+        "eval_seed": 14_000,
         "final_info_eval": True,
         "early_stop_patience": 2,
         "performance_gate": {
@@ -5387,7 +5498,7 @@ def test_train_runs_each_family_end_to_end(tmp_path, algo):
 
     meta = json.loads((tmp_path / "model" / "best_model_meta.json").read_text())
     assert meta["selection_keys"][0] == "steps_alive_ep_mean"
-    assert meta["eval_seed"] == 4_000
+    assert meta["eval_seed"] == 14_000
     eval_rows = (tmp_path / "metrics" / "eval_info.csv").read_text()
     assert (",n_updates," in eval_rows) is on_policy
     # The update count behind the selected policy (on-policy only):
@@ -5539,7 +5650,7 @@ def test_ppo_learns_a_one_dimensional_reach_through_train(tmp_path):
     from courtside_dynamics.training.algos import load_run_model
     from courtside_dynamics.training.artifacts import _read_training_health_series
 
-    eval_seed = 9_000
+    eval_seed = 19_000
     cfg = TrainConfig(
         env_fn=_Reach1D,
         algo="PPO",

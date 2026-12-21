@@ -67,6 +67,10 @@ model = train(config)
 `quick_test=True` runs a short pipeline check. Remove it to use the recipe's
 full training budget. `seed=0` seeds SB3, workers, and helper environments;
 exact results can still vary across hardware and runtime stacks.
+Pass the master seed directly to `build_train_config` or `TrainConfig`.
+A second seed under `model_kwargs` is rejected. Each new run records the
+[effective seeds](docs/experiments.md#training-and-evaluation-seeds)
+used by the trainer, workers and evaluation batches.
 
 ## Environments
 

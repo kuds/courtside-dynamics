@@ -146,6 +146,7 @@ from courtside_dynamics.assets import asset_path
 from courtside_dynamics.envs import _linalg
 from courtside_dynamics.envs._base import (
     CourtsideMujocoEnv,
+    finite_nonnegative,
     piecewise_targets,
 )
 
@@ -192,6 +193,21 @@ _RESET_MODE_NAMES = {
 
 class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Rally with a 10-degree upward-pitched face and three target actions."""
+
+    live_settings = CourtsideMujocoEnv.live_settings | {
+        "court_style",
+        "paddle_home_x",
+        "paddle_joint_damping",
+        "paddle_start_x",
+        "paddle_x_fence",
+        "post_bounce_reset_fraction",
+        "recovery_reset_probability",
+        "serve_lob",
+        "serve_speed",
+        "serve_speed_jitter",
+        "serve_start_x",
+        "serve_vy_max",
+    }
 
     action_names: tuple[str, ...] = (
         "paddle_target_x",
@@ -305,15 +321,12 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
             raise ValueError(
                 "paddle_joint_damping must be None or finite and positive"
             )
-        if not np.isfinite(serve_start_x):
-            raise ValueError("serve_start_x must be finite")
+        self.serve_start_x = serve_start_x
         if not np.isfinite(ball_in_play_min_x) or ball_in_play_min_x >= 0.0:
             raise ValueError(
                 "ball_in_play_min_x must be finite and negative (it is the "
                 "deep edge of the in-play volume, behind the paddle)"
             )
-        if paddle_start_x is not None and not np.isfinite(paddle_start_x):
-            raise ValueError("paddle_start_x must be finite")
         resolved_fence: tuple[float, float] | None = None
         if paddle_x_fence is not None:
             if len(paddle_x_fence) != 2:
@@ -397,8 +410,6 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
 
         for name, value in (
             ("min_force", min_force),
-            ("serve_speed", serve_speed),
-            ("serve_speed_jitter", serve_speed_jitter),
             ("paddle_hit_bonus", paddle_hit_bonus),
             ("track_shaping_scale", track_shaping_scale),
             ("out_of_bounds_penalty", out_of_bounds_penalty),
@@ -408,8 +419,6 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         ):
             if not np.isfinite(value) or float(value) < 0.0:
                 raise ValueError(f"{name} must be finite and non-negative")
-        if not np.isfinite(serve_lob):
-            raise ValueError("serve_lob must be finite")
         if (
             isinstance(stall_steps, bool)
             or not isinstance(stall_steps, (int, np.integer))
@@ -419,9 +428,9 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
                 f"stall_steps must be a positive integer, got {stall_steps!r}"
             )
         self.min_force = float(min_force)
-        self.serve_speed = float(serve_speed)
-        self.serve_lob = float(serve_lob)
-        self.serve_speed_jitter = float(serve_speed_jitter)
+        self.serve_speed = serve_speed
+        self.serve_lob = serve_lob
+        self.serve_speed_jitter = serve_speed_jitter
         # Lateral serve speed range (|vy|, sign randomized). The 0.8
         # default floor keeps the serve off a racket parked at its
         # reset pose (see reset_model); the ceiling controls how
@@ -429,17 +438,8 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # angled receive states -- which a rallying agent otherwise
         # only creates itself, several exchanges in -- into the serve
         # distribution from step one.
-        if (
-            not np.isfinite(serve_vy_min)
-            or not np.isfinite(serve_vy_max)
-            or not 0.0 < serve_vy_min <= serve_vy_max
-        ):
-            raise ValueError(
-                "serve_vy_min must satisfy 0 < serve_vy_min <= "
-                f"serve_vy_max with finite values, got ({serve_vy_min}, {serve_vy_max})"
-            )
         self.serve_vy_min = float(serve_vy_min)
-        self.serve_vy_max = float(serve_vy_max)
+        self.serve_vy_max = serve_vy_max
         self.paddle_hit_bonus = float(paddle_hit_bonus)
         self.track_shaping_scale = float(track_shaping_scale)
         # Dense credit on the *outgoing* leg (paddle hit -> wall). The
@@ -459,6 +459,12 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         self.stall_penalty = float(stall_penalty)
         self.style_violation_penalty = float(style_violation_penalty)
         self.rally_style = rally_style
+        if rally_style != "one_bounce":
+            # Historical constructors accept these options in every mode.
+            # Only one_bounce reads them at reset, so only it can schedule them.
+            self.live_settings = self.live_settings - {
+                "recovery_reset_probability", "post_bounce_reset_fraction"
+            }
         self.paddle_home_x = float(paddle_home_x)
         self.paddle_x_target_range = resolved_target_range
         self.recovery_reset_probability = float(recovery_reset_probability)
@@ -505,14 +511,6 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # A property so a curriculum can reschedule it mid-run; before the
         # model exists this only records the value.
         self.paddle_joint_damping = paddle_joint_damping
-        # Serve origin and paddle start position, world-space. The depth
-        # curriculum co-moves them (serve_start_x - paddle_start_x fixed)
-        # so serve-receipt geometry is identical at every stage while the
-        # distance to the wall anneals. Both only affect future resets.
-        self.serve_start_x = float(serve_start_x)
-        self.paddle_start_x = (
-            None if paddle_start_x is None else float(paddle_start_x)
-        )
         # Floor-marking presentation (render-only; see
         # _refresh_court_markers). Validated via the property setter.
         self.court_style = court_style
@@ -749,15 +747,7 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
         # start position may sit anywhere the paddle can physically be.
         self._paddle_x_world_range = physical_world_range
         self.paddle_x_fence = self._paddle_x_fence
-        if self.paddle_start_x is not None and not (
-            physical_world_range[0] - tolerance
-            <= self.paddle_start_x
-            <= physical_world_range[1] + tolerance
-        ):
-            raise ValueError(
-                "paddle_start_x must lie inside the physical world-space "
-                f"range {physical_world_range}, got {self.paddle_start_x}"
-            )
+        self.paddle_start_x = paddle_start_x
 
         # Court markings are render-only sites (sites never generate
         # contacts). The style-visibility lists are DERIVED from the
@@ -848,6 +838,79 @@ class WallBallEnv(CourtsideMujocoEnv, utils.EzPickle):
     def reset_mode(self) -> str:
         """Reset fragment selected for the current episode."""
         return _RESET_MODE_NAMES[self._reset_mode]
+
+    @property
+    def serve_speed(self) -> float:
+        return self._serve_speed
+
+    @serve_speed.setter
+    def serve_speed(self, value: float) -> None:
+        self._serve_speed = finite_nonnegative("serve_speed", value)
+
+    @property
+    def serve_speed_jitter(self) -> float:
+        return self._serve_speed_jitter
+
+    @serve_speed_jitter.setter
+    def serve_speed_jitter(self, value: float) -> None:
+        self._serve_speed_jitter = finite_nonnegative("serve_speed_jitter", value)
+
+    @property
+    def serve_vy_max(self) -> float:
+        return self._serve_vy_max
+
+    @serve_vy_max.setter
+    def serve_vy_max(self, value: float) -> None:
+        if not np.isfinite(value) or not 0.0 < self.serve_vy_min <= value:
+            raise ValueError(
+                "serve_vy_min must satisfy 0 < serve_vy_min <= "
+                f"serve_vy_max with finite values, got ({self.serve_vy_min}, {value})"
+            )
+        self._serve_vy_max = float(value)
+
+    @property
+    def serve_lob(self) -> float:
+        return self._serve_lob
+
+    @serve_lob.setter
+    def serve_lob(self, value: float) -> None:
+        if not np.isfinite(value):
+            raise ValueError("serve_lob must be finite")
+        self._serve_lob = float(value)
+
+    @property
+    def serve_start_x(self) -> float:
+        return self._serve_start_x
+
+    @serve_start_x.setter
+    def serve_start_x(self, value: float) -> None:
+        if not np.isfinite(value):
+            raise ValueError("serve_start_x must be finite")
+        self._serve_start_x = float(value)
+
+    @property
+    def paddle_start_x(self) -> float | None:
+        return self._paddle_start_x
+
+    @paddle_start_x.setter
+    def paddle_start_x(self, value: float | None) -> None:
+        low, high = self._paddle_x_world_range
+        if value is not None and not low - 1e-9 <= value <= high + 1e-9:
+            raise ValueError(
+                "paddle_start_x must lie inside the physical world-space "
+                f"range {self._paddle_x_world_range}, got {value}"
+            )
+        self._paddle_start_x = None if value is None else float(value)
+
+    def validate_live_settings(self) -> None:
+        """Check the final geometry after both start and fence can move."""
+        if self.paddle_start_x is not None and self.paddle_x_fence is not None:
+            low, high = self.paddle_x_fence
+            if not low <= self.paddle_start_x <= high:
+                raise ValueError(
+                    f"paddle_start_x {self.paddle_start_x} would be clipped "
+                    f"by paddle_x_fence {self.paddle_x_fence} on reset"
+                )
 
     @property
     def paddle_joint_damping(self) -> float | None:

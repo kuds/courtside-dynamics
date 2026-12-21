@@ -16,6 +16,7 @@ import platform
 import statistics
 import subprocess
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -29,7 +30,7 @@ from courtside_dynamics.experiments.records import (
 )
 
 if TYPE_CHECKING:
-    from courtside_dynamics.training.train import TrainConfig
+    from courtside_dynamics.training.train import SeedPlan, TrainConfig
 
 
 def _git_sha_from_checkout() -> str | None:
@@ -355,7 +356,9 @@ def _probe_env(cfg: TrainConfig) -> dict[str, Any]:
     return _probe_env_fn(cfg.env_fn)
 
 
-def _evaluation_seeding(cfg: TrainConfig) -> dict[str, Any]:
+def _evaluation_seeding(
+    cfg: TrainConfig, *, seed_plan: SeedPlan | None = None
+) -> dict[str, Any]:
     """How ``train()`` seeds each evaluation stream it runs for this config.
 
     ``train_config.eval_seed`` records the configured value; a seeded
@@ -373,7 +376,9 @@ def _evaluation_seeding(cfg: TrainConfig) -> dict[str, Any]:
     """
     from courtside_dynamics.training.train import evaluation_stream_seeding
 
-    streams = evaluation_stream_seeding(cfg)
+    streams = (
+        seed_plan.streams if seed_plan is not None else evaluation_stream_seeding(cfg)
+    )
     seeding: dict[str, Any] = {"paired": False, "eval_seed": None}
     selection_start = streams.get("eval_info")
     if selection_start is not None:
@@ -456,7 +461,9 @@ def comparability_key(
     }
 
 
-def write_run_config(cfg: TrainConfig, log_dir: str) -> str:
+def write_run_config(
+    cfg: TrainConfig, log_dir: str, *, seed_plan: SeedPlan | None = None
+) -> str:
     """Snapshot the resolved cfg + provenance to ``log_dir/config.json``.
 
     When the config was built from a TOML run-configuration file, the
@@ -464,6 +471,10 @@ def write_run_config(cfg: TrainConfig, log_dir: str) -> str:
     ``log_dir/run_config.toml`` so the run directory is self-contained
     even if the original file is later edited or deleted.
     """
+    if seed_plan is None:
+        from courtside_dynamics.training.train import resolve_seed_plan
+
+        seed_plan = resolve_seed_plan(cfg)
     run_file = cfg.run_config_file
     if run_file is not None:
         copy_path = artifact_path(log_dir, "run_config_toml")
@@ -507,7 +518,8 @@ def write_run_config(cfg: TrainConfig, log_dir: str) -> str:
         "comparability_key": comparability_key(
             cfg, env_profile.get("class"), eval_protocol
         ),
-        "evaluation_seeding": _evaluation_seeding(cfg),
+        "seed_plan": asdict(seed_plan),
+        "evaluation_seeding": _evaluation_seeding(cfg, seed_plan=seed_plan),
         "env": env_profile,
         # Keep ``env`` as the training profile for backwards compatibility.
         # Evaluation may intentionally disable curriculum reset modes while
@@ -1557,11 +1569,8 @@ def write_run_summary(
     lines.append(_kv("Project", _PROJECT_NAME))
     lines.append(_kv("Environment", env_name))
     lines.append(_kv("Algorithm", cfg.algo))
-    seed = cfg.seed
-    if seed is None and cfg.model_kwargs:
-        seed = cfg.model_kwargs.get("seed")
-    if seed is not None:
-        lines.append(_kv("Seed", str(seed)))
+    if cfg.seed is not None:
+        lines.append(_kv("Seed", str(cfg.seed)))
     lines.append(
         _kv("Date", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     )

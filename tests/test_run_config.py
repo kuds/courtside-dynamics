@@ -68,6 +68,14 @@ class TestLoader:
             with pytest.raises(ValueError, match=key):
                 load_run_config(path)
 
+    @pytest.mark.parametrize("table", ["train", "train.algo.sac", "train.algo.ppo"])
+    @pytest.mark.parametrize("value", ["777", '"none"'])
+    def test_model_kwargs_seed_is_rejected_at_load(self, tmp_path, table, value):
+        path = _write(tmp_path, f"[{table}.model_kwargs]\nseed = {value}\n")
+        with pytest.raises(ValueError, match="seed") as exc:
+            load_run_config(path)
+        assert f"[{table}.model_kwargs]" in str(exc.value)
+
     def test_builder_owned_train_keys_are_rejected(self, tmp_path):
         # These are written into the kwargs before the file merges, so a
         # file value would silently beat the explicit argument and

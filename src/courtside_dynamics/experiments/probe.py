@@ -6,7 +6,7 @@ witnesses, and any snapshot, measured by the same evaluation code as
 the in-loop evaluator, with no bespoke probe tool::
 
     python -m courtside_dynamics.experiments.probe --recipe PaddleTennis \\
-        --policy oracle --protocol paddle-npoint@v2 --seed-start 5500 \\
+        --policy oracle --protocol paddle-npoint@v2 --seed-start 6500 \\
         [--episodes 100] [--env points_per_episode=1 ...] [--json]
     python -m courtside_dynamics.experiments.probe --recipe PaddleTennis \\
         --policy run/snapshots/snapshot_25000_steps.zip \\
@@ -87,7 +87,7 @@ def score_scripted(
         raise ValueError(f"policy must be one of {SCRIPTED_POLICIES}, got {policy!r}")
     if block == "confirm" and not protocol.confirm:
         raise ValueError(f"protocol {protocol.id} defines no confirmation block")
-    seeds = resolve_seed_block(protocol, seed_start=seed_start)
+    seeds = resolve_seed_block(protocol, seed_start=seed_start, blocks=(block,))
     start = seeds.for_block(protocol, block)
     venv = make_vec_env(protocol.make_env, n_envs=1, seed=start)
     try:
@@ -203,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.policy, protocol, seed_start=args.seed_start, block=args.block
             )
             seed_start = resolve_seed_block(
-                protocol, seed_start=args.seed_start
+                protocol, seed_start=args.seed_start, blocks=(args.block,)
             ).for_block(protocol, args.block)
         else:
             from courtside_dynamics.experiments.harness import score_model

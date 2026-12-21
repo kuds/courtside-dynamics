@@ -42,6 +42,7 @@ from courtside_dynamics.envs.tennis_rules import (
     TerminationReason,
 )
 from courtside_dynamics.experiments import records
+from courtside_dynamics.seed_ledger import validate_diagnosis_seeds
 from courtside_dynamics.training.algos import CheckpointPolicy
 
 P_DIAG_SEED_START = 5200
@@ -513,6 +514,7 @@ def run_player(
     One trace per point (== one per episode under the frozen
     one-point default, where the travel list is always empty).
     """
+    validate_diagnosis_seeds(seed_start, episodes)
     env = env_fn()
     traces: list[EpisodeTrace] = []
     travels: list[float] = []
@@ -570,6 +572,7 @@ class DiagnosisProbeCallback(BaseCallback):
             raise ValueError("save_freq must be positive")
         if episodes <= 0:
             raise ValueError("episodes must be positive")
+        validate_diagnosis_seeds(seed_start, episodes)
         self.save_dir = save_dir
         self.save_freq = int(save_freq)
         self.episodes = int(episodes)

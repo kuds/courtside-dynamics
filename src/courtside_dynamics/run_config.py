@@ -76,9 +76,8 @@ _REJECTED_TRAIN_KEYS = {
     "warm_start": "not file-configurable until v2 grows a from-mapping "
     "constructor",
     "run_config_file": "set by the loader itself",
-    "seed": "the notebook/caller owns the seed and always passes it "
-    "explicitly, which would silently beat a file value; set SEED at "
-    "the call site instead",
+    "seed": "pass seed= to build_train_config so the trainer, workers "
+    "and run record share one master seed",
     "algo": "pass algo= to build_train_config; the recipe's name_prefix "
     "derives from it before the file merges (per-family settings go in "
     "[train.algo.sac] / [train.algo.ppo] tables)",
@@ -630,6 +629,11 @@ def _parse_train_table(
             continue
         if not isinstance(train[key], dict):
             raise ValueError(f"{resolved}: [{context}.{key}] must be a table")
+    if "seed" in train.get("model_kwargs", {}):
+        raise ValueError(
+            f"{resolved}: [{context}.model_kwargs] key 'seed' is not "
+            f"file-configurable ({_REJECTED_TRAIN_KEYS['seed']})"
+        )
     thresholds = train.get("info_eval_survival_thresholds")
     if isinstance(thresholds, dict):
         for tkey, tval in thresholds.items():

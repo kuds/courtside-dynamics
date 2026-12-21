@@ -95,6 +95,11 @@ from courtside_dynamics.experiments.sync import (
     SyncError,
     validate_sync_target,
 )
+from courtside_dynamics.seed_ledger import (
+    validate_confirmation_offset,
+    validate_diagnosis_seeds,
+    validate_seed_range,
+)
 from courtside_dynamics.training.algos import (
     OFF_POLICY_ALGOS as _OFF_POLICY_ALGOS,
 )
@@ -1137,7 +1142,7 @@ class TrainConfig:
         used to derive distinct, deterministic seeds for the eval,
         info-eval, and video-recording envs, making a run reproducible
         end-to-end. Leave ``None`` (default) for nondeterministic runs.
-        An explicit ``model_kwargs['seed']`` takes precedence.
+        Set this field directly. A seed in ``model_kwargs`` is rejected.
     eval_freq:
         Run ``EvalCallback`` every ``eval_freq`` *environment* steps
         (summed across workers). The helper converts this to SB3's
@@ -1427,7 +1432,10 @@ class TrainConfig:
         selection/guard metrics stay matched to the training stage); the
         ladder advances one stage each time the metric holds the
         threshold for the sustained number of consecutive evaluations.
-        Requires ``info_dict_eval``. Unlike ``env_attr_schedules`` this
+        Requires ``info_dict_eval``. The evaluator must produce the
+        promotion key. The gate and schedules can change only settings
+        the env supports live. For example, PaddleTennis needs a new
+        instance to change ``volley_rule``. Unlike ``env_attr_schedules`` this
         is earned progression, not a timestep clock. An on-policy run
         applies an earned advance at the end of the rollout its
         evaluation landed in, never inside one.
@@ -1605,9 +1613,10 @@ class TrainConfig:
         stepping with CPU cores; unpaired evaluations and
         ``vec_env == "dummy"`` stay single-worker (:class:`DummyEvalVecEnv`).
         Set ``1`` to force single-worker in-process evaluation even under
-        ``vec_env == "subproc"``, or an integer ``> 1`` to force
-        subprocess evaluation workers explicitly (capped at the stream's
-        episode count).
+        ``vec_env == "subproc"``. Larger values request subprocess workers
+        for paired streams only, capped at the stream's episode count.
+        Unpaired streams, including ``final_info_eval``, always use one
+        worker so a single reset RNG determines the episode sequence.
 
     Every run directory also carries ``run_record.json`` (written right
     after ``config.json`` with status ``"running"`` and rewritten on every
@@ -1762,14 +1771,15 @@ def _resolved_eval_n_envs(
 ) -> int:
     """Effective worker count for an info-dict evaluation stream.
 
-    ``cfg.eval_n_envs=None`` stays single-worker unless ``cfg.vec_env`` is
-    ``"subproc"`` and the stream is paired (where multi-worker evaluation is
-    bit-for-bit identical to single-worker evaluation). An explicit positive
-    ``cfg.eval_n_envs`` is honored directly (capped at ``n_episodes``).
+    Only paired streams have a worker-independent episode schedule.
+    Their default follows the training subprocess count, with an optional
+    explicit override. Each worker needs at least one episode.
     """
+    if not paired:
+        return 1
     if cfg.eval_n_envs is not None:
         return max(1, min(cfg.eval_n_envs, n_episodes))
-    if paired and cfg.vec_env == "subproc" and cfg.n_envs > 1:
+    if cfg.vec_env == "subproc" and cfg.n_envs > 1:
         return max(1, min(cfg.n_envs, n_episodes))
     return 1
 
@@ -1832,6 +1842,74 @@ def _offset_seed(seed: int | None, offset: int) -> int | None:
     would then score the policy on state sequences it trained on.
     """
     return None if seed is None else seed + offset
+
+
+@dataclass(frozen=True)
+class SeedPlan:
+    """Seeds passed to SB3, worker factories and paired episode resets.
+
+    Worker seeds initialize environments. Paired resets then address
+    episodes by index, independent of which worker draws them. None
+    means the caller left that RNG unseeded.
+    """
+
+    trainer: int | None
+    train_workers: tuple[int | None, ...]
+    reward_and_closing_worker: int | None
+    info_workers: tuple[int | None, ...]
+    final_info_worker: int | None
+    video: int | None
+    info_episodes: int
+    streams: dict[str, int | None]
+
+
+def resolve_seed_plan(cfg: TrainConfig) -> SeedPlan:
+    """Allocate and check complete worker and episode ranges before any reset."""
+    streams = evaluation_stream_seeding(cfg)
+    episodes = 0
+    workers = 0
+    if cfg.info_dict_eval:
+        episodes = (
+            cfg.n_eval_episodes
+            if cfg.headline_key
+            else max(1, cfg.n_eval_episodes // 4)
+        )
+        workers = _resolved_eval_n_envs(
+            cfg, paired=streams["eval_info"] is not None, n_episodes=episodes
+        )
+        if streams.get("eval_info_confirmation") is not None:
+            validate_confirmation_offset(episodes, CONFIRMATION_SEED_OFFSET)
+        for start in streams.values():
+            if start is not None:
+                validate_seed_range(start, episodes)
+
+    def worker_seed(offset: int, count: int = 1) -> int | None:
+        start = _offset_seed(cfg.seed, offset)
+        if start is not None:
+            validate_seed_range(start, count)
+        return start
+
+    # SB3 assigns worker i the vector's initial seed + i. Keep the
+    # historical video slot even when info evaluation is disabled.
+    trainer = worker_seed(0, cfg.n_envs)
+    info_start = worker_seed(cfg.n_envs + 1, workers) if workers else None
+    video_offset = cfg.n_envs + 1 + max(workers, 1)
+    return SeedPlan(
+        trainer=trainer,
+        train_workers=tuple(_offset_seed(trainer, i) for i in range(cfg.n_envs)),
+        reward_and_closing_worker=worker_seed(cfg.n_envs),
+        info_workers=tuple(_offset_seed(info_start, i) for i in range(workers)),
+        final_info_worker=(
+            worker_seed(video_offset + 1) if "eval_info_final" in streams else None
+        ),
+        video=(
+            worker_seed(video_offset)
+            if cfg.record_video and cfg.video_freq > 0
+            else None
+        ),
+        info_episodes=episodes,
+        streams=streams,
+    )
 
 
 def _env_steps_to_calls(env_steps: int, n_envs: int) -> int:
@@ -2353,6 +2431,12 @@ def _validate_evaluation_config(cfg: TrainConfig) -> None:
                 f"degenerate_flat_keys {unknown} are not selection keys; "
                 f"the resolved best_metric_keys are {list(selection_keys)}"
             )
+    if cfg.seed is not None:
+        if isinstance(cfg.seed, bool) or not isinstance(cfg.seed, int):
+            raise TypeError(f"seed must be an integer or None, got {cfg.seed!r}")
+        # SB3 seeds NumPy's legacy global RNG as well as the envs.
+        if not 0 <= cfg.seed < 2**32:
+            raise ValueError("seed must be between 0 and 2**32 - 1")
     if cfg.eval_seed is not None:
         if isinstance(cfg.eval_seed, bool) or not isinstance(cfg.eval_seed, int):
             raise TypeError(
@@ -2361,11 +2445,6 @@ def _validate_evaluation_config(cfg: TrainConfig) -> None:
         if cfg.eval_seed < 0:
             raise ValueError("eval_seed must be nonnegative")
     resolved_eval_seed = resolve_eval_seed(cfg)
-    if resolved_eval_seed is not None and resolved_eval_seed < 0:
-        raise ValueError(
-            f"the derived eval seed (seed + {EVAL_SEED_OFFSET} = "
-            f"{resolved_eval_seed}) is negative; set eval_seed explicitly"
-        )
     if cfg.eval_reset_options is not None:
         if not cfg.info_dict_eval:
             raise ValueError(
@@ -2508,6 +2587,7 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
             raise ValueError("checkpoint_diagnosis episodes must be positive")
         if raw_seed_start < 0:
             raise ValueError("checkpoint_diagnosis seed_start must be nonnegative")
+        validate_diagnosis_seeds(raw_seed_start, raw_episodes)
     if not cfg.info_dict_eval and (
         cfg.performance_gate is not None or cfg.final_info_eval
     ):
@@ -2538,6 +2618,9 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
             raise ValueError(
                 f"performance_gate must set {missing_gate_keys}"
             )
+        metric_key = cfg.performance_gate["metric_key"]
+        if not isinstance(metric_key, str) or not metric_key.strip():
+            raise ValueError("performance_gate.metric_key must be a non-empty string")
     if cfg.ladder_certification is not None:
         from courtside_dynamics.training.ladder_certification import (
             validate_ladder_certification_spec,
@@ -2786,6 +2869,52 @@ def _validate_on_policy_config(cfg: TrainConfig) -> None:
     # The reward normalizer's discount (Step 7): a gamma it cannot use
     # fails here, not inside write_run_config's record of it.
     _reward_normalizer_gamma(cfg)
+
+
+def _validate_live_settings(
+    cfg: TrainConfig, schedules: Sequence[LinearEnvAttrScheduleCallback]
+) -> None:
+    """Exercise every stage and both schedule endpoints on disposable envs.
+
+    A rejected setter on a subprocess worker can terminate it. Validate
+    the complete ladder locally, including later stages and any distinct
+    evaluation factory, before writing output or starting workers.
+    """
+    gate = cfg.performance_gate
+    if gate is None and not schedules:
+        return
+    stages: list[tuple[str, Mapping[str, Any]]] = []
+    if gate is not None:
+        for index, stage in enumerate(gate["stages"]):
+            if not isinstance(stage, Mapping) or not stage:
+                raise ValueError(
+                    f"performance_gate stage {index} must be a nonempty mapping"
+                )
+            stages.append((f"performance_gate stage {index}", stage))
+    endpoints = [
+        ("env_attr_schedules", {schedule.attr_name: value})
+        for schedule in schedules
+        for value in (schedule.start_value, schedule.end_value)
+    ]
+    probes = [("training", cfg.env_fn, stages + endpoints)]
+    if stages and cfg.eval_env_fn is not None:
+        probes.append(("evaluation", cfg.eval_env_fn, stages))
+    for role, factory, checks in probes:
+        env = factory()
+        try:
+            for source, settings in checks:
+                for key, value in settings.items():
+                    if not env.set_wrapper_attr(key, value, force=False):
+                        raise ValueError(
+                            f"{source}: {role} env does not support live changes "
+                            f"to {key!r}. Configure it at construction."
+                        )
+                # A fence and start can move together in either key order.
+                validate = getattr(env.unwrapped, "validate_live_settings", None)
+                if validate is not None:
+                    validate()
+        finally:
+            env.close()
 
 
 def _validate_monitor_info_keywords(cfg: TrainConfig) -> tuple[str, ...]:
@@ -3066,7 +3195,7 @@ def _validate_eval_metric_keys(
     *,
     context_names: Sequence[str] = (),
 ) -> None:
-    """Refuse selection/guard/headline/success keys no evaluation emits.
+    """Refuse selection, guard, headline, success and gate keys no eval emits.
 
     ``InfoDictEvalCallback`` scores a missing selection key as
     ``-inf``, so a typo (``headline_key = "corssings"``) trains
@@ -3083,6 +3212,9 @@ def _validate_eval_metric_keys(
         )
     if info_eval.success_key is not None:
         wanted.append(("success_key", info_eval.success_key, "success_rate"))
+    if cfg.performance_gate is not None:
+        key = cfg.performance_gate["metric_key"]
+        wanted.append(("performance_gate.metric_key", key, key))
     wanted.extend(
         ("best_metric_keys", key, key) for key in info_eval.best_metric_keys
     )
@@ -3098,6 +3230,16 @@ def _validate_eval_metric_keys(
             context_names=context_names,
         )
     )
+    # A numeric phase fraction may occur incidentally in diagnostic
+    # output. A gate needs a declared label, emitted even when its
+    # phase was absent. A named phase also replaces its numeric alias.
+    if cfg.performance_gate is not None:
+        gate_key = cfg.performance_gate["metric_key"]
+        if (
+            gate_key not in context_names
+            and gate_key not in info_eval.producible_metric_names(info_keys)
+        ):
+            unresolved.add(gate_key)
     if not unresolved:
         return
     producible = sorted(
@@ -3119,6 +3261,11 @@ def _validate_eval_metric_keys(
                     f"{metric} is never emitted"
                 )
             candidates = sorted(info_keys)
+        elif field_name == "performance_gate.metric_key" and metric.startswith(
+            "phase_frac_"
+        ):
+            reason = "a phase gate requires a metric declared in phase_labels"
+            candidates = producible
         else:
             reason = "no evaluation emits a metric of that name"
             candidates = producible
@@ -3126,8 +3273,7 @@ def _validate_eval_metric_keys(
         hint = f" (did you mean {suggestion[0]!r}?)" if suggestion else ""
         problems.append(f"{field_name} {value!r}: {reason}{hint}")
     raise ValueError(
-        "evaluation metric keys that no evaluation will produce -- "
-        "selection would silently fall through to the remaining keys:\n"
+        "evaluation metric keys that no evaluation will produce:\n"
         + "\n".join(f"  - {problem}" for problem in problems)
         + f"\nmetrics the info evaluator can emit: {producible}"
     )
@@ -3655,6 +3801,7 @@ def train(cfg: TrainConfig) -> BaseAlgorithm:
     _validate_callback_config(cfg)
     _validate_worker_and_stop_config(cfg)
     _validate_on_policy_config(cfg)
+    seed_plan = resolve_seed_plan(cfg)
     env_attr_schedule_callbacks = tuple(
         LinearEnvAttrScheduleCallback(**dict(schedule))
         for schedule in cfg.env_attr_schedules
@@ -3666,9 +3813,9 @@ def train(cfg: TrainConfig) -> BaseAlgorithm:
     if cfg.normalize_obs_excluded_indices and not cfg.normalize_obs:
         raise ValueError("normalize_obs_excluded_indices require normalize_obs=True")
     warm_start_artifacts = _prepare_warm_start(cfg)
+    _validate_live_settings(cfg, env_attr_schedule_callbacks)
     monitor_info_keywords = _validate_monitor_info_keywords(cfg)
-    resolved_eval_seed = resolve_eval_seed(cfg)
-    _validate_eval_reset_options(cfg, resolved_eval_seed)
+    _validate_eval_reset_options(cfg, seed_plan.streams.get("eval_info"))
     # The resolved target is the one mirrored and recorded: a "~" or a
     # relative sync_dir means the same directory for the whole run.
     sync_target = validate_sync_target(cfg.log_dir, cfg.sync_dir)
@@ -3689,7 +3836,7 @@ def train(cfg: TrainConfig) -> BaseAlgorithm:
     _check_log_dir_reuse(cfg)
 
     os.makedirs(cfg.log_dir, exist_ok=True)
-    write_run_config(cfg, cfg.log_dir)
+    write_run_config(cfg, cfg.log_dir, seed_plan=seed_plan)
     run = _RunLifecycle(
         cfg, preflight_warnings=reachability["warnings"], sync_dir=sync_target
     )
@@ -3700,7 +3847,7 @@ def train(cfg: TrainConfig) -> BaseAlgorithm:
             env_attr_schedule_callbacks=env_attr_schedule_callbacks,
             warm_start_artifacts=warm_start_artifacts,
             monitor_info_keywords=monitor_info_keywords,
-            resolved_eval_seed=resolved_eval_seed,
+            seed_plan=seed_plan,
         )
     except BaseException as error:
         run.close(error)
@@ -3716,7 +3863,7 @@ def _train_in_log_dir(
     env_attr_schedule_callbacks: tuple[LinearEnvAttrScheduleCallback, ...],
     warm_start_artifacts: _WarmStartArtifacts | None,
     monitor_info_keywords: tuple[str, ...],
-    resolved_eval_seed: int | None,
+    seed_plan: SeedPlan,
 ) -> BaseAlgorithm:
     """``train()`` once ``config.json`` and the running record exist.
 
@@ -3765,11 +3912,6 @@ def _train_in_log_dir(
             eval_env_checked = True
         return env
 
-    # Helper envs (eval, info-eval, video) get seeds *past* the training
-    # worker block: make_vec_env seeds worker i with ``seed + i``, so
-    # offsets 1..n_envs-1 would replay a training worker's reset stream.
-    eval_seed_offset = cfg.n_envs
-
     opened_envs: list[VecEnv] = []
     sb3_logger: Logger | None = None
     try:
@@ -3795,7 +3937,7 @@ def _train_in_log_dir(
             train_env = make_vec_env(
                 cfg.env_fn,
                 n_envs=cfg.n_envs,
-                seed=cfg.seed,
+                seed=seed_plan.trainer,
                 monitor_dir=artifact_path(cfg.log_dir, "monitor_dir"),
                 monitor_kwargs=train_monitor_kwargs,
                 vec_env_cls=DummyDtypeSubprocVecEnv,
@@ -3804,7 +3946,7 @@ def _train_in_log_dir(
             train_env = make_vec_env(
                 checked_train_env_fn,
                 n_envs=cfg.n_envs,
-                seed=cfg.seed,
+                seed=seed_plan.trainer,
                 monitor_dir=artifact_path(cfg.log_dir, "monitor_dir"),
                 monitor_kwargs=train_monitor_kwargs,
             )
@@ -3847,7 +3989,7 @@ def _train_in_log_dir(
             opened_envs[-1] = train_env
 
         def _build_eval_vec_env(
-            n_workers: int, seed_offset: int, *, use_eval_vec_env: bool = True
+            n_workers: int, seed: int | None, *, use_eval_vec_env: bool = True
         ) -> VecEnv:
             # Eval envs always read the env's true reward (norm_reward=False)
             # and freeze the running stats (training=False); each evaluator
@@ -3864,21 +4006,21 @@ def _train_in_log_dir(
                 base: VecEnv = make_vec_env(
                     resolved_eval_env_fn,
                     n_envs=n_workers,
-                    seed=_offset_seed(cfg.seed, seed_offset),
+                    seed=seed,
                     vec_env_cls=SubprocEvalVecEnv,
                 )
             elif use_eval_vec_env:
                 base = make_vec_env(
                     checked_eval_env_fn,
                     n_envs=1,
-                    seed=_offset_seed(cfg.seed, seed_offset),
+                    seed=seed,
                     vec_env_cls=DummyEvalVecEnv,
                 )
             else:
                 base = make_vec_env(
                     checked_eval_env_fn,
                     n_envs=1,
-                    seed=_offset_seed(cfg.seed, seed_offset),
+                    seed=seed,
                 )
             opened_envs.append(base)
             if use_vec_normalize:
@@ -3901,7 +4043,7 @@ def _train_in_log_dir(
         # and neither EvalCallback nor closing evaluate_policy uses EvalVecEnv
         # primitives, so keep eval_env a stock DummyVecEnv.
         eval_env = _build_eval_vec_env(
-            1, eval_seed_offset, use_eval_vec_env=False
+            1, seed_plan.reward_and_closing_worker, use_eval_vec_env=False
         )
 
         def _calls(env_steps: int) -> int:
@@ -4091,25 +4233,6 @@ def _train_in_log_dir(
             callbacks.append(
                 _MirrorRunDirCallback(run, save_freq=_calls(cfg.checkpoint_freq))
             )
-        # Resolve info-eval worker count up front so video and final-info
-        # helper envs take disjoint seed offsets past info_eval's worker block
-        # (preserving exact +2 / +3 offsets whenever info_eval uses 1 worker).
-        info_eval_episodes = (
-            cfg.n_eval_episodes
-            if headline_selection
-            else max(1, cfg.n_eval_episodes // 4)
-        )
-        info_eval_n_envs = (
-            _resolved_eval_n_envs(
-                cfg,
-                paired=resolved_eval_seed is not None,
-                n_episodes=info_eval_episodes,
-            )
-            if cfg.info_dict_eval
-            else 1
-        )
-        video_seed_offset = eval_seed_offset + info_eval_n_envs + 1
-        final_info_seed_offset = video_seed_offset + 1
         if cfg.record_video and cfg.video_freq > 0:
             callbacks.append(
                 VideoRecordCallback(
@@ -4120,13 +4243,13 @@ def _train_in_log_dir(
                     name_prefix=cfg.name_prefix,
                     csv_header=cfg.csv_header,
                     info_row_fn=cfg.info_row_fn,
-                    seed=_offset_seed(cfg.seed, video_seed_offset),
+                    seed=seed_plan.video,
                 )
             )
         info_eval_env = None
         if cfg.info_dict_eval:
             info_eval_env = _build_eval_vec_env(
-                info_eval_n_envs, eval_seed_offset + 1
+                len(seed_plan.info_workers), seed_plan.info_workers[0]
             )
             if headline_selection:
                 # Selection duty: full episode count (a //4 sample
@@ -4185,7 +4308,7 @@ def _train_in_log_dir(
                 selection_kwargs = {}
             info_eval_callback = InfoDictEvalCallback(
                 eval_env=info_eval_env,
-                n_eval_episodes=info_eval_episodes,
+                n_eval_episodes=seed_plan.info_episodes,
                 eval_freq=_calls(cfg.eval_freq),
                 phase_key=cfg.phase_key,
                 phase_labels=cfg.phase_labels,
@@ -4215,14 +4338,18 @@ def _train_in_log_dir(
                 # feeds. None (no explicit eval_seed, and no
                 # eval_reset_options to derive one for; see
                 # resolve_eval_seed) keeps the legacy unpaired stream.
-                eval_seed=resolved_eval_seed,
+                eval_seed=seed_plan.streams["eval_info"],
                 eval_reset_options=cfg.eval_reset_options,
                 # On-policy runs: SB3's update count behind each
                 # evaluation, an eval_info.csv row (PPO plan Step 6).
                 record_n_updates=_is_on_policy(cfg),
                 **selection_kwargs,
             )
-            if headline_selection or cfg.success_key is not None:
+            if (
+                headline_selection
+                or cfg.success_key is not None
+                or cfg.performance_gate is not None
+            ):
                 # Fail now, not as a -inf selection score at every
                 # evaluation of a multi-hour run. The gate stamps its
                 # stage index as a context metric at training start.
@@ -4288,12 +4415,7 @@ def _train_in_log_dir(
                 # Honest final-task metrics on the recipe's unmodified
                 # eval configuration; deliberately NOT registered with
                 # the performance gate.
-                final_info_n_envs = _resolved_eval_n_envs(
-                    cfg, paired=False, n_episodes=final_eval_episodes
-                )
-                final_info_env = _build_eval_vec_env(
-                    final_info_n_envs, final_info_seed_offset
-                )
+                final_info_env = _build_eval_vec_env(1, seed_plan.final_info_worker)
                 callbacks.append(
                     InfoDictEvalCallback(
                         eval_env=final_info_env,
@@ -4347,12 +4469,10 @@ def _train_in_log_dir(
             if isinstance(callback, (EvalCallback, InfoDictEvalCallback)):
                 run.eval_clock.watch(callback)
 
-        # cfg.seed / cfg.verbose are the first-class knobs; an explicit value in
-        # model_kwargs still wins (setdefault), and routing both through
-        # model_kwargs avoids a duplicate-keyword TypeError at construction.
+        # The trainer owns the RNG. Verbosity remains overridable.
         model_kwargs = dict(cfg.model_kwargs)
-        if cfg.seed is not None:
-            model_kwargs.setdefault("seed", cfg.seed)
+        if seed_plan.trainer is not None:
+            model_kwargs["seed"] = seed_plan.trainer
         model_kwargs.setdefault("verbose", cfg.verbose)
         effective_verbose = model_kwargs["verbose"]
         # Who acts while a warm start's fresh replay buffer refills
@@ -4390,6 +4510,11 @@ def _train_in_log_dir(
             **model_kwargs,
         )
         run.model = model
+        if model.seed != seed_plan.trainer:
+            raise RuntimeError(
+                f"model seed {model.seed!r} differs from the recorded trainer "
+                f"seed {seed_plan.trainer!r}"
+            )
         _check_model_device(model, cfg.require_device)
         if cfg.info_dict_eval and not cfg.performance_gate:
             _check_inloop_eval_device(model, inloop_eval_device(cfg))

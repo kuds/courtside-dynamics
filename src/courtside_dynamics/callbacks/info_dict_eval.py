@@ -51,7 +51,7 @@ from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.policies import BasePolicy
 from stable_baselines3.common.preprocessing import is_image_space
-from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv, VecEnv
+from stable_baselines3.common.vec_env import VecEnv
 
 from courtside_dynamics.callbacks._info import (
     _WRAPPER_INFO_KEYS,
@@ -59,15 +59,17 @@ from courtside_dynamics.callbacks._info import (
     _scalar_info_keys,
 )
 from courtside_dynamics.callbacks.eval_vec_env import (
-    DummyEvalVecEnv,
-    SubprocEvalVecEnv,
+    evaluation_workers,
     normalize_eval_obs,
     normalize_eval_rewards,
     slice_vec_obs,
-    unwrap_frozen_normalizers,
 )
 from courtside_dynamics.experiments.records import BestSaveLedger, ReplaceTogether
 from courtside_dynamics.experiments.select import improves
+from courtside_dynamics.seed_ledger import (
+    validate_confirmation_offset,
+    validate_seed_range,
+)
 
 #: Offset between a paired evaluation's standard batch and its
 #: ``confirm_best`` batch: standard episode ``i`` resets with seed
@@ -215,7 +217,9 @@ def reset_eval_episode(
     """
     if seed_base is None:
         return eval_env.reset()
-    eval_env.seed(seed_base + episode)
+    seed = seed_base + episode
+    validate_seed_range(seed, getattr(eval_env, "num_envs", 1))
+    eval_env.seed(seed)
     if reset_options is not None:
         eval_env.set_options(
             dict(reset_options[episode % len(reset_options)])
@@ -557,75 +561,6 @@ def _predict_active_batch(
     return actions
 
 
-def _reset_stock_workers(
-    base_env: DummyVecEnv | SubprocVecEnv,
-    specs: Sequence[tuple[int, int | None, Mapping[str, Any] | None]],
-) -> Any:
-    """Reset specific worker slots on a stock SB3 ``DummyVecEnv`` or ``SubprocVecEnv``."""
-    from stable_baselines3.common.vec_env.util import obs_space_info
-
-    from courtside_dynamics.callbacks.eval_vec_env import _pack_obs_list
-
-    obs_keys, obs_shapes, obs_dtypes = obs_space_info(
-        base_env.observation_space
-    )
-    obs_list: list[Any] = []
-    if isinstance(base_env, DummyVecEnv):
-        for worker_idx, seed, options in specs:
-            effective_seed = (
-                seed if seed is not None else base_env._seeds[worker_idx]
-            )
-            effective_options = (
-                dict(options)
-                if options is not None
-                else (
-                    dict(base_env._options[worker_idx])
-                    if base_env._options[worker_idx]
-                    else None
-                )
-            )
-            base_env._seeds[worker_idx] = None
-            base_env._options[worker_idx] = {}
-            maybe_options = (
-                {"options": effective_options} if effective_options else {}
-            )
-            obs, base_env.reset_infos[worker_idx] = base_env.envs[
-                worker_idx
-            ].reset(seed=effective_seed, **maybe_options)
-            base_env._save_obs(worker_idx, obs)
-            obs_list.append(obs)
-    else:
-        for worker_idx, seed, options in specs:
-            effective_seed = (
-                seed if seed is not None else base_env._seeds[worker_idx]
-            )
-            effective_options = (
-                dict(options)
-                if options is not None
-                else (
-                    dict(base_env._options[worker_idx])
-                    if base_env._options[worker_idx]
-                    else None
-                )
-            )
-            base_env._seeds[worker_idx] = None
-            base_env._options[worker_idx] = {}
-            base_env.remotes[worker_idx].send(
-                ("reset", (effective_seed, effective_options))
-            )
-        for worker_idx, _, _ in specs:
-            obs, reset_info = base_env.remotes[worker_idx].recv()
-            base_env.reset_infos[worker_idx] = reset_info
-            obs_list.append(obs)
-    return _pack_obs_list(
-        base_env.observation_space,
-        obs_keys,
-        obs_shapes,
-        obs_dtypes,
-        obs_list,
-    )
-
-
 def _episode_reset_spec(
     worker_idx: int,
     ep_idx: int,
@@ -669,18 +604,25 @@ def collect_episode_metrics(
     ``predict(obs, deterministic=...)``. ``seed_base`` set makes the
     batch paired: episode ``i`` resets with seed ``seed_base + i`` and
     ``reset_options[i % len]``; ``None`` keeps the unpaired stream
-    continuing each worker's RNG.
+    continuing one worker's RNG.
 
-    When ``eval_env`` has multiple workers (``num_envs > 1``), episodes
-    ``0 .. n_eval_episodes - 1`` are dynamically scheduled across workers
-    with batch-1 policy evaluation per active worker and flushed in strict
-    episode order, so paired results match ``num_envs=1`` bit for bit
-    regardless of worker count or completion order. On :class:`DummyEvalVecEnv`
-    and :class:`SubprocEvalVecEnv` (optionally wrapped in frozen
-    ``VecNormalize``), active stepping skips SB3's unseeded auto-reset
-    (eliminating paired double-resets and wasted post-final resets) and
-    never steps idle workers. Pure measurement: no logging, no files.
+    Paired evaluation schedules episodes dynamically, predicts at batch
+    size one and flushes results in episode order. The evaluation-specific
+    vector envs support selective stepping directly. Stock SB3 dummy and
+    subprocess vectors use selective worker method calls so idle slots
+    stay untouched. Multiple active workers require deterministic policy
+    actions. Only frozen VecNormalize wrappers support multiple workers.
     """
+    if seed_base is not None:
+        if isinstance(seed_base, np.integer):
+            seed_base = int(seed_base)
+        validate_seed_range(seed_base, n_eval_episodes)
+    n_initial, workers, normalizers = evaluation_workers(
+        eval_env,
+        n_episodes=n_eval_episodes,
+        paired=seed_base is not None,
+        deterministic=deterministic,
+    )
     survival_thresholds = dict(episode_survival_thresholds or {})
     labels = dict(phase_labels or {})
     aggregator = _OrderedMetricsAggregator(
@@ -702,23 +644,13 @@ def collect_episode_metrics(
             total_episodes=0,
         )
 
-    num_envs = int(getattr(eval_env, "num_envs", 1))
-    if num_envs < 1:
-        raise ValueError(f"eval_env.num_envs must be >= 1, got {num_envs}")
-
-    base_env, normalizers = unwrap_frozen_normalizers(eval_env)
     predict_one, infer_ctx = _make_batch1_predictor(model, deterministic)
 
     with infer_ctx:
-        if isinstance(base_env, (DummyEvalVecEnv, SubprocEvalVecEnv)):
-            # Fast EvalVecEnv path: in paired mode (and multi-worker mode),
-            # auto_reset=False eliminates SB3's unseeded auto-reset before
-            # paired re-resets and after the final episode, and skips idle
-            # workers. Single-worker unpaired mode keeps auto_reset=True so
-            # its RNG advances identically across evaluations to stock
-            # DummyVecEnv (preserving SAC-freeze trainer_digest parity).
-            keep_unpaired_auto_reset = seed_base is None and num_envs == 1
-            n_initial = min(num_envs, n_eval_episodes)
+        if workers is not None:
+            # Preserve the serial unpaired stream's reset order, including
+            # the auto-reset after its final episode.
+            keep_unpaired_auto_reset = seed_base is None
             active_workers = list(range(n_initial))
             worker_episode = {w: w for w in active_workers}
             next_ep = n_initial
@@ -727,7 +659,7 @@ def collect_episode_metrics(
                 for w in active_workers
             ]
             init_obs = normalize_eval_obs(
-                normalizers, base_env.reset_workers(init_specs)
+                normalizers, workers.reset_workers(init_specs)
             )
             worker_obs: dict[int, Any] = {
                 w: slice_vec_obs(init_obs, pos)
@@ -737,7 +669,7 @@ def collect_episode_metrics(
                 actions = _predict_active_batch(
                     predict_one, active_workers, worker_obs
                 )
-                step_obs, rewards, dones, infos = base_env.step_active(
+                step_obs, rewards, dones, infos = workers.step_active(
                     active_workers,
                     actions,
                     auto_reset=keep_unpaired_auto_reset,
@@ -777,99 +709,7 @@ def collect_episode_metrics(
                 active_workers = still_active
                 if to_reset:
                     reset_obs = normalize_eval_obs(
-                        normalizers, base_env.reset_workers(to_reset)
-                    )
-                    for pos, (w, _, _) in enumerate(to_reset):
-                        worker_obs[w] = slice_vec_obs(reset_obs, pos)
-        elif num_envs > 1:
-            # Generic multi-worker VecEnv (e.g. stock DummyVecEnv/SubprocVecEnv
-            # passed directly by a caller). Paired mode requires per-worker
-            # resets through a plain or frozen-VecNormalize stack.
-            can_reset_workers = isinstance(
-                base_env, (DummyVecEnv, SubprocVecEnv)
-            )
-            if seed_base is not None and not can_reset_workers:
-                raise TypeError(
-                    "paired multi-worker evaluation requires DummyEvalVecEnv, "
-                    "SubprocEvalVecEnv, DummyVecEnv, or SubprocVecEnv "
-                    "(optionally wrapped in frozen VecNormalize)"
-                )
-            n_initial = min(num_envs, n_eval_episodes)
-            active_workers = list(range(n_initial))
-            worker_episode = {w: w for w in active_workers}
-            next_ep = n_initial
-            if seed_base is not None:
-                assert isinstance(base_env, (DummyVecEnv, SubprocVecEnv))
-                init_specs = [
-                    _episode_reset_spec(w, w, seed_base, reset_options)
-                    for w in active_workers
-                ]
-                init_obs = normalize_eval_obs(
-                    normalizers, _reset_stock_workers(base_env, init_specs)
-                )
-                worker_obs = {
-                    w: slice_vec_obs(init_obs, pos)
-                    for pos, w in enumerate(active_workers)
-                }
-            else:
-                all_obs = eval_env.reset()
-                assert not isinstance(all_obs, tuple)
-                worker_obs = {
-                    w: slice_vec_obs(all_obs, w) for w in active_workers
-                }
-
-            while active_workers:
-                active_actions = _predict_active_batch(
-                    predict_one, active_workers, worker_obs
-                )
-                if len(active_workers) == num_envs:
-                    full_actions = active_actions
-                else:
-                    # Fill idle slots with an in-bounds action from an active
-                    # worker (no RNG draws); idle outputs are ignored below.
-                    full_actions = np.empty(
-                        (num_envs, *active_actions.shape[1:]),
-                        dtype=active_actions.dtype,
-                    )
-                    full_actions[:] = active_actions[0]
-                    for pos, w in enumerate(active_workers):
-                        full_actions[w] = active_actions[pos]
-                step_obs, rewards, dones, infos = eval_env.step(full_actions)
-                assert not isinstance(step_obs, tuple)
-
-                to_reset = []
-                still_active = []
-                for w in active_workers:
-                    ep_idx = worker_episode[w]
-                    done = bool(dones[w])
-                    aggregator.record_step(
-                        ep_idx, float(rewards[w]), done, infos[w]
-                    )
-                    if done:
-                        if next_ep < n_eval_episodes:
-                            worker_episode[w] = next_ep
-                            if seed_base is not None:
-                                to_reset.append(
-                                    _episode_reset_spec(
-                                        w, next_ep, seed_base, reset_options
-                                    )
-                                )
-                            else:
-                                # Stock VecEnv.step already auto-reset slot w.
-                                worker_obs[w] = slice_vec_obs(step_obs, w)
-                            next_ep += 1
-                            still_active.append(w)
-                        else:
-                            del worker_episode[w]
-                            del worker_obs[w]
-                    else:
-                        worker_obs[w] = slice_vec_obs(step_obs, w)
-                        still_active.append(w)
-                active_workers = still_active
-                if to_reset:
-                    assert isinstance(base_env, (DummyVecEnv, SubprocVecEnv))
-                    reset_obs = normalize_eval_obs(
-                        normalizers, _reset_stock_workers(base_env, to_reset)
+                        normalizers, workers.reset_workers(to_reset)
                     )
                     for pos, (w, _, _) in enumerate(to_reset):
                         worker_obs[w] = slice_vec_obs(reset_obs, pos)
@@ -1034,10 +874,9 @@ class InfoDictEvalCallback(BaseCallback):
     Parameters
     ----------
     eval_env:
-        A ``VecEnv`` (``num_envs >= 1``) matching the training env's spec.
-        The callback schedules ``n_eval_episodes`` across all workers in
-        deterministic episode order; it doesn't share with SB3's
-        ``EvalCallback``.
+        A ``VecEnv`` matching the training env's spec. Unpaired evaluation
+        requires one worker. For multiple workers use a paired seed and
+        a dummy or subprocess vector, optionally with frozen VecNormalize.
     n_eval_episodes:
         Number of episodes to roll out per evaluation.
     eval_freq:
@@ -1052,8 +891,8 @@ class InfoDictEvalCallback(BaseCallback):
         Mapping from phase integer to human-readable suffix. If omitted,
         labels default to ``"0"``, ``"1"`` etc.
     deterministic:
-        Passed to ``model.predict``. Evaluation is almost always
-        deterministic, which is the default.
+        Passed to ``model.predict``. Stochastic actions require a single
+        active worker so episodes draw from the policy RNG in order.
     success_key / success_threshold:
         When ``success_key`` is set, an episode counts as a success if
         its terminal ``info[success_key]`` is ``>= success_threshold``,
@@ -1278,20 +1117,12 @@ class InfoDictEvalCallback(BaseCallback):
         best_ledger: BestSaveLedger | None = None,
     ) -> None:
         super().__init__(verbose)
-        # ``collect_episode_metrics`` schedules episodes across all workers
-        # and flushes aggregates in exact episode order, so any num_envs >= 1
-        # is valid. ``getattr`` keeps stub envs in selection-only unit tests
-        # working.
-        eval_num_envs = getattr(eval_env, "num_envs", None)
-        if eval_num_envs is not None and (
-            isinstance(eval_num_envs, bool)
-            or not isinstance(eval_num_envs, int)
-            or eval_num_envs < 1
-        ):
-            raise ValueError(
-                f"eval_env.num_envs must be a positive integer, got "
-                f"{eval_num_envs!r}"
-            )
+        evaluation_workers(
+            eval_env,
+            n_episodes=n_eval_episodes,
+            paired=eval_seed is not None,
+            deterministic=deterministic,
+        )
         self.eval_env = eval_env
         self.n_eval_episodes = n_eval_episodes
         self.eval_freq = eval_freq
@@ -1432,6 +1263,13 @@ class InfoDictEvalCallback(BaseCallback):
         if eval_seed is not None and eval_seed < 0:
             raise ValueError("eval_seed must be nonnegative")
         self.eval_seed = None if eval_seed is None else int(eval_seed)
+        if self.eval_seed is not None:
+            validate_seed_range(self.eval_seed, n_eval_episodes)
+            if self.confirm_best:
+                validate_confirmation_offset(n_eval_episodes, CONFIRMATION_SEED_OFFSET)
+                validate_seed_range(
+                    self.eval_seed + CONFIRMATION_SEED_OFFSET, n_eval_episodes
+                )
         self.eval_reset_options: tuple[dict[str, Any], ...] | None = None
         if eval_reset_options is not None:
             self.eval_reset_options = _reset_options_tuple(eval_reset_options)

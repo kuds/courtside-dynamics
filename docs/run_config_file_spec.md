@@ -78,6 +78,12 @@ serve_vy_max = 1.1
   them alongside `log_dir`: whether a run may overwrite an earlier
   attempt's directory, and where its directory is mirrored, belong to
   the caller and its machine, not to the experiment).
+- The caller supplies the training seed through `seed=`. A second
+  `seed` in `[train.model_kwargs]`, in any
+  `[train.algo.<family>.model_kwargs]` table, or in a Python
+  `model_kwargs` override is an error. To pair evaluation independently,
+  set `eval_seed`. Explicit `eval_reset_options` in the active family
+  table have the same pairing requirement as flat settings.
 - `[env]` / `[eval_env]` keys are environment constructor kwargs. TOML has
   no `None`: a kwarg whose meaning requires `None` (e.g.
   `early_touch_penalty = None` for the legacy terminal rule) uses the

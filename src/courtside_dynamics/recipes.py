@@ -2052,9 +2052,7 @@ def make_eval_env_fn(
 def _drop_unpairable_recipe_reset_options(
     env_name: str,
     cfg_kwargs: dict[str, Any],
-    recipe: Recipe,
-    file_config: Any,
-    overrides: Mapping[str, Any],
+    explicit_layers: Sequence[Mapping[str, Any]],
 ) -> None:
     """Drop a recipe's own ``eval_reset_options`` from an unseeded build.
 
@@ -2072,11 +2070,7 @@ def _drop_unpairable_recipe_reset_options(
         return
     if cfg_kwargs.get("seed") is not None or cfg_kwargs.get("eval_seed") is not None:
         return
-    if "eval_reset_options" not in recipe.extra_cfg:
-        return
-    if "eval_reset_options" in overrides:
-        return
-    if file_config is not None and "eval_reset_options" in file_config.train:
+    if any("eval_reset_options" in layer for layer in explicit_layers):
         return
     cfg_kwargs["eval_reset_options"] = None
     warnings.warn(
@@ -2374,15 +2368,14 @@ def build_train_config(
         cfg_kwargs, deepcopy(recipe.algo_cfg.get(family, {}))
     )
 
+    file_layers: tuple[dict[str, Any], ...] = ()
     if file_config is not None:
         from courtside_dynamics.run_config import merge_train_overrides
 
-        # The flat [train] table, then the run family's
-        # [train.algo.<family>] table (the other family's is ignored).
-        cfg_kwargs = merge_train_overrides(cfg_kwargs, file_config.train)
-        cfg_kwargs = merge_train_overrides(
-            cfg_kwargs, file_config.train_algo.get(family, {})
-        )
+        # Only the tables merged here can supply explicit reset options.
+        file_layers = (file_config.train, file_config.train_algo.get(family, {}))
+        for layer in file_layers:
+            cfg_kwargs = merge_train_overrides(cfg_kwargs, layer)
         cfg_kwargs["run_config_file"] = file_config
 
     if quick_test:
@@ -2418,7 +2411,7 @@ def build_train_config(
         )
 
     _drop_unpairable_recipe_reset_options(
-        env_name, cfg_kwargs, recipe, file_config, overrides
+        env_name, cfg_kwargs, (*file_layers, overrides)
     )
     _refuse_divergent_flat_kwargs(
         env_name, recipe, family, file_config, overrides

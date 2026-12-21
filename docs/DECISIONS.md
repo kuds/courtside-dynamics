@@ -156,8 +156,10 @@ remembering:
   checkpoint. They ship with the context-blind
   `observation_profile`, whose different shape and new
   observation-name fingerprint refuse old checkpoints loudly.
-- **Seed blocks.** Paired evaluation seeds are ≥ 1,000,000, clear of
-  every ledger block. `tools/_seed_ledger.py` is the single ledger.
+- **Seed blocks.** Derived paired evaluation seeds are ≥ 1,000,000.
+  The installed `courtside_dynamics.seed_ledger` checks the whole range
+  after offsets, including explicit evaluation seeds. The command-line
+  tools share it through `tools/_seed_ledger.py`.
   - It adds the consumed k=2 scratch blocks 9030–9099, 9148–9167 and
     9168–9187.
   - It keeps 6400–6499 reserved, because D-G re-booked it after its

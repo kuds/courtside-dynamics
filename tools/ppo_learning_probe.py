@@ -95,8 +95,10 @@ def score_best_model(
     from courtside_dynamics.envs.ball_balance import BallBalanceEnv
     from courtside_dynamics.experiments.records import resolve_best_checkpoint
     from courtside_dynamics.recipes import make_eval_env_fn
+    from courtside_dynamics.seed_ledger import validate_seed_range
     from courtside_dynamics.training.algos import CheckpointPolicy
 
+    validate_seed_range(seed_start, episodes)
     policy = CheckpointPolicy(resolve_best_checkpoint(log_dir), BallBalanceEnv, algo="PPO")
     env_fn = make_eval_env_fn(RECIPE)
     returns = []

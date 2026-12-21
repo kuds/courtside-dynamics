@@ -113,6 +113,10 @@ import numpy as np
 
 from courtside_dynamics.experiments.records import read_json_object
 from courtside_dynamics.experiments.select import SelectionRule
+from courtside_dynamics.seed_ledger import (
+    validate_confirmation_offset,
+    validate_seed_range,
+)
 
 #: ``callbacks.info_dict_eval.CONFIRMATION_SEED_OFFSET`` and
 #: ``training.train.EVAL_SEED_OFFSET``, written as data here: a
@@ -360,6 +364,8 @@ class EvalProtocol:
             raise TypeError("confirm must be a bool")
         if self.confirm and not keys:
             raise ValueError("a confirmation block needs selection keys")
+        if self.confirm and self.paired:
+            validate_confirmation_offset(self.n_episodes, self.confirm_seed_offset)
         if not isinstance(self.device, str) or not self.device:
             raise ValueError(f"device must be a non-empty string: {self.device!r}")
 
@@ -463,24 +469,28 @@ class SeedBlock:
     ``"run_eval_seed"`` (its configured ``eval_seed``),
     ``"run_seed_offset"`` (``seed + run_seed_offset``, how today's
     recipe derives a block, for a run that evaluated unpaired) or
-    ``"run_info_eval_env"`` (``seed + n_envs + 1``, the seed ``train()``
-    gives the info evaluator's env, for an unpaired protocol).
+    ``"run_info_eval_env"`` (the info worker's recorded initial seed,
+    derived as ``seed + n_envs + 1`` for historical runs).
     """
 
     start: int
     source: str
 
     def for_block(self, protocol: EvalProtocol, block: str) -> int:
-        """The first seed of ``block`` (``"standard"`` or ``"confirm"``)."""
+        """Check the actual reset range and return its first seed."""
         if block == "standard":
-            return self.start
-        if block == "confirm":
+            start = self.start
+        elif block == "confirm":
             if not protocol.confirm:
                 raise ValueError(
                     f"protocol {protocol.id} defines no confirmation block"
                 )
-            return self.start + protocol.confirm_seed_offset
-        raise ValueError(f"block must be 'standard' or 'confirm', got {block!r}")
+            start = self.start + protocol.confirm_seed_offset
+        else:
+            raise ValueError(f"block must be 'standard' or 'confirm', got {block!r}")
+        # An unpaired batch seeds only its first reset and continues that RNG.
+        validate_seed_range(start, protocol.n_episodes if protocol.paired else 1)
+        return start
 
 
 def resolve_seed_block(
@@ -488,14 +498,26 @@ def resolve_seed_block(
     *,
     run_config: Mapping[str, Any] | None = None,
     seed_start: int | None = None,
+    blocks: Sequence[str] = ("standard",),
 ) -> SeedBlock:
     """The standard block a scored batch starts at (see :class:`SeedBlock`).
 
     An explicit ``seed_start`` wins, then the protocol's own; otherwise
     the protocol scores on the run's block, read from ``run_config``
-    (the run's ``config.json`` payload). Raises ``ValueError`` when
-    neither says, rather than picking a block.
+    (the run's ``config.json`` payload). Check all requested blocks before
+    drawing the first episode, including each block's own offset.
     """
+    seeds = _seed_source(protocol, run_config, seed_start)
+    for block in blocks:
+        seeds.for_block(protocol, block)
+    return seeds
+
+
+def _seed_source(
+    protocol: EvalProtocol,
+    run_config: Mapping[str, Any] | None,
+    seed_start: int | None,
+) -> SeedBlock:
     if seed_start is not None:
         return SeedBlock(_int(seed_start, "seed_start"), "explicit")
     if protocol.seed_start is not None:
@@ -521,6 +543,13 @@ def resolve_seed_block(
             return SeedBlock(eval_seed, "run_eval_seed")
         if seed is not None:
             return SeedBlock(seed + protocol.run_seed_offset, "run_seed_offset")
+    elif "seed_plan" in run_config:
+        plan = run_config["seed_plan"]
+        workers = plan.get("info_workers") if isinstance(plan, Mapping) else None
+        if not isinstance(workers, (tuple, list)) or not workers:
+            raise ValueError("no recorded info worker seed in seed_plan; pass seed_start")
+        if workers[0] is not None:
+            return SeedBlock(_int(workers[0], "info worker seed"), "run_info_eval_env")
     else:
         n_envs = train_config.get("n_envs")
         if seed is not None and isinstance(n_envs, int) and not isinstance(n_envs, bool):

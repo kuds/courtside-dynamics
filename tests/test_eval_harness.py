@@ -883,7 +883,7 @@ def _same_value(left: Any, right: Any) -> bool:
 
 
 @pytest.mark.parametrize(("policy", "seed", "side"), [
-    ("oracle", 5500, "a"), ("oracle", 5501, "b"), ("random", 5502, "a"),
+    ("oracle", 6500, "a"), ("oracle", 6501, "b"), ("random", 6502, "a"),
 ])
 def test_paddle_tennis_observations_carry_no_escrow_state(policy, seed, side):
     """@v3's premise. The observation is physical state, the rules'
@@ -989,8 +989,8 @@ def test_v2_and_v3_differ_only_in_the_shaping_reward(tiny_runs, tmp_path):
     assert v2.selection_rule() == v3.selection_rule()
     assert v3.selection_rule().keys == RECIPE_SELECTION_KEYS
     for block in harness.BLOCKS:
-        oracle_v2 = score_scripted("oracle", v2, seed_start=5500, block=block)
-        oracle_v3 = score_scripted("oracle", v3, seed_start=5500, block=block)
+        oracle_v2 = score_scripted("oracle", v2, seed_start=6500, block=block)
+        oracle_v3 = score_scripted("oracle", v3, seed_start=6500, block=block)
         escrow = _assert_v2_v3_agree(oracle_v2, oracle_v3)
         # The oracle converts k>=2 and its @v2 tie-break carried shaping.
         assert oracle_v2["episode_rally_returns_a_ep_mean"] > 0.0
@@ -1110,9 +1110,9 @@ def test_seed_blocks_resolve_from_the_run_or_refuse():
     paired = get_protocol("paddle-npoint@v2")
     unpaired = get_protocol("ball-balance-inloop@v1")
     assert not unpaired.paired
-    explicit = resolve_seed_block(paired, seed_start=5500)
-    assert (explicit.start, explicit.source) == (5500, "explicit")
-    assert explicit.for_block(paired, "confirm") == 105_500
+    explicit = resolve_seed_block(paired, seed_start=6500)
+    assert (explicit.start, explicit.source) == (6500, "explicit")
+    assert explicit.for_block(paired, "confirm") == 106_500
     assert resolve_seed_block(paired.derive("x@v1", seed_start=7)).source == "protocol"
     recorded = {
         "train_config": {"seed": 4, "eval_seed": None, "n_envs": 8},
@@ -1126,12 +1126,74 @@ def test_seed_blocks_resolve_from_the_run_or_refuse():
     assert (block.start, block.source) == (1_000_004, "run_seed_offset")
     block = resolve_seed_block(unpaired, run_config=august)
     assert (block.start, block.source) == (13, "run_info_eval_env")
+    current = {**august, "seed_plan": {"info_workers": [41]}}
+    assert resolve_seed_block(unpaired, run_config=current).start == 41
+    with pytest.raises(ValueError, match="pass seed_start"):
+        resolve_seed_block(unpaired, run_config={**august, "seed_plan": {}})
+    with pytest.raises(ValueError, match="unseeded"):
+        resolve_seed_block(
+            unpaired, run_config={**august, "seed_plan": {"info_workers": [None]}}
+        )
     with pytest.raises(ValueError, match="pass seed_start"):
         resolve_seed_block(paired)
     with pytest.raises(ValueError, match="unseeded"):
         resolve_seed_block(paired, run_config={"train_config": {"seed": None}})
     with pytest.raises(ValueError, match="block must be"):
         explicit.for_block(paired, "held_out")
+
+
+def test_ledger_checks_resolved_standard_and_confirmation_ranges():
+    registered = get_protocol("paddle-npoint@v3")
+    with pytest.raises(ValueError, match="confirmation seed ranges overlap"):
+        registered.derive("overlap@v1", n_episodes=3, confirm_seed_offset=2)
+    registered.derive("adjacent@v1", n_episodes=3, confirm_seed_offset=3)
+    paired = get_protocol("paddle-npoint@v3").derive(
+        "offset@v1", n_episodes=2, run_seed_offset=2000, confirm_seed_offset=1000
+    )
+    # All inputs below are dummy metadata. No environment is constructed.
+    for config in (
+        {"train_config": {"seed": 999}},
+        {"train_config": {"eval_seed": 2999}},
+        {"evaluation_seeding": {"paired": True, "selection_batch_seed_start": 2999}},
+    ):
+        with pytest.raises(ValueError, match="3000-3099"):
+            resolve_seed_block(paired, run_config=config)
+    with pytest.raises(ValueError, match="3000-3099"):
+        resolve_seed_block(paired.derive("fixed@v1", seed_start=2999))
+    # The standard block is free. The last confirmation seed is held.
+    assert resolve_seed_block(paired, seed_start=1999).start == 1999
+    with pytest.raises(ValueError, match="3000-3099"):
+        resolve_seed_block(paired, seed_start=1999, blocks=harness.BLOCKS)
+    unpaired = get_protocol("ball-balance-inloop@v1")
+    with pytest.raises(ValueError, match="4100-4199"):
+        resolve_seed_block(
+            unpaired, run_config={"train_config": {"seed": 4097, "n_envs": 2}}
+        )
+
+
+def test_probe_and_rescore_refuse_before_any_rollout(monkeypatch, tmp_path, capsys):
+    from stable_baselines3.common import env_util
+
+    from courtside_dynamics.experiments import probe, rescore
+
+    def fail(*args, **kwargs):
+        pytest.fail("the ledger check must run before any environment or model loads")
+
+    monkeypatch.setattr(env_util, "make_vec_env", fail)
+    monkeypatch.setattr(harness, "_make_base_eval_env", fail)
+    monkeypatch.setattr(harness, "score_model", fail)
+    assert probe.main([
+        "--recipe", "PaddleTennis", "--protocol", "paddle-npoint@v3",
+        "--policy", "zero", "--seed-start", "4100", "--episodes", "1",
+    ]) == 2
+    assert "4100-4199" in capsys.readouterr().err
+    (tmp_path / "config.json").write_text("{}")
+    assert rescore.main([
+        "--protocol", "paddle-npoint@v3", "--seed-start", "2999",
+        "--n-envs", "2", str(tmp_path),
+    ]) == 2
+    assert "3000-3099" in capsys.readouterr().err
+    assert not (tmp_path / "scores").exists()
 
 
 def test_an_unpaired_protocol_reproduces_the_first_in_loop_evaluation(tmp_path, capsys):
@@ -1409,7 +1471,7 @@ def test_probe_scores_a_witness_under_a_derived_protocol(capsys):
     argv = [
         "--recipe", "PaddleTennis", "--policy", "oracle",
         "--protocol", "paddle-npoint@v2",
-        "--env", "episode_len=150", "--episodes", "2", "--seed-start", "5500",
+        "--env", "episode_len=150", "--episodes", "2", "--seed-start", "6500",
     ]
     assert main([*argv, "--json"]) == 0
     report = json.loads(capsys.readouterr().out)
@@ -1418,8 +1480,8 @@ def test_probe_scores_a_witness_under_a_derived_protocol(capsys):
     )
     assert report["protocol"] == derived.id
     assert report["protocol_fingerprint"] == derived.fingerprint
-    assert report["seed_start"] == 5500
-    assert report["metrics"] == score_scripted("oracle", derived, seed_start=5500)
+    assert report["seed_start"] == 6500
+    assert report["metrics"] == score_scripted("oracle", derived, seed_start=6500)
     assert report["metrics"]["serve_side_is_policy_ep_mean"] == 0.5
     assert main(argv) == 0
     assert "episode_reward_mean" in capsys.readouterr().out
@@ -1686,7 +1748,7 @@ def test_probe_enforces_protocol_confirm_and_reports_confirm_seed_start(capsys):
             "--episodes",
             "1",
             "--seed-start",
-            "5500",
+            "6500",
             "--block",
             "confirm",
             "--json",
@@ -1695,7 +1757,7 @@ def test_probe_enforces_protocol_confirm_and_reports_confirm_seed_start(capsys):
     assert rc == 0
     report = json.loads(capsys.readouterr().out)
     assert report["block"] == "confirm"
-    assert report["seed_start"] == 105_500
+    assert report["seed_start"] == 106_500
 
 
 def test_from_run_config_preserves_int_enum_kwargs_fingerprint(tmp_path):

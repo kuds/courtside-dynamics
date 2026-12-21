@@ -2050,12 +2050,14 @@ def test_confirmation_slot_is_cleared_on_every_evaluation():
         eval_env.close()
 
 
-def test_info_dict_eval_accepts_multi_worker_eval_env_and_refuses_non_positive():
-    """Vectorized evaluation schedules episodes across all workers (num_envs >= 1)."""
+def test_info_dict_eval_multiple_workers_require_a_paired_seed():
+    """Validate the callback and direct collector before the first reset."""
     from stable_baselines3.common.env_util import make_vec_env
 
-    from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.callbacks.info_dict_eval import (
+        InfoDictEvalCallback,
+        collect_episode_metrics,
+    )
 
     class _ZeroWorkerEnv:
         num_envs = 0
@@ -2063,9 +2065,14 @@ def test_info_dict_eval_accepts_multi_worker_eval_env_and_refuses_non_positive()
     with pytest.raises(ValueError, match="positive integer"):
         InfoDictEvalCallback(eval_env=_ZeroWorkerEnv(), n_eval_episodes=1)
 
-    eval_env = make_vec_env(lambda: WallBallEnv(episode_len=20), n_envs=4)
+    eval_env = make_vec_env(_VariableLengthSeedEnv, n_envs=4)
     try:
-        cb = InfoDictEvalCallback(eval_env=eval_env, n_eval_episodes=2)
+        with pytest.raises(ValueError, match="unpaired"):
+            InfoDictEvalCallback(eval_env=eval_env, n_eval_episodes=2)
+        with pytest.raises(ValueError, match="unpaired"):
+            collect_episode_metrics(object(), eval_env, n_eval_episodes=2)
+        assert eval_env.get_attr("reset_calls") == [0] * 4
+        cb = InfoDictEvalCallback(eval_env=eval_env, eval_seed=0, n_eval_episodes=2)
         assert cb.eval_env is eval_env
     finally:
         eval_env.close()
@@ -3069,6 +3076,164 @@ def test_collect_episode_metrics_out_of_order_workers_match_single_worker_bit_fo
         assert got.episode_lengths == ref.episode_lengths
         assert got.total_steps == ref.total_steps
         assert got.total_episodes == ref.total_episodes
+
+
+def test_unpaired_worker_count_is_one_even_when_paired_evaluation_is_parallel():
+    from courtside_dynamics.training.train import TrainConfig, _resolved_eval_n_envs
+
+    for requested in (None, 1, 4):
+        cfg = TrainConfig(
+            env_fn=_VariableLengthSeedEnv, n_envs=2, vec_env="subproc",
+            eval_n_envs=requested,
+        )
+        assert _resolved_eval_n_envs(cfg, paired=False, n_episodes=3) == 1
+        assert _resolved_eval_n_envs(cfg, paired=True, n_episodes=3) == min(
+            requested or 2, 3
+        )
+
+
+@pytest.mark.parametrize("backend", ["dummy", "subproc", "eval_dummy", "eval_subproc"])
+def test_paired_vector_batch_handles_idle_workers_and_reused_slots(backend):
+    """One and three episodes on two workers match a serial batch exactly."""
+    from stable_baselines3.common.env_util import make_vec_env
+    from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
+
+    from courtside_dynamics.callbacks.eval_vec_env import (
+        DummyEvalVecEnv,
+        SubprocEvalVecEnv,
+    )
+    from courtside_dynamics.callbacks.info_dict_eval import collect_episode_metrics
+
+    cls = {
+        "dummy": DummyVecEnv,
+        "subproc": SubprocVecEnv,
+        "eval_dummy": DummyEvalVecEnv,
+        "eval_subproc": SubprocEvalVecEnv,
+    }[backend]
+    model = _FakeModel(action_dim=1)
+    serial = make_vec_env(_VariableLengthSeedEnv, n_envs=1, vec_env_cls=cls)
+    parallel = make_vec_env(_VariableLengthSeedEnv, n_envs=2, vec_env_cls=cls)
+    try:
+        for episodes in (1, 3):
+            if episodes == 3:
+                # A full SB3 reset can leave reset_infos as a tuple.
+                parallel.reset()
+            before = sum(parallel.get_attr("reset_calls"))
+            kwargs = dict(
+                n_eval_episodes=episodes,
+                seed_base=500,
+                reset_options=({"serve_side": "a"}, {"serve_side": "b"}),
+                info_keys=("counter", "noisy_float", "serve_a"),
+            )
+            expected = collect_episode_metrics(model, serial, **kwargs)
+            assert collect_episode_metrics(model, parallel, **kwargs) == expected
+            assert sum(parallel.get_attr("reset_calls")) == before + episodes
+    finally:
+        parallel.close()
+        serial.close()
+
+
+def test_stochastic_paired_eval_rejects_interleaved_draws_before_reset(tmp_path):
+    from stable_baselines3.common.env_util import make_vec_env
+
+    from courtside_dynamics.callbacks.info_dict_eval import (
+        InfoDictEvalCallback,
+        collect_episode_metrics,
+    )
+    from courtside_dynamics.experiments import harness
+    from courtside_dynamics.experiments.protocols import EvalProtocol
+
+    protocol = EvalProtocol(
+        id="stochastic@v1",
+        recipe=None,
+        env_cls=_VariableLengthSeedEnv,
+        env_kwargs={},
+        paired=True,
+        seed_start=500,
+        deterministic=False,
+        n_episodes=3,
+    )
+    with pytest.raises(ValueError, match="deterministic=False"):
+        harness.evaluate(tmp_path / "missing.zip", None, protocol, n_envs=2)
+    assert harness._resolve_eval_n_envs(protocol, 1) == 1
+    one = protocol.derive("one@v1", n_episodes=1)
+    assert harness._resolve_eval_n_envs(one, 2) == 1
+
+    env = make_vec_env(_VariableLengthSeedEnv, n_envs=2)
+    try:
+        with pytest.raises(ValueError, match="deterministic=False"):
+            InfoDictEvalCallback(
+                eval_env=env, eval_seed=500, n_eval_episodes=3, deterministic=False
+            )
+        with pytest.raises(ValueError, match="deterministic=False"):
+            collect_episode_metrics(
+                object(), env, seed_base=500, **protocol.measurement_kwargs()
+            )
+        assert env.get_attr("reset_calls") == [0, 0]
+        batch = collect_episode_metrics(
+            _FakeModel(), env, seed_base=500, **one.measurement_kwargs()
+        )
+        assert batch.total_episodes == 1
+        assert env.get_attr("reset_calls") == [1, 0]
+    finally:
+        env.close()
+
+
+def test_serial_stochastic_callback_keeps_sampling_actions():
+    class SamplingModel(_FakeModel):
+        def predict(self, obs, deterministic=True):
+            assert deterministic is False
+            return super().predict(obs, deterministic=deterministic)
+
+    cb, env = _paired_callback(
+        _make_seed_echo_env(), normalize=False, eval_seed=500, deterministic=False
+    )
+    try:
+        cb.model = SamplingModel()
+        assert cb._collect_metrics()["episode_length"] == 2.0
+    finally:
+        env.close()
+
+
+def test_paired_eval_rejects_stateful_multi_worker_wrapper_before_reset():
+    from stable_baselines3.common.env_util import make_vec_env
+    from stable_baselines3.common.vec_env import VecNormalize
+
+    from courtside_dynamics.callbacks.info_dict_eval import (
+        InfoDictEvalCallback,
+        collect_episode_metrics,
+    )
+
+    env = VecNormalize(make_vec_env(_VariableLengthSeedEnv, n_envs=2), training=True)
+    try:
+        with pytest.raises(TypeError, match="frozen VecNormalize"):
+            InfoDictEvalCallback(eval_env=env, n_eval_episodes=1, eval_seed=7)
+        with pytest.raises(TypeError, match="frozen VecNormalize"):
+            collect_episode_metrics(object(), env, n_eval_episodes=1, seed_base=7)
+        assert env.get_attr("reset_calls") == [0, 0]
+    finally:
+        env.close()
+
+
+def test_paired_eval_checks_every_seed_before_collecting(monkeypatch):
+    from courtside_dynamics.callbacks import info_dict_eval
+    from courtside_dynamics.seed_ledger import ReservedSeedError
+
+    with pytest.raises(ReservedSeedError, match="3000-3099"):
+        info_dict_eval.reset_eval_episode(object(), 2999, 1, None)
+    with pytest.raises(ReservedSeedError, match="3000-3099"):
+        info_dict_eval.collect_episode_metrics(
+            object(), object(), n_eval_episodes=2, seed_base=2999
+        )
+    with pytest.raises(ReservedSeedError, match="3000-3099"):
+        info_dict_eval.InfoDictEvalCallback(
+            eval_env=object(), n_eval_episodes=2, eval_seed=2999
+        )
+    monkeypatch.setattr(info_dict_eval, "CONFIRMATION_SEED_OFFSET", 2998)
+    with pytest.raises(ReservedSeedError, match="3000-3099"):
+        info_dict_eval.InfoDictEvalCallback(
+            eval_env=object(), n_eval_episodes=2, eval_seed=1, confirm_best=True
+        )
 
 
 def _short_paddle_tennis():

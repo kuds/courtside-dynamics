@@ -28,6 +28,7 @@ from numpy.typing import ArrayLike
 # Single source of truth for the Colab check (also used by colab_setup).
 from courtside_dynamics.colab_setup import _in_colab
 from courtside_dynamics.experiments import records as run_records
+from courtside_dynamics.seed_ledger import validate_diagnosis_seeds, validate_seed_range
 
 # Shared run-directory layout registry: writers resolve output paths via
 # ``artifact_path`` (always the new layout), readers via
@@ -1629,6 +1630,9 @@ def evaluate_best_wall_ball(
         raise ValueError("seeds must be unique non-negative integers")
     if len(set(resolved_seeds)) != len(resolved_seeds):
         raise ValueError("seeds must be unique non-negative integers")
+    # Explicit audit seeds may be sparse, so check only the requested resets.
+    for seed in resolved_seeds:
+        validate_seed_range(seed, 1)
 
     checkpoint = run_records.resolve_best_checkpoint(log_dir, allow_legacy=allow_legacy)
     config = checkpoint.config
@@ -2717,6 +2721,7 @@ def score_paddle_stage(
     ):
         raise ValueError("episodes must be a positive integer")
 
+    validate_diagnosis_seeds(seed_start, episodes)
     env_kwargs, checkpoint = _paddle_stage_scoring_inputs(
         run_dir, allow_legacy=allow_legacy
     )

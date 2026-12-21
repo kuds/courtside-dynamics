@@ -293,7 +293,6 @@ def sweep_serve_rules(
     from three origin depths; each primary (side A) cell has a
     side-B alternation twin sharing its seed block.
     """
-    scene = PaddleCourtScene()
     depths: tuple[float, ...] = (2.0, 3.25, 4.5)
     speeds: tuple[float, ...] = (8.0, 9.0, 10.0, 11.0)
     elevations: tuple[float, ...] = (18.0, 21.0, 24.0)
@@ -301,6 +300,9 @@ def sweep_serve_rules(
         depths, speeds, elevations = (3.25,), (11.0,), (21.0,)
         points = min(points, 4)
 
+    # A mirrored pair shares one block. Each new serve advances by points.
+    refuse_reserved(seed_start, points * len(depths) * len(speeds) * len(elevations))
+    scene = PaddleCourtScene()
     cells: list[CellResult] = []
     seed = seed_start
     for depth in depths:
