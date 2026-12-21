@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import inspect
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
@@ -36,18 +35,16 @@ Row = dict[str, Any]
 
 def ppo_discount() -> float:
     """Resolve the actual CPU PPO discount, including SB3's constructor default."""
-    from stable_baselines3 import PPO
-
     from courtside_dynamics.experiments.serve_training import build_job
+    from courtside_dynamics.training.train import (
+        _algo_setting,
+        resolved_training_settings,
+    )
 
     cfg = build_job("full-1", Path("."))
-    if cfg.normalize_reward:
+    if resolved_training_settings(cfg)["normalize_reward_resolved"]:
         raise ValueError("raw reward audit requires reward normalization off")
-    return float(
-        cfg.model_kwargs.get(
-            "gamma", inspect.signature(PPO).parameters["gamma"].default
-        )
-    )
+    return float(_algo_setting(cfg, "gamma"))
 
 
 class _Trace:
