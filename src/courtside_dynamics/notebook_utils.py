@@ -1055,11 +1055,11 @@ def _distribution_summary(values: Sequence[float]) -> dict[str, float | int]:
         "count": int(array.size),
         "mean": float(array.mean()),
         "std": float(array.std()),
-        "min": float(array.min()),
+        "min": float(np.min(array)),
         "p10": float(np.percentile(array, 10)),
         "p50": float(np.percentile(array, 50)),
         "p90": float(np.percentile(array, 90)),
-        "max": float(array.max()),
+        "max": float(np.max(array)),
     }
 
 
