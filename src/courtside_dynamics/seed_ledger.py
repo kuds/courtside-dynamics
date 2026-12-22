@@ -81,6 +81,10 @@ SHOT_COMPARISON = (65_000_000, 65_000_099)
 LONG_RUNS = (66_000_000, 66_000_099)
 
 
+# docs/paddle_bound_cost.md. Every policy of the command-limit test plays these.
+BOUND_COST = (67_000_000, 67_000_099)
+
+
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
 #: Each entry cites the booking or the measurement that consumed it.
@@ -165,6 +169,7 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     SeedBlock(*REACH_COMPARISON, "PaddleTennis reach reward comparison"),
     SeedBlock(*SHOT_COMPARISON, "PaddleTennis shot reward comparison"),
     SeedBlock(*LONG_RUNS, "PaddleTennis longer PPO runs"),
+    SeedBlock(*BOUND_COST, "PaddleTennis PPO command-limit test"),
 )
 
 

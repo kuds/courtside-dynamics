@@ -284,7 +284,8 @@ first snapshot, no index at all, which the block reports as a
 harness refuses to score them, never skipping them silently. A snapshot
 that failed to save is a gap the rescore names, not a problem (below). The manifest hashes every file.
 Saving reads the model only: the trainer digest's training components
-are unchanged. A PaddleTennis SAC snapshot is about 3.5 MB.
+are unchanged. A PaddleTennis SAC snapshot is about 3.5 MB. A new run can
+start from one with `WarmStartConfig(source_run_dir, snapshot_step=N)`.
 
 ### Training and evaluation seeds
 

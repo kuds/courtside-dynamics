@@ -2884,6 +2884,17 @@ def test_validate_run_config_against_plan_reports_absent_fields(tmp_path):
     )
 
 
+def test_a_plan_does_not_accept_a_warm_start_from_a_snapshot(tmp_path):
+    config = _plan_run_config()
+    plan = {"warm_start": {"transfer_log_ent_coef": False}}
+    config["initialization"]["snapshot_step"] = None
+    validate_run_config_against_plan(_write_plan_config(tmp_path, config), plan)
+    config["initialization"]["snapshot_step"] = 64
+    path = _write_plan_config(tmp_path, config)
+    with pytest.raises(RunConfigPlanMismatch, match="expected the source's best save"):
+        validate_run_config_against_plan(path, plan)
+
+
 def test_validate_run_config_against_plan_temperature_skip_both_ways(
     tmp_path,
 ):

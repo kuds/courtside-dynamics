@@ -77,6 +77,17 @@ def normalizer_file_name(timestep: int, prefix: str = SNAPSHOT_PREFIX) -> str:
     return f"{prefix}_vecnormalize_{int(timestep)}_steps.pkl"
 
 
+def warm_start_artifact_names(snapshot_step: int | None) -> tuple[str, str, str]:
+    """The files a warm start reads: its source's best save, or one snapshot."""
+    if snapshot_step is None:
+        return "best_model.zip", "best_vec_normalize.pkl", "config.json"
+    return (
+        model_file_name(snapshot_step),
+        normalizer_file_name(snapshot_step),
+        "config.json",
+    )
+
+
 @dataclass(frozen=True)
 class SnapshotEntry:
     """One snapshot pair as ``index.json`` binds it.

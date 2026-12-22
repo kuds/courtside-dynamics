@@ -263,7 +263,10 @@ and 29 times. One without it, on the same random seed as the first, hit it
     receiving. The policies are not in the repository, but rerunning the
     training recreates them as snapshots. Continuing from a snapshot also
     needs new code: `warm_start` takes only a run's best checkpoint, which
-    for seed 3 is a later one, and it resets the optimizer.
+    for seed 3 is a later one, and it resets the optimizer. *The cost and
+    the start from a snapshot now exist, and
+    [`paddle_bound_cost.md`](paddle_bound_cost.md) has the test. The
+    optimizer still starts afresh.*
   - *Then six seeds from scratch* for 1,966,080 steps. Six are too few to
     compare average scores. Count how many swing when they receive, against
     four here, and write that rule down first. Even six of six would be weak

@@ -115,6 +115,7 @@ class _FirstApproach:
     face_elevation_deg: float | None = None
     approach_angle_deg: float | None = None
     paddle_forward_m_s: float | None = None
+    observation: np.ndarray | None = None
 
     def sample_gap(self, observation: np.ndarray) -> None:
         """Minimum 3D center distance in the playable window, before contact."""
@@ -139,6 +140,7 @@ class _FirstApproach:
             math.atan2(face[2], math.hypot(face[0], face[1]))
         )
         self.paddle_forward_m_s = float(before[12])
+        self.observation = before
         relative = before[3:6] - before[12:15]
         speed = float(np.linalg.norm(relative))
         if speed > 0:
@@ -196,6 +198,8 @@ class EpisodeTrace:
     episode_rally_returns_a: int = 0
     episode_valid_return_count_a: int = 0
     first_return: dict[str, Any] | None = None
+    #: What the policy saw when it chose the command of its first legal hit.
+    first_hit_observation: np.ndarray | None = None
 
 
 def _attribute_ender(
@@ -503,6 +507,7 @@ def run_episode(
                     episode_rally_returns_a=int(info["episode_rally_returns_a"]),
                     episode_valid_return_count_a=int(info["episode_valid_return_count_a"]),
                     first_return=approach.record(shots, termination),
+                    first_hit_observation=approach.observation,
                 )
             )
             if len(traces) == point_limit:

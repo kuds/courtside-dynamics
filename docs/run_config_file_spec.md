@@ -192,6 +192,8 @@ run's algorithm does not accept is refused for every run
 | `n_envs` | worker count | worker count, and with `n_steps` the rollout every cadence above is counted in |
 | `min_policy_updates_before_stop` | must stay at its default, 20 (refused otherwise) | K: every early stop waits ceil(K · rollout / `eval_freq`) evaluations; a `performance_gate` `stage_eval_budget` stop at or below that many is refused |
 | `action_noise_floor` | refused | keeps each action's real noise (its standard deviation, in action units) at or above this value and logs it as `train/action_std`; `0` only logs, `"none"` turns it off. Not with `use_expln` or `squash_output`. Set it in `[train.algo.ppo]` |
+| `action_bound_cost` | refused | adds this weight times a cost to the loss, and logs the cost as `train/action_bound_cost`: the policy's squared distance beyond 1.1 times the action limits, in half ranges and summed over the actions. `0` only logs, `"none"` turns it off. SB3's `train/loss` leaves the cost out. Not with `squash_output`. Set it in `[train.algo.ppo]` |
+| `action_bound_ramp_steps` | refused | raises that weight in a straight line from 0 over this many steps; `0` (default) starts at the full weight. Needs `action_bound_cost` |
 | `normalize_reward` (unset) | off | on, with the model's gamma as the normalizer's discount |
 | `performance_gate` levers `advance_update_pause_steps`, `clear_replay_buffer_on_advance`, `reset_entropy_on_advance` | available | refused; a PPO gate advances between rollouts instead |
 | device (`model_kwargs["device"]`, `require_device` unset) | SB3's `"auto"` | the CPU, for SB3's MLP actor-critic |

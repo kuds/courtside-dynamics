@@ -57,6 +57,9 @@ eval_freq = 32_768
 # smaller than the real noise (docs/paddle_shot_reward.md). Tried only with
 # a lower starting noise, which gained nothing over three seeds.
 # action_noise_floor = 0.2
+# Charge the policy for commands beyond the action limits, and log the cost
+# as train/action_bound_cost. 0 only logs (docs/paddle_bound_cost.md).
+# action_bound_cost = 0.03
 
 # The recipe's PPO profile (not yet probed): rollout 1024, minibatch
 # 256, target_kl 0.02, gSDE resampled every 64 steps, log_std_init -2

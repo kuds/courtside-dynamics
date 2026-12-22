@@ -2,6 +2,8 @@
  "entries": {
   "BallBalance|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -82,6 +84,8 @@
   },
   "BallBalance|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -162,6 +166,8 @@
   },
   "BallBalance|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -254,6 +260,8 @@
   },
   "BallBalance|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -346,6 +354,8 @@
   },
   "BallBalance|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -426,6 +436,8 @@
   },
   "BallBalance|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -506,6 +518,8 @@
   },
   "BallBounce|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -621,6 +635,8 @@
   },
   "BallBounce|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -736,6 +752,8 @@
   },
   "BallBounce|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -863,6 +881,8 @@
   },
   "BallBounce|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -990,6 +1010,8 @@
   },
   "BallBounce|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -1105,6 +1127,8 @@
   },
   "BallBounce|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -1220,6 +1244,8 @@
   },
   "HumanoidTennisCoopSmoke|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -1487,6 +1513,8 @@
   },
   "HumanoidTennisCoopSmoke|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -1754,6 +1782,8 @@
   },
   "HumanoidTennisCoopSmoke|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -2036,6 +2066,8 @@
   },
   "HumanoidTennisCoopSmoke|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -2318,6 +2350,8 @@
   },
   "HumanoidTennisCoopSmoke|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -2585,6 +2619,8 @@
   },
   "HumanoidTennisCoopSmoke|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -2852,6 +2888,8 @@
   },
   "HumanoidTennisStage0Intercept|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -3145,6 +3183,8 @@
   },
   "HumanoidTennisStage0Intercept|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -3438,6 +3478,8 @@
   },
   "HumanoidTennisStage0Intercept|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -3746,6 +3788,8 @@
   },
   "HumanoidTennisStage0Intercept|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -4054,6 +4098,8 @@
   },
   "HumanoidTennisStage0Intercept|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -4347,6 +4393,8 @@
   },
   "HumanoidTennisStage0Intercept|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -4640,6 +4688,8 @@
   },
   "HumanoidTennisStage1AnchoredReturn|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -4951,6 +5001,8 @@
   },
   "HumanoidTennisStage1AnchoredReturn|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -5262,6 +5314,8 @@
   },
   "HumanoidTennisStage1AnchoredReturn|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -5588,6 +5642,8 @@
   },
   "HumanoidTennisStage1AnchoredReturn|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -5914,6 +5970,8 @@
   },
   "HumanoidTennisStage1AnchoredReturn|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -6225,6 +6283,8 @@
   },
   "HumanoidTennisStage1AnchoredReturn|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -6536,6 +6596,8 @@
   },
   "HumanoidTennisStage2RandomizedReturn|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -6847,6 +6909,8 @@
   },
   "HumanoidTennisStage2RandomizedReturn|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -7158,6 +7222,8 @@
   },
   "HumanoidTennisStage2RandomizedReturn|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -7484,6 +7550,8 @@
   },
   "HumanoidTennisStage2RandomizedReturn|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -7810,6 +7878,8 @@
   },
   "HumanoidTennisStage2RandomizedReturn|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -8121,6 +8191,8 @@
   },
   "HumanoidTennisStage2RandomizedReturn|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -8432,6 +8504,8 @@
   },
   "PaddleTennis|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -8694,6 +8768,8 @@
   },
   "PaddleTennis|DEMOSAC|quick_test=False|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -8961,6 +9037,8 @@
   },
   "PaddleTennis|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -9223,6 +9301,8 @@
   },
   "PaddleTennis|DEMOSAC|quick_test=True|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -9490,6 +9570,8 @@
   },
   "PaddleTennis|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -9760,6 +9842,8 @@
   },
   "PaddleTennis|PPO|quick_test=False|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -10035,6 +10119,8 @@
   },
   "PaddleTennis|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -10305,6 +10391,8 @@
   },
   "PaddleTennis|PPO|quick_test=True|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -10580,6 +10668,8 @@
   },
   "PaddleTennis|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -10842,6 +10932,8 @@
   },
   "PaddleTennis|SAC|quick_test=False|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -11109,6 +11201,8 @@
   },
   "PaddleTennis|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -11371,6 +11465,8 @@
   },
   "PaddleTennis|SAC|quick_test=True|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -11638,6 +11734,8 @@
   },
   "WallBallBaseline|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -11790,6 +11888,8 @@
   },
   "WallBallBaseline|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -11942,6 +12042,8 @@
   },
   "WallBallBaseline|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -12106,6 +12208,8 @@
   },
   "WallBallBaseline|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -12270,6 +12374,8 @@
   },
   "WallBallBaseline|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -12422,6 +12528,8 @@
   },
   "WallBallBaseline|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -12574,6 +12682,8 @@
   },
   "WallBallBootstrap|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -12748,6 +12858,8 @@
   },
   "WallBallBootstrap|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -12922,6 +13034,8 @@
   },
   "WallBallBootstrap|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -13103,6 +13217,8 @@
   },
   "WallBallBootstrap|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -13284,6 +13400,8 @@
   },
   "WallBallBootstrap|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -13458,6 +13576,8 @@
   },
   "WallBallBootstrap|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -13632,6 +13752,8 @@
   },
   "WallBallDepthCurriculumAligned|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -13862,6 +13984,8 @@
   },
   "WallBallDepthCurriculumAligned|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -14098,6 +14222,8 @@
   },
   "WallBallDepthCurriculumAligned|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -14328,6 +14454,8 @@
   },
   "WallBallDepthCurriculumAligned|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -14558,6 +14686,8 @@
   },
   "WallBallDepthCurriculum|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -14788,6 +14918,8 @@
   },
   "WallBallDepthCurriculum|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -15024,6 +15156,8 @@
   },
   "WallBallDepthCurriculum|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -15254,6 +15388,8 @@
   },
   "WallBallDepthCurriculum|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -15484,6 +15620,8 @@
   },
   "WallBallGoalRally|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -15659,6 +15797,8 @@
   },
   "WallBallGoalRally|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -15834,6 +15974,8 @@
   },
   "WallBallGoalRally|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -16020,6 +16162,8 @@
   },
   "WallBallGoalRally|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -16206,6 +16350,8 @@
   },
   "WallBallGoalRally|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -16381,6 +16527,8 @@
   },
   "WallBallGoalRally|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -16556,6 +16704,8 @@
   },
   "WallBallTrueBaseline|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -16734,6 +16884,8 @@
   },
   "WallBallTrueBaseline|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
@@ -16912,6 +17064,8 @@
   },
   "WallBallTrueBaseline|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -17101,6 +17255,8 @@
   },
   "WallBallTrueBaseline|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
@@ -17290,6 +17446,8 @@
   },
   "WallBallTrueBaseline|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -17468,6 +17626,8 @@
   },
   "WallBallTrueBaseline|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
@@ -17646,6 +17806,8 @@
   },
   "WallBallVolley|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -17759,6 +17921,8 @@
   },
   "WallBallVolley|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -17872,6 +18036,8 @@
   },
   "WallBallVolley|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -17997,6 +18163,8 @@
   },
   "WallBallVolley|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -18122,6 +18290,8 @@
   },
   "WallBallVolley|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -18235,6 +18405,8 @@
   },
   "WallBallVolley|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -18348,6 +18520,8 @@
   },
   "WallBall|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -18449,6 +18623,8 @@
   },
   "WallBall|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
@@ -18550,6 +18726,8 @@
   },
   "WallBall|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -18663,6 +18841,8 @@
   },
   "WallBall|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
@@ -18776,6 +18956,8 @@
   },
   "WallBall|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
@@ -18877,6 +19059,8 @@
   },
   "WallBall|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
     "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,

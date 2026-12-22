@@ -538,6 +538,7 @@ def write_run_config(
                     "transfer_log_ent_coef": cfg.warm_start.transfer_log_ent_coef,
                     "reset_log_std": cfg.warm_start.reset_log_std,
                     "allow_legacy": cfg.warm_start.allow_legacy,
+                    "snapshot_step": cfg.warm_start.snapshot_step,
                     "expected_artifact_sha256": (
                         dict(cfg.warm_start.expected_artifact_sha256)
                         if cfg.warm_start.expected_artifact_sha256 is not None
@@ -660,6 +661,8 @@ def write_run_config(
             "sync_dir": None if cfg.sync_dir is None else str(cfg.sync_dir),
             "snapshot_evals": cfg.snapshot_evals,
             "action_noise_floor": cfg.action_noise_floor,
+            "action_bound_cost": cfg.action_bound_cost,
+            "action_bound_ramp_steps": cfg.action_bound_ramp_steps,
         },
         # What train() resolves beyond the configured fields: the reward
         # normalization and the normalizer's return discount, the device

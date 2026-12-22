@@ -38,7 +38,7 @@ from courtside_dynamics.seed_ledger import REACH_COMPARISON, validate_seed_range
 from courtside_dynamics.training import TrainConfig, train
 from courtside_dynamics.training.algos import CheckpointPolicy
 from courtside_dynamics.training.artifacts import _git_dirty
-from courtside_dynamics.training.paddle_diagnosis import run_episode
+from courtside_dynamics.training.paddle_diagnosis import EpisodeTrace, run_episode
 
 try:
     from tools._checkout import checkout_package_mismatch
@@ -105,8 +105,12 @@ def config(job: str, directory: Path) -> TrainConfig:
 def score(
     policy: Callable[[np.ndarray], np.ndarray],
     seeds: tuple[int, int] = REACH_COMPARISON,
+    more: Callable[[list[EpisodeTrace]], Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Play a comparison's own episodes on the unshaped evaluation task."""
+    """Play a comparison's own episodes on the unshaped evaluation task.
+
+    ``more`` reads an episode's points and adds to its row.
+    """
     start, last = seeds
     validate_seed_range(start, last - start + 1, allow=(seeds,))
     env = PaddleTennisEnv(**get_protocol("paddle-npoint@v4").env_kwargs)
@@ -130,7 +134,7 @@ def score(
                     sum(bool(f.get("landed_in")) for f in first),
                     sum(p.policy_hits >= 2 for p in own),
                 ]
-            episodes.append(row)
+            episodes.append(row | dict(more(points)) if more else row)
     finally:
         env.close()
     return {"seed_start": start, "episodes": episodes}

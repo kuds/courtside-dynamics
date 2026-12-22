@@ -67,6 +67,17 @@ policies. Rebuild normalization statistics on the new task.
   `log std` flag now says so. Together with a lower starting noise it did
   not get more shots in over [three seeds](docs/paddle_shot_reward.md). It
   has not been compared by itself.
+- **PPO command-limit cost.** `action_bound_cost` adds a loss for policy
+  outputs beyond the action limits and logs it as
+  `train/action_bound_cost`. `action_bound_ramp_steps` raises its weight
+  gradually, for a run that continues a policy trained without it. Both are
+  off by default, and the recipe snapshot now records them for every
+  recipe. See
+  [the test on two stuck PaddleTennis seeds](docs/paddle_bound_cost.md).
+- **Warm start from a snapshot.** `WarmStartConfig(snapshot_step=N)` starts
+  from the policy that the source run saved at step N under `snapshots/`,
+  instead of its best one. The config and the run record name the files
+  that were used.
 - **Training reports.** Evaluation rows reach the progress log and
   TensorBoard at their measured step, including the final partial rollout.
   SAC and PPO report the update count of each evaluated policy and their

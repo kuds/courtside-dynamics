@@ -58,6 +58,7 @@ from stable_baselines3.common.vec_env import (
 )
 from stable_baselines3.common.vec_env.util import dict_to_obs, obs_space_info
 
+from courtside_dynamics.callbacks.action_bound import ActionBoundCostCallback
 from courtside_dynamics.callbacks.action_noise import ActionNoiseFloorCallback
 from courtside_dynamics.callbacks.env_attr_schedule import (
     LinearEnvAttrScheduleCallback,
@@ -87,8 +88,10 @@ from courtside_dynamics.experiments import records as run_records
 from courtside_dynamics.experiments.seeds import SeedPlan, info_episode_count
 from courtside_dynamics.experiments.snapshots import (
     SNAPSHOT_INDEX_NAME,
+    SNAPSHOTS_DIR_NAME,
     SnapshotWriter,
     snapshot_summary,
+    warm_start_artifact_names,
 )
 from courtside_dynamics.experiments.sync import (
     FinalMirrorError,
@@ -858,10 +861,11 @@ PERFORMANCE_GATE_KEYS = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class WarmStartConfig:
-    """Policy-only initialization from one canonical prior best run.
+    """Policy-only initialization from one prior run's saved policy.
 
     The source directory must contain the paired ``best_model.zip`` and
-    ``best_vec_normalize.pkl`` artifacts plus that run's ``config.json``.
+    ``best_vec_normalize.pkl`` artifacts (or the snapshot pair that
+    ``snapshot_step`` names) plus that run's ``config.json``.
     The source and target must run the same algorithm (PPO or SAC). Only
     policy tensors and observation running statistics transfer -- for SAC
     that includes actor, critics, and critic targets via the policy
@@ -898,13 +902,19 @@ class WarmStartConfig:
     std is a network output, not a parameter, and its exploration
     restart is ``transfer_log_ent_coef=False``.
 
+    ``snapshot_step`` starts from the policy that the source run saved at
+    that step under ``snapshots/`` (``TrainConfig.snapshot_evals``) instead
+    of its best one, for example to start every arm of a comparison from the
+    same trained policy.
+
     ``allow_legacy=True`` permits a historical run that predates checkpoint
     bindings. Use this only for a trusted source, ideally with artifact
     pins. It never overrides an invalid or interrupted save.
 
     ``expected_artifact_sha256`` pins source artifacts by content: a mapping
     from artifact name (``best_model.zip``, ``best_vec_normalize.pkl``,
-    ``config.json``) to the expected sha256 -- the full 64-char digest or a
+    ``config.json``, or a snapshot's own file names) to the expected
+    sha256 -- the full 64-char digest or a
     lowercase-hex prefix of at least 8 chars (the campaign docs record
     truncated digests). A mismatch aborts before any output is written,
     turning the pre-registration convention "re-pin the SHA" from a process
@@ -917,6 +927,7 @@ class WarmStartConfig:
     expected_artifact_sha256: Mapping[str, str] | None = None
     reset_log_std: bool = False
     allow_legacy: bool = False
+    snapshot_step: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_run_dir, (str, os.PathLike)):
@@ -939,13 +950,18 @@ class WarmStartConfig:
             raise TypeError("reset_log_std must be a bool")
         if not isinstance(self.allow_legacy, bool):
             raise TypeError("allow_legacy must be a bool")
+        if self.snapshot_step is not None and not _positive_int(self.snapshot_step):
+            raise ValueError(
+                f"snapshot_step must be a positive integer or None, got "
+                f"{self.snapshot_step!r}"
+            )
         if self.expected_artifact_sha256 is not None:
             if not isinstance(self.expected_artifact_sha256, Mapping):
                 raise TypeError(
                     "expected_artifact_sha256 must be a mapping of "
                     "artifact name to sha256 (or None)"
                 )
-            allowed = ("best_model.zip", "best_vec_normalize.pkl", "config.json")
+            allowed = warm_start_artifact_names(self.snapshot_step)
             pins: dict[str, str] = {}
             for name, value in self.expected_artifact_sha256.items():
                 if name not in allowed:
@@ -1255,8 +1271,9 @@ class TrainConfig:
         Extra kwargs forwarded to the SB3 algorithm constructor.
     warm_start:
         Optional policy-only initialization from a prior run directory of
-        the same algorithm (PPO or SAC). The canonical best checkpoint
-        and matching VecNormalize snapshot are validated and their
+        the same algorithm (PPO or SAC). The canonical best checkpoint, or
+        the snapshot that ``snapshot_step`` names, and its matching
+        VecNormalize statistics are validated and their
         policy/observation state is transferred into a fresh target
         model (for SAC, also the auto-tuned entropy temperature). This
         is intentionally not a training resume: optimizers, buffers,
@@ -1602,6 +1619,18 @@ class TrainConfig:
         and log it as ``train/action_std``. ``0`` only logs. ``None``
         (default) does neither. With ``use_sde`` SB3's own ``train/std``
         is several times smaller than the real noise.
+    action_bound_cost:
+        On-policy runs only. Add this weight times the policy's squared
+        distance beyond 1.1 times the action limits to its loss
+        (:class:`~courtside_dynamics.callbacks.ActionBoundCostCallback`),
+        and log that cost as ``train/action_bound_cost``. ``0`` only
+        logs. ``None`` (default) does neither. SB3's ``train/loss`` leaves
+        the cost out.
+    action_bound_ramp_steps:
+        Raise that weight in a straight line from 0 over this many steps
+        (default 0: full weight from the start). For runs that continue a
+        policy trained without the cost, which the full weight can
+        overwrite in its first update.
     snapshot_evals:
         Save the policy and its ``VecNormalize`` statistics at every
         evaluation (``eval_freq``) under ``snapshots/``
@@ -1722,6 +1751,8 @@ class TrainConfig:
     snapshot_evals: bool = False
     eval_n_envs: int | None = None
     action_noise_floor: float | None = None
+    action_bound_cost: float | None = None
+    action_bound_ramp_steps: int = 0
 
 
 #: Offset of the derived paired-evaluation seed block from ``cfg.seed``
@@ -2599,7 +2630,7 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
 
 
 def _validate_worker_and_stop_config(cfg: TrainConfig) -> None:
-    """Refuse a malformed worker, stop-floor or noise-floor setting.
+    """Refuse a malformed worker, stop-floor or action-option setting.
 
     Config-only, so it runs with the checks above, before any output.
     ``min_policy_updates_before_stop`` acts on on-policy runs only; an
@@ -2631,6 +2662,22 @@ def _validate_worker_and_stop_config(cfg: TrainConfig) -> None:
                     f"action_noise_floor cannot be combined with "
                     f"policy_kwargs {name}: it could not set the noise exactly"
                 )
+    weight, ramp_steps = cfg.action_bound_cost, cfg.action_bound_ramp_steps
+    if weight is None and ramp_steps != 0:
+        raise ValueError(f"action_bound_ramp_steps={ramp_steps} needs action_bound_cost")
+    if weight is not None:
+        ActionBoundCostCallback(weight, ramp_steps)  # refuses malformed values
+        if not _is_on_policy(cfg):
+            raise ValueError(
+                f"action_bound_cost={weight} applies to on-policy runs only: "
+                f"{cfg.algo} squashes its actions into their limits. A run "
+                f"file sets it in [train.algo.ppo]"
+            )
+        if (cfg.model_kwargs.get("policy_kwargs") or {}).get("squash_output"):
+            raise ValueError(
+                "action_bound_cost cannot be combined with policy_kwargs "
+                "squash_output, which already keeps actions in their limits"
+            )
     updates = cfg.min_policy_updates_before_stop
     if isinstance(updates, bool) or not isinstance(updates, int) or updates < 0:
         raise ValueError(
@@ -3528,10 +3575,18 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
 
     # Use the same evidence as replay and rescoring, including the record
     # writer's verdict when a first best save never published its metadata.
+    names = warm_start_artifact_names(warm_start.snapshot_step)
+    model_name, normalizer_name, config_name = names
     try:
-        checkpoint = run_records.resolve_best_checkpoint(
-            source_dir, allow_legacy=warm_start.allow_legacy
-        )
+        if warm_start.snapshot_step is None:
+            checkpoint = run_records.resolve_best_checkpoint(
+                source_dir, allow_legacy=warm_start.allow_legacy
+            )
+        else:
+            checkpoint = run_records.resolve_checkpoint(
+                source_dir / SNAPSHOTS_DIR_NAME / model_name,
+                allow_legacy=warm_start.allow_legacy,
+            )
     except (FileNotFoundError, ValueError) as error:
         raise ValueError(f"warm-start source {source_dir}: {error}") from error
     model_path = checkpoint.model
@@ -3560,7 +3615,7 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
     if source_train.get("normalize_obs") is not True:
         raise ValueError("warm-start source must have normalize_obs=True")
     if normalizer_path is None or checkpoint.normalizer_sha256 is None:
-        raise ValueError("warm-start source needs best_vec_normalize.pkl")
+        raise ValueError(f"warm-start source needs {normalizer_name}")
     try:
         source_exclusions = _validate_observation_indices(
             source_train.get("normalize_obs_excluded_indices", ()),
@@ -3643,9 +3698,9 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
         )
 
     source_hashes = {
-        "best_model.zip": checkpoint.model_sha256,
-        "best_vec_normalize.pkl": checkpoint.normalizer_sha256,
-        "config.json": run_records.sha256_file(config_path),
+        model_name: checkpoint.model_sha256,
+        normalizer_name: checkpoint.normalizer_sha256,
+        config_name: run_records.sha256_file(config_path),
     }
     # Enforce the pre-registration pins before any output is written: a
     # pinned artifact whose content moved voids the pairing, so fail the
@@ -4478,6 +4533,12 @@ def _train_in_log_dir(
         callbacks.extend(env_attr_schedule_callbacks)
         if cfg.action_noise_floor is not None:
             callbacks.append(ActionNoiseFloorCallback(cfg.action_noise_floor))
+        bound_cost: ActionBoundCostCallback | None = None
+        if cfg.action_bound_cost is not None:
+            bound_cost = ActionBoundCostCallback(
+                cfg.action_bound_cost, cfg.action_bound_ramp_steps
+            )
+            callbacks.append(bound_cost)
         callbacks.extend(cfg.extra_callbacks)
         # Evaluation wall clock for the run record's eval share.
         for callback in callbacks:
@@ -4622,6 +4683,7 @@ def _train_in_log_dir(
             initialization = {
                 "mode": "policy_and_observation_stats",
                 "source_run_dir": str(warm_start_artifacts.source_run_dir),
+                "snapshot_step": cfg.warm_start.snapshot_step,
                 "source_artifacts": {
                     name: {
                         # The located path: model/ for new-layout sources,
@@ -4629,13 +4691,14 @@ def _train_in_log_dir(
                         "path": str(path),
                         "sha256": warm_start_artifacts.source_hashes[name],
                     }
-                    for name, path in (
-                        ("best_model.zip", warm_start_artifacts.model_path),
+                    for name, path in zip(
+                        warm_start_artifact_names(cfg.warm_start.snapshot_step),
                         (
-                            "best_vec_normalize.pkl",
+                            warm_start_artifacts.model_path,
                             warm_start_artifacts.normalizer_path,
+                            warm_start_artifacts.config_path,
                         ),
-                        ("config.json", warm_start_artifacts.config_path),
+                        strict=True,
                     )
                 },
                 "source": {
@@ -4913,6 +4976,8 @@ def _train_in_log_dir(
             )
             run.note_outcome(status, stop_reason, model)
         finally:
+            if bound_cost is not None:
+                bound_cost.detach()  # SB3 does not after an interrupt or crash
             # Drain every opened VecEnv (including final_info_eval) exactly
             # once so the outer finally never double-closes them, and isolate
             # per-env errors so every remaining env closes before any error
