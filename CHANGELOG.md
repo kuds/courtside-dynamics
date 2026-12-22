@@ -48,7 +48,9 @@ policies. Rebuild normalization statistics on the new task.
   runs, stream digests and `paddle-npoint@v4` are unchanged. The recipe
   resets the option for evaluation, which the recipe snapshot now records.
   Run plans, demo libraries and probe overrides read a missing value as
-  `"bounce"`. See the [comparison](docs/paddle_reach_reward.md).
+  `"bounce"`. In a [three-seed comparison](docs/paddle_reach_reward.md) it
+  got PPO to far more serves with tuned settings, but not reliably with the
+  shipped ones.
 - **Training reports.** Evaluation rows reach the progress log and
   TensorBoard at their measured step, including the final partial rollout.
   SAC and PPO report the update count of each evaluated policy and their

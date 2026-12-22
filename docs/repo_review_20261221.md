@@ -5,6 +5,16 @@ Kind: **Review snapshot**, pinned to `main`@`2df2f21` (the merge of PR
 [`repo_review_20261127.md`](repo_review_20261127.md) and does not repeat
 that review's open items unless something new was measured.
 
+**Update, 2026-12-22.** The first part of next step 2 is done: the new
+reach reward is an option, compared over three seeds in
+[`paddle_reach_reward.md`](paddle_reach_reward.md). It holds up with the
+PPO settings used here, but not with the shipped ones. Point 2 below and
+the first finding of section 3.2 give the reward too much of the credit:
+the reward and the PPO settings helped by similar amounts alone, and far
+more together. The current reward also reached 60% receiving k=1 on one of
+three seeds by 983k steps. Step 4 should therefore fix its PPO settings as
+well as its reward.
+
 ## 1. Bottom line
 
 1. **PaddleTennis is learnable as it stands.** A network trained for four

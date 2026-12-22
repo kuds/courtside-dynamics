@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
+from courtside_dynamics.recipes import build_train_config
 from courtside_dynamics.seed_ledger import (
     REACH_COMPARISON,
     ReservedSeedError,
@@ -131,3 +133,48 @@ def test_run_refuses_uncommitted_code_before_training(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="commit the code"):
         study.run(tmp_path, "tuned-bounce-1")
     assert not list(tmp_path.iterdir())
+
+
+def test_the_published_results_match_their_evidence(capsys):
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    evidence = docs / "paddle_reach_evidence.json"
+    study.main(["report", "--read", str(evidence)])
+    report = capsys.readouterr().out
+    tuned, recipe = report.split("**recipe PPO settings**")
+    assert "**SUPPORTED**, mean gain +57.7%" in tuned
+    assert "**NOT SUPPORTED**, mean gain +12.5%" in recipe
+    page = (docs / "paddle_reach_reward.md").read_text(encoding="utf-8")
+    assert "+57.5 / +26.5 / +89.0 points | +57.7 | Supported" in page
+    assert "-24.0 / +21.9 / +39.5 points | +12.5 | Not supported" in page
+    page_tuned, page_recipe = page.split("Final models, recipe settings:")
+    for published, printed in ((page_tuned, tuned), (page_recipe, recipe)):
+        rows = [line for line in printed.splitlines() if f", {study.STEPS:,} |" in line]
+        assert len(rows) == 6
+        assert all(row in published for row in rows)
+    scripted = next(row for row in tuned.splitlines() if "scripted" in row)
+    assert page.count(scripted) == 2
+    jobs = json.loads(evidence.read_text())["jobs"]
+    assert set(jobs) == {study.SCRIPTED, *study.JOBS}
+
+
+def test_the_published_run_file_gives_the_tuned_setup(tmp_path):
+    page = Path(__file__).resolve().parents[1] / "docs/paddle_reach_reward.md"
+    blocks = page.read_text(encoding="utf-8").split("```toml\n")[1:]
+    run_file = tmp_path / "run.toml"
+    run_file.write_text(blocks[-1].split("```")[0])
+    copied = build_train_config(
+        "PaddleTennis",
+        algo="PPO",
+        log_dir=str(tmp_path),
+        seed=0,
+        config_file=run_file,
+    )
+    studied = study.config("tuned-approach-1", tmp_path)
+    assert copied.model_kwargs == studied.model_kwargs
+    envs = [cfg.env_fn() for cfg in (copied, studied)]
+    try:
+        first, second = (env.unwrapped._ezpickle_kwargs for env in envs)
+        assert first == second and first["reach_mode"] == "approach"
+    finally:
+        for env in envs:
+            env.close()

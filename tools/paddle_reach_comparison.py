@@ -243,7 +243,8 @@ def report(evidence: Mapping[str, Any]) -> str:
         return (
             f"| {label} | {r['receiving_k1']:.1%} | {r['receiving_crossed']:.1%} | "
             f"{r['receiving_landed']:.1%} | {r['receiving_k2']:.1%} | "
-            f"{r['serving_k1']:.1%} | {r['returns']:.2f} | "
+            f"{r['serving_k1']:.1%} | {r['serving_crossed']:.1%} | "
+            f"{r['returns']:.2f} | "
             f"{r['rally_returns']:.2f} |"
         )
 
@@ -253,8 +254,9 @@ def report(evidence: Mapping[str, Any]) -> str:
             f"**{profile} PPO settings**",
             "",
             "| Reward, seed, steps | Receiving k=1 | First shot crossed | First shot in "
-            "| Receiving k=2 | Serving k=1 | A's returns | Rally returns |",
-            "|---|---|---|---|---|---|---|---|",
+            "| Receiving k=2 | Serving k=1 | Serving, first shot crossed "
+            "| A's returns | Rally returns |",
+            "|---|---|---|---|---|---|---|---|---|",
         ]
         for step in (HALF, STEPS):
             for mode in MODES:
