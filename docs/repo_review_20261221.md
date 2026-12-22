@@ -21,9 +21,13 @@ floor) got more shots in over three seeds:
 [`paddle_shot_reward.md`](paddle_shot_reward.md). One run with neither
 option reached 32.7% receiving k=2 from scratch at 983k steps, but the
 other five with its settings had 0-6%. So k=2 from scratch is possible but
-not reliable. Train that setup for longer, with the noise floor on, before step
-3's speed control or step 5's teacher start. The noise values in section 3.2 are SB3's logged
-`std`, which is several times smaller than the real action noise.
+not reliable. With three million steps and the noise floor on, three seeds
+of six reached 10% ([`paddle_long_runs.md`](paddle_long_runs.md)). Two seeds
+never learned to swing when they receive. A likely cause, at least in one of
+them, is a forward command far outside its limits. Work on that before step
+3's speed control or step 5's teacher start. The noise values in section 3.2
+are SB3's logged `std`, which is several times smaller than the real action
+noise.
 
 ## 1. Bottom line
 

@@ -161,3 +161,40 @@ def test_the_known_scores_in_the_plan_match_the_earlier_evidence():
             f"| {number} | {role['receiving_k2']:.1%} | {role['serving_k2']:.1%} | "
             f"{shot.shares(scored)['landed']:.1%} |"
         ) in page
+
+
+def test_the_published_results_match_their_evidence(capsys):
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    evidence = docs / "paddle_long_evidence.json"
+    study.main(["report", "--read", str(evidence)])
+    printed = capsys.readouterr().out
+    page = (docs / "paddle_long_runs.md").read_text(encoding="utf-8")
+    final = printed.split(f"**{study.STEPS:,} steps**")[1]
+    rows = [line for line in final.splitlines() if line.startswith("| ")]
+    assert len(rows) == 1 + len(study.JOBS) + 1
+    assert all(row in page for row in rows)
+
+    jobs = json.loads(evidence.read_text())["jobs"]
+    assert set(jobs) == {study.SCRIPTED, *study.JOBS}
+    steps = [str(step) for step in study.SCORED]
+    second = [
+        [reach.rates(jobs[job]["scores"][step])["receiving_k2"] for step in steps]
+        for job in study.JOBS
+    ]
+    for number, shares in enumerate(second, start=1):
+        assert f"| {number} | {' | '.join(f'{s:.1%}' for s in shares)} |" in page
+    by_step = list(zip(*second, strict=True))
+    means = " | ".join(f"{sum(shares) / len(shares):.1%}" for shares in by_step)
+    assert f"| Mean | {means} |" in page
+    counts = [sum(s >= study.BAR for s in shares) for shares in by_step]
+    assert f"| **Seeds at 10% or more** | {' | '.join(map(str, counts))} |" in page
+    assert study.verdict(list(by_step[-1])) == "NOT RELIABLE"
+    for step in (steps[0], steps[-1]):
+        rallies = [
+            reach.rates(jobs[job]["scores"][step])["rally_returns"]
+            for job in study.JOBS
+        ]
+        assert f"{sum(rallies) / len(rallies):.2f}" == "0.05"
+    assert "Rally returns averaged 0.05 per episode both times" in page
+    reached = [jobs[job]["noise"]["first_at_floor"] for job in study.JOBS]
+    assert f"between {min(reached):,} and\n  {max(reached):,} steps" in page

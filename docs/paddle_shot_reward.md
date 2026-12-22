@@ -241,6 +241,12 @@ test them, and they rest on three seeds.
 
 ### Recommendation
 
+**Update, 2026-12-22.** The longer run is done:
+[`paddle_long_runs.md`](paddle_long_runs.md). Three of six seeds made second
+hits on at least 10% of receiving points, which is not reliable. Two never
+learned to swing when they receive, and working on that now comes before the
+speed control.
+
 - **Keep both options off by default, and keep the loud start**
   (`log_std_init` -1) for from-scratch runs, because the quiet runs were
   slower to find the ball.

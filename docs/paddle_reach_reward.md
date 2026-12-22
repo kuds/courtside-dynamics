@@ -203,9 +203,10 @@ reach_mode = "approach"
 
 - **Next, work on the shot.** Pay for crossing the net, graded by where
   the ball lands (T2 in the review), was tried next and did not get more
-  shots in over three seeds. The next step is now longer training of this
-  setup with the noise floor on, then the paddle speed control (M1):
-  [`paddle_shot_reward.md`](paddle_shot_reward.md#recommendation).
+  shots in over three seeds ([`paddle_shot_reward.md`](paddle_shot_reward.md)).
+  Longer training of this setup with the noise floor on was tried after that
+  and was not reliable. What comes next is in
+  [`paddle_long_runs.md`](paddle_long_runs.md#recommendation).
 - **Still open:** which of the reward's three changes matters.
 
 The scores behind the two results tables are in
