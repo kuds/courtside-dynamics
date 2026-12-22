@@ -52,6 +52,10 @@ eval_freq = 25_000        # env steps (summed across workers) between evals
 # profile also stops a dead run after 6 flat evaluations (23 updates)
 # instead of SAC's 5, and keeps reward normalization off.
 eval_freq = 32_768
+# Keep the real action noise from falling below a value, and log it as
+# train/action_std. 0 only logs. The std that SB3 logs is several times
+# smaller than the real noise (docs/paddle_shot_reward.md).
+# action_noise_floor = 0.2
 
 # The recipe's PPO profile (not yet probed): rollout 1024, minibatch
 # 256, target_kl 0.02, gSDE resampled every 64 steps, log_std_init -2
@@ -80,3 +84,10 @@ eval_freq = 32_768
 # comparison only with other PPO settings than the recipe's. Copy them from
 # docs/paddle_reach_reward.md. SAC is untested.
 # reach_mode = "approach"
+#
+# Pay for a shot that gets over the net, graded by where it lands
+# (docs/paddle_shot_reward.md): the full amount when it lands in, falling
+# to nothing crossing_shaping_radius metres past the lines. 0 is off, and
+# evaluation always runs without it.
+# crossing_shaping = 0.5
+# crossing_shaping_radius = 12.0

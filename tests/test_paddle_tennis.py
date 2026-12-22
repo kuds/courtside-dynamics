@@ -12,6 +12,7 @@ tables.
 from __future__ import annotations
 
 import inspect
+import math
 import pickle
 
 import mujoco
@@ -2043,6 +2044,234 @@ class TestApproachReach:
             from_train_config(cfg, id="x").fingerprint
             == get_protocol("paddle-npoint@v4").fingerprint
         )
+
+
+class TestCrossingReward:
+    """``crossing_shaping`` (docs/paddle_shot_reward.md): pay side A once
+    for a shot that gets over the net, graded by where it lands."""
+
+    @staticmethod
+    def _land(env, *events, seed=_SMOKE_SEEDS[0]):
+        """Side A hits a live bounced ball, then ``events`` in one step."""
+        from courtside_dynamics.envs.tennis_rules import RallyEvent
+
+        env.reset(seed=seed, options={"serve_side": "b"})
+        while True:
+            env.step(_zero_action())
+            rules = env._rules.snapshot()
+            if rules.feed_crossed_net and rules.ball_side is CourtSide.A:
+                break
+        advance = env._rules.advance
+        batch = [
+            (RallyEventKind.BALL_COURT_A, (-3.0, 0.0, 0.0), True),
+            (RallyEventKind.BALL_RACKET_A, (-3.0, 0.0, 0.3), None),
+            *events,
+        ]
+
+        def one_step(_events, **_kwargs):
+            start = rules.last_event_substep + 1
+            return advance(
+                [
+                    RallyEvent(
+                        kind,
+                        start + 2 * index,
+                        position=position,
+                        **({} if in_bounds is None else {"in_bounds": in_bounds}),
+                    )
+                    for index, (kind, position, in_bounds) in enumerate(batch)
+                ]
+            )
+
+        env._rules.advance = one_step  # type: ignore[method-assign]
+        return env.step(_zero_action())
+
+    @pytest.mark.parametrize(
+        ("landing", "in_bounds", "share"),
+        [
+            ((4.0, 1.0, 0.0), True, 1.0),
+            ((6.5 + 3.0, 0.0, 0.0), False, 1 - 3 / 12),
+            ((6.5 + 30.0, 0.0, 0.0), False, 0.0),
+        ],
+    )
+    def test_pay_falls_with_distance_past_the_lines(self, landing, in_bounds, share):
+        env = PaddleTennisEnv(crossing_shaping=0.5)
+        try:
+            assert env._rules.court.half_length == 6.5
+            *_, info = self._land(
+                env,
+                (RallyEventKind.NET_CROSSING_TO_B, (0.0, 0.0, 1.2), None),
+                (RallyEventKind.BALL_COURT_B, landing, in_bounds),
+            )
+            assert info["event_valid_racket_hit_a"]
+            assert info["rew_crossing"] == pytest.approx(0.5 * share)
+        finally:
+            env.close()
+
+    def test_a_corner_miss_is_measured_to_the_corner(self):
+        env = PaddleTennisEnv(crossing_shaping=0.5, crossing_shaping_radius=10.0)
+        try:
+            court = env._rules.court
+            *_, term, _trunc, info = self._land(
+                env,
+                (RallyEventKind.NET_CROSSING_TO_B, (0.0, 0.0, 1.2), None),
+                (
+                    RallyEventKind.BALL_COURT_B,
+                    (court.half_length + 3.0, -court.half_width - 4.0, 0.0),
+                    False,
+                ),
+            )
+            assert term
+            assert info["point_termination_reason_name"] == "out_of_bounds"
+            assert info["rew_crossing"] == pytest.approx(0.25)
+        finally:
+            env.close()
+
+    @pytest.mark.parametrize(
+        ("event", "ending"),
+        [
+            (
+                (RallyEventKind.BALL_COURT_A, (-2.0, 0.0, 0.0), True),
+                "failed_to_cross",
+            ),
+            (
+                (RallyEventKind.BALL_COURT_A, (-9.0, 0.0, 0.0), False),
+                "failed_to_cross",
+            ),
+            ((RallyEventKind.BALL_NET, (0.0, 0.0, 0.5), None), "ball_net"),
+        ],
+    )
+    def test_a_shot_that_does_not_cross_pays_nothing(self, event, ending):
+        env = PaddleTennisEnv(crossing_shaping=0.5)
+        try:
+            *_, term, _trunc, info = self._land(env, event)
+            assert term
+            assert info["event_valid_racket_hit_a"]
+            assert info["point_termination_reason_name"] == ending
+            assert info["rew_crossing"] == 0.0
+        finally:
+            env.close()
+
+    @pytest.mark.parametrize("policy_name", ["scripted", "slam"])
+    def test_reward_differs_from_the_default_by_the_recounted_pay(self, policy_name):
+        """Recount every step's pay from the rules record, against a twin
+        without the option: same motion, and only this term added."""
+        from courtside_dynamics.envs._paddle_court import scripted_hard_slam_witness
+
+        policy = {
+            "scripted": scripted_ground_opponent,
+            "slam": scripted_hard_slam_witness,
+        }[policy_name]
+        paid = PaddleTennisEnv(points_per_episode=None, crossing_shaping=0.5)
+        plain = PaddleTennisEnv(points_per_episode=None)
+        landed_in = landed_out = 0
+        try:
+            for index, seed in enumerate(_SMOKE_SEEDS):
+                options = _serve_options(index)
+                obs, _ = paid.reset(seed=seed, options=options)
+                plain.reset(seed=seed, options=options)
+                shot = False  # A's shot is in the air
+                while True:
+                    action = policy(obs)
+                    obs, reward, term, trunc, info = paid.step(action)
+                    other, base, *ending, plain_info = plain.step(action)
+                    np.testing.assert_array_equal(obs, other)
+                    assert [term, trunc] == ending
+                    shot |= bool(info["event_valid_racket_hit_a"])
+                    expected = 0.0
+                    if shot and info["event_valid_return_a"]:
+                        expected, shot = 0.5, False
+                        landed_in += 1
+                    elif shot and info["point_termination_reason_name"] == (
+                        "out_of_bounds"
+                    ):
+                        x, y, _z = paid._last_transition.processed_events[-1].position
+                        assert x > 0.0
+                        beyond = math.hypot(
+                            max(0.0, x - 6.5),
+                            max(0.0, abs(y) - paid._rules.court.half_width),
+                        )
+                        expected = 0.5 * max(0.0, 1.0 - beyond / 12.0)
+                        landed_out += 1
+                    if paid._last_transition.after.terminated:
+                        shot = False
+                    assert info["rew_crossing"] == pytest.approx(expected, abs=1e-12)
+                    assert reward - base == pytest.approx(expected, abs=1e-12)
+                    assert reward == pytest.approx(
+                        sum(v for k, v in info.items() if k.startswith("rew_"))
+                    )
+                    assert set(info) - set(plain_info) == {"rew_crossing"}
+                    if term or trunc:
+                        break
+            assert landed_in if policy_name == "scripted" else landed_out
+        finally:
+            paid.close()
+            plain.close()
+
+    def test_a_crash_ending_pays_nothing_and_keeps_the_term(self):
+        env = PaddleTennisEnv(crossing_shaping=0.5)
+        try:
+            env.reset(seed=_SMOKE_SEEDS[0])
+            *_, term, _trunc, info = env.step(np.array([np.nan, 0.0, 0.0]))
+            assert term and info["rew_crossing"] == 0.0
+        finally:
+            env.close()
+
+    def test_only_changed_options_are_recorded_and_checked(self):
+        default = PaddleTennisEnv()
+        env = PaddleTennisEnv(crossing_shaping=0.5, crossing_shaping_radius=8.0)
+        try:
+            assert not [k for k in default._ezpickle_kwargs if "crossing" in k]
+            copy = pickle.loads(pickle.dumps(env))
+            try:
+                assert (copy.crossing_shaping, copy.crossing_shaping_radius) == (0.5, 8.0)
+            finally:
+                copy.close()
+        finally:
+            default.close()
+            env.close()
+        with pytest.raises(ValueError, match="crossing_shaping"):
+            PaddleTennisEnv(crossing_shaping=-0.1)
+        with pytest.raises(ValueError, match="crossing_shaping_radius"):
+            PaddleTennisEnv(crossing_shaping_radius=0.0)
+
+    def test_a_run_file_changes_training_only(self, tmp_path):
+        from courtside_dynamics.experiments.protocols import (
+            from_train_config,
+            get_protocol,
+        )
+        from courtside_dynamics.recipes import build_train_config
+
+        run_file = tmp_path / "run.toml"
+        text = "[env]\ncrossing_shaping = 0.5\ncrossing_shaping_radius = 8.0\n"
+        run_file.write_text(text)
+        cfg = build_train_config(
+            "PaddleTennis",
+            algo="PPO",
+            log_dir=str(tmp_path / "run"),
+            seed=0,
+            config_file=run_file,
+        )
+        env = cfg.env_fn()
+        try:
+            assert env.unwrapped.crossing_shaping == 0.5
+            assert env.unwrapped.crossing_shaping_radius == 8.0
+        finally:
+            env.close()
+        assert (
+            from_train_config(cfg, id="x").fingerprint
+            == get_protocol("paddle-npoint@v4").fingerprint
+        )
+        assert "rew_crossing" not in cfg.info_eval_keys
+        # Asked for in evaluation too, its term is reported there.
+        run_file.write_text(text + "[eval_env]\ncrossing_shaping = 0.5\n")
+        both = build_train_config(
+            "PaddleTennis",
+            algo="PPO",
+            log_dir=str(tmp_path / "both"),
+            seed=0,
+            config_file=run_file,
+        )
+        assert both.info_eval_keys == (*cfg.info_eval_keys, "rew_crossing")
 
 
 class TestHoldShaping:

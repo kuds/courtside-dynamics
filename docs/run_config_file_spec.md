@@ -191,6 +191,7 @@ run's algorithm does not accept is refused for every run
 | `total_timesteps` | the budget | the budget, at least one rollout; PPO trains whole rollouts, so the last can run past it (the summary says by how much) |
 | `n_envs` | worker count | worker count, and with `n_steps` the rollout every cadence above is counted in |
 | `min_policy_updates_before_stop` | must stay at its default, 20 (refused otherwise) | K: every early stop waits ceil(K · rollout / `eval_freq`) evaluations; a `performance_gate` `stage_eval_budget` stop at or below that many is refused |
+| `action_noise_floor` | refused | keeps each action's real noise (its standard deviation, in action units) at or above this value and logs it as `train/action_std`; `0` only logs, `"none"` turns it off. Not with `use_expln` or `squash_output`. Set it in `[train.algo.ppo]` |
 | `normalize_reward` (unset) | off | on, with the model's gamma as the normalizer's discount |
 | `performance_gate` levers `advance_update_pause_steps`, `clear_replay_buffer_on_advance`, `reset_entropy_on_advance` | available | refused; a PPO gate advances between rollouts instead |
 | device (`model_kwargs["device"]`, `require_device` unset) | SB3's `"auto"` | the CPU, for SB3's MLP actor-critic |

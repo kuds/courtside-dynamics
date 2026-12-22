@@ -888,6 +888,18 @@ def test_derive_accepts_an_option_the_env_records_only_when_changed():
     assert "reach_mode" not in control.env_kwargs
     same = control.derive("same@v1", env_overrides={"reach_mode": "bounce"})
     assert same.fingerprint == control.fingerprint
+    off = control.derive(
+        "off@v1",
+        env_overrides={"crossing_shaping": 0.0, "crossing_shaping_radius": 12.0},
+    )
+    assert off.fingerprint == control.fingerprint
+    paid = control.derive("paid@v1", env_overrides={"crossing_shaping": 0.5})
+    assert paid.fingerprint != control.fingerprint
+    # Its reward term exists only while the option is on, and is reported.
+    assert paid.info_keys == (*control.info_keys, "rew_crossing")
+    assert paid.derive(
+        "back@v1", env_overrides={"crossing_shaping": 0.0}
+    ).fingerprint == control.fingerprint
     other = control.derive("other@v1", env_overrides={"reach_mode": "approach"})
     assert other.env_kwargs["reach_mode"] == "approach"
     assert other.fingerprint != control.fingerprint

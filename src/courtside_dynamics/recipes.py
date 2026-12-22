@@ -1358,10 +1358,11 @@ RECIPES: dict[str, Recipe] = {
             "drill_fraction": 0.0,
             "contact_shaping": 0.0,
             "reach_shaping": 0.0,
-            # Inert at reach_shaping 0. Reset so that a run training
-            # with [env] reach_mode = "approach" still evaluates under
-            # the registered paddle-npoint@v4.
+            # Reset so that a run training with these [env] options
+            # still evaluates under the registered paddle-npoint@v4.
             "reach_mode": "bounce",
+            "crossing_shaping": 0.0,
+            "crossing_shaping_radius": 12.0,
             "hold_shaping": 0.0,
         },
         default_total_timesteps=2_000_000,
@@ -2357,6 +2358,10 @@ def build_train_config(
     cfg_kwargs = _apply_algo_block(
         cfg_kwargs, deepcopy(recipe.algo_cfg.get(family, {}))
     )
+    if file_config is not None and file_config.eval_env.get("crossing_shaping"):
+        # The env publishes this reward term only while it can pay, so the
+        # recipe's list cannot name it. eval_info.csv then has every term.
+        cfg_kwargs["info_eval_keys"] = (*cfg_kwargs["info_eval_keys"], "rew_crossing")
 
     file_layers: tuple[dict[str, Any], ...] = ()
     if file_config is not None:

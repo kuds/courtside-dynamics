@@ -288,6 +288,8 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         reach_shaping: float = 0.0,
         reach_shaping_radius: float = 3.0,
         reach_mode: str = "bounce",
+        crossing_shaping: float = 0.0,
+        crossing_shaping_radius: float = 12.0,
         hold_shaping: float = 0.0,
         hold_shaping_travel: float = 4.0,
         points_per_episode: int | None = 1,
@@ -308,15 +310,20 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             raise ValueError(
                 f"reach_mode must be one of {self._REACH_MODES}, got {reach_mode!r}"
             )
-        # Recorded only when it differs from the default. The default
-        # build is the same environment as before the option existed,
+        # Recorded only when they differ from the default. The default
+        # build is the same environment as before these options existed,
         # so its recorded kwargs, and the paddle-npoint@v4 fingerprint
         # computed from them, must stay the same too.
-        recorded_mode = (
-            {}
-            if reach_mode == UNRECORDED_ENV_DEFAULTS["reach_mode"]
-            else {"reach_mode": reach_mode}
-        )
+        later_options = {
+            "reach_mode": reach_mode,
+            "crossing_shaping": crossing_shaping,
+            "crossing_shaping_radius": crossing_shaping_radius,
+        }
+        recorded_options = {
+            name: value
+            for name, value in later_options.items()
+            if value != UNRECORDED_ENV_DEFAULTS[name]
+        }
         utils.EzPickle.__init__(
             self,
             episode_len=episode_len,
@@ -337,7 +344,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             drill_fraction=drill_fraction,
             drill_context=drill_context,
             deep_contact_depth=deep_contact_depth,
-            **recorded_mode,
+            **recorded_options,
             **kwargs,
         )
         if volley_rule not in self._VOLLEY_RULES:
@@ -375,6 +382,13 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         # so far. None = no ball to approach (before A's live first
         # bounce, after A's legal hit, and between points).
         self._approach_paid: float | None = None
+        # Pay for side A's shots that get over the net, graded by where
+        # they land (side A only; default off). Paid once, at the
+        # landing, and never refunded: docs/paddle_shot_reward.md.
+        self.crossing_shaping = finite_nonnegative("crossing_shaping", crossing_shaping)
+        self.crossing_shaping_radius = finite_positive(
+            "crossing_shaping_radius", crossing_shaping_radius
+        )
         # Escrowed post-swing hold (side A only; default off keeps the
         # frozen task definition —
         # docs/design_paddle_tennis_postswing_hold.md): the policy's
@@ -908,6 +922,10 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         if self.hold_shaping:
             rew_hold = self._hold_escrow_step(transition)
 
+        rew_crossing = 0.0
+        if self.crossing_shaping:
+            rew_crossing = self._crossing_payment(transition)
+
         raw_observation = self._get_obs()
         if safety_reason is None and not bool(np.isfinite(raw_observation).all()):
             safety_reason = TerminationReason.NONFINITE_STATE
@@ -968,6 +986,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             + rew_reach_clawback
             + rew_hold
             + rew_hold_clawback
+            + rew_crossing
         )
         info = self._build_info(
             transition,
@@ -987,6 +1006,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             drill_point=drill_point_of_step,
             drill_entry_index=drill_entry_of_step,
             contact_depth_a=contact_depth_a,
+            rew_crossing=rew_crossing,
         )
         return obs, float(reward), terminated, truncated, info
 
@@ -1083,6 +1103,41 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             if worth > self._approach_paid:
                 payment += worth - self._approach_paid
                 self._approach_paid = worth
+        return payment
+
+    def _crossing_payment(self, transition: RallyTransition) -> float:
+        """Pay for side A's shots that crossed the net, by where they land.
+
+        A confirmed return pays ``crossing_shaping``: a shot that lands
+        in or, only under ``volley_rule="legal"``, one that side B volleys
+        first. A shot that crosses and lands out pays
+        ``crossing_shaping * max(0, 1 - d / radius)``, with ``d`` the
+        horizontal distance from the landing to the lines. Any other shot
+        pays nothing.
+        The rules call ``OUT_OF_BOUNDS`` only on a ball that has crossed:
+        a shot landing on its own side is ``FAILED_TO_CROSS``, in or out.
+        """
+        payment = self.crossing_shaping * sum(
+            1 for side in transition.confirmed_returns if side is CourtSide.A
+        )
+        after = transition.after
+        if (
+            transition.terminated_now
+            and after.termination_reason is TerminationReason.OUT_OF_BOUNDS
+            and after.pending_return_hitter is CourtSide.A
+        ):
+            landing = transition.processed_events[-1].position
+            assert landing is not None  # court contacts carry one
+            court = self._rules.court
+            distance = float(
+                np.hypot(
+                    max(0.0, abs(landing[0]) - court.half_length),
+                    max(0.0, abs(landing[1]) - court.half_width),
+                )
+            )
+            payment += self.crossing_shaping * max(
+                0.0, 1.0 - distance / self.crossing_shaping_radius
+            )
         return payment
 
     def _hold_escrow_step(self, transition: RallyTransition) -> float:
@@ -1272,6 +1327,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         drill_point: bool | None = None,
         drill_entry_index: int | None = None,
         contact_depth_a: float = 0.0,
+        rew_crossing: float = 0.0,
     ) -> dict[str, Any]:
         # Two scopes, one per key family, so no two keys can disagree:
         #
@@ -1394,6 +1450,9 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             if name != "term_nonfinite":
                 key = "point_end_" + name.removeprefix("term_")
                 info[key] = float(self._point_end_counts.get(key, 0))
+        if self.crossing_shaping:
+            # Only when it can pay: the golden digests pin the default keys.
+            info["rew_crossing"] = rew_crossing
         return info
 
     # -- reset -------------------------------------------------------------

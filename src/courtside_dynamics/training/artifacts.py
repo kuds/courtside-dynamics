@@ -659,6 +659,7 @@ def write_run_config(
             "eval_n_envs": cfg.eval_n_envs,
             "sync_dir": None if cfg.sync_dir is None else str(cfg.sync_dir),
             "snapshot_evals": cfg.snapshot_evals,
+            "action_noise_floor": cfg.action_noise_floor,
         },
         # What train() resolves beyond the configured fields: the reward
         # normalization and the normalizer's return discount, the device
@@ -945,7 +946,7 @@ ON_POLICY_APPROX_KL_FLOOR = 0.05
 #: BallBalance profile's learning run read about 0.16).
 ON_POLICY_CLIP_FRACTION_MAX = 0.3
 #: How far, in nats, the policy's log std may move from its
-#: ``log_std_init`` before the exploration noise counts as drifted.
+#: ``log_std_init`` before it counts as drifted.
 ON_POLICY_LOG_STD_DRIFT_MAX = 1.0
 #: Below this fraction of ``n_epochs`` completed per update (SB3 ends an
 #: update's epochs once approx_kl passes 1.5 * target_kl), the configured
@@ -998,7 +999,9 @@ def on_policy_health_flags(
       returns worse than their mean, so the advantages are noise;
     - the final ``train/std`` more than 1 nat from ``log_std_init``
       (``train/std`` is SB3's mean of ``exp(log_std)``, so the drift is
-      read on the log of that mean). ``log_std_carried`` (a warm start
+      read on the log of that mean). Under ``use_sde`` that is not the
+      size of the action noise, so the flag adds the last
+      ``train/action_std`` when the run logged it. ``log_std_carried`` (a warm start
       that transferred the source's ``log_std`` rather than resetting
       it) words the flag as a difference from ``log_std_init`` that
       the run started with, not as this run's drift;
@@ -1056,6 +1059,13 @@ def on_policy_health_flags(
             flags.append(f"std: final value {final} is not a positive number")
         else:
             drift = math.log(final) - float(log_std_init)
+            real = series.get("train/action_std")
+            noise = (
+                f". Real action noise ended at {real[-1]:.3g}"
+                if real
+                else ". With use_sde this is not the size of the action noise: "
+                "action_noise_floor = 0 logs that"
+            )
             if abs(drift) > ON_POLICY_LOG_STD_DRIFT_MAX and log_std_carried:
                 flags.append(
                     f"log std {math.log(final):+.3g} differs from "
@@ -1063,13 +1073,13 @@ def on_policy_health_flags(
                     f"{drift:+.3g} nats (limit "
                     f"{ON_POLICY_LOG_STD_DRIFT_MAX}); log_std was carried "
                     f"from the warm-start source, so this run may have "
-                    f"started that far away"
+                    f"started that far away{noise}"
                 )
             elif abs(drift) > ON_POLICY_LOG_STD_DRIFT_MAX:
                 flags.append(
                     f"log std {math.log(final):+.3g} vs log_std_init "
                     f"{float(log_std_init):+.3g}: drifted {drift:+.3g} nats "
-                    f"(limit {ON_POLICY_LOG_STD_DRIFT_MAX})"
+                    f"(limit {ON_POLICY_LOG_STD_DRIFT_MAX}){noise}"
                 )
     epochs = epochs_per_update(series)
     if epochs and n_epochs is not None and n_epochs > 0:

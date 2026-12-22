@@ -3826,6 +3826,50 @@ def _eval_info_series(log_dir, metric) -> list[tuple[int, float]]:
     ]
 
 
+def test_action_noise_floor_holds_through_a_training_run(tmp_path):
+    """The option reaches the trainer: it is recorded, the real noise is
+    logged after every update, and the saved policy is on the floor."""
+    from stable_baselines3 import PPO
+
+    log_dir = tmp_path / "run"
+    train(
+        TrainConfig(
+            env_fn=lambda: BallBalanceEnv(episode_len=12),
+            algo="PPO",
+            log_dir=str(log_dir),
+            seed=0,
+            n_envs=1,
+            total_timesteps=128,
+            eval_freq=64,
+            n_eval_episodes=1,
+            checkpoint_freq=0,
+            early_stop_patience=None,
+            record_video=False,
+            action_noise_floor=0.7,
+            model_kwargs={
+                "n_steps": 32,
+                "batch_size": 32,
+                "n_epochs": 1,
+                "use_sde": True,
+                "policy_kwargs": {"log_std_init": -3.0},
+            },
+        )
+    )
+    config = json.loads((log_dir / "config.json").read_text())
+    assert config["train_config"]["action_noise_floor"] == 0.7
+    with open(log_dir / "metrics" / "progress.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
+    logged = [float(r["train/action_std"]) for r in rows if r.get("train/action_std")]
+    assert len(logged) >= 3
+    assert min(logged) == pytest.approx(0.7, rel=1e-4)
+    assert (logged[0], logged[-1]) == pytest.approx((0.7, 0.7), rel=1e-4)
+    final = PPO.load(log_dir / "model" / "final_model.zip", device="cpu")
+    # Raised from exp(-3) = 0.05 per weight, the last update included.
+    assert float(final.policy.log_std.detach().exp().mean()) > 0.1
+    summary = (log_dir / "stage_summary.txt").read_text()
+    assert "Real action noise ended at 0.7" in summary
+
+
 def test_policy_update_floor_counts_whole_rollouts(tmp_path):
     from courtside_dynamics.training.train import _policy_update_floor_evals
 

@@ -22,6 +22,7 @@ mistaken for a point-in-time snapshot:
 | [`run_config_file_spec.md`](run_config_file_spec.md) | Living | spec v1.1 (impl. 0.13.0) | The per-experiment TOML run-config format: tables, precedence, deep-merge semantics, validation, and provenance. Referenced by the README, the training notebook, and `run_config.py`. |
 | [`paddle_receiving_results.md`](paddle_receiving_results.md) | Measured | `88648be` | Higher first-return rates, more double hits and the effect on serving after shorter receiving swings. |
 | [`paddle_reach_reward.md`](paddle_reach_reward.md) | Measured | `08f9f3c` | A default-off reach reward that pays for closing in on the ball. It gets PPO to far more serves with tuned settings, but not reliably with the shipped ones. |
+| [`paddle_shot_reward.md`](paddle_shot_reward.md) | Living | — | Two default-off options: pay for getting the ball over the net, graded by where it lands, and a floor under PPO's real action noise. |
 | [`paddle_receiving.md`](paddle_receiving.md) | Preregistered | Corrected task v4 | Test 25% forward travel only on incoming serves in 240 paired episodes. |
 | [`paddle_swing_results.md`](paddle_swing_results.md) | Measured | `c348a95` | How smaller swings affect reach, double hits and first returns by role. |
 | [`paddle_swing.md`](paddle_swing.md) | Preregistered | Corrected task v4 | Isolate forward swing travel on matched approaches and in continuous play. |

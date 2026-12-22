@@ -58,6 +58,7 @@ from stable_baselines3.common.vec_env import (
 )
 from stable_baselines3.common.vec_env.util import dict_to_obs, obs_space_info
 
+from courtside_dynamics.callbacks.action_noise import ActionNoiseFloorCallback
 from courtside_dynamics.callbacks.env_attr_schedule import (
     LinearEnvAttrScheduleCallback,
 )
@@ -1594,6 +1595,13 @@ class TrainConfig:
         raises once the local run directory is complete (a run that is
         already failing keeps its own exception, and the mirror failure
         is printed).
+    action_noise_floor:
+        On-policy runs only. Keep each action's real noise (its standard
+        deviation, in action units) at or above this value
+        (:class:`~courtside_dynamics.callbacks.ActionNoiseFloorCallback`)
+        and log it as ``train/action_std``. ``0`` only logs. ``None``
+        (default) does neither. With ``use_sde`` SB3's own ``train/std``
+        is several times smaller than the real noise.
     snapshot_evals:
         Save the policy and its ``VecNormalize`` statistics at every
         evaluation (``eval_freq``) under ``snapshots/``
@@ -1713,6 +1721,7 @@ class TrainConfig:
     sync_dir: str | os.PathLike[str] | None = None
     snapshot_evals: bool = False
     eval_n_envs: int | None = None
+    action_noise_floor: float | None = None
 
 
 #: Offset of the derived paired-evaluation seed block from ``cfg.seed``
@@ -2590,7 +2599,7 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
 
 
 def _validate_worker_and_stop_config(cfg: TrainConfig) -> None:
-    """Refuse a malformed ``vec_env`` or ``min_policy_updates_before_stop``.
+    """Refuse a malformed worker, stop-floor or noise-floor setting.
 
     Config-only, so it runs with the checks above, before any output.
     ``min_policy_updates_before_stop`` acts on on-policy runs only; an
@@ -2606,6 +2615,22 @@ def _validate_worker_and_stop_config(cfg: TrainConfig) -> None:
             f"eval_n_envs must be a positive integer or None, got "
             f"{cfg.eval_n_envs!r}"
         )
+    floor = cfg.action_noise_floor
+    if floor is not None:
+        ActionNoiseFloorCallback(floor)  # refuses a malformed value
+        if not _is_on_policy(cfg):
+            raise ValueError(
+                f"action_noise_floor={floor} applies to on-policy runs only: "
+                f"{cfg.algo} tunes its own noise through the entropy "
+                f"temperature. A run file sets it in [train.algo.ppo]"
+            )
+        policy_kwargs = cfg.model_kwargs.get("policy_kwargs") or {}
+        for name in ("use_expln", "squash_output"):
+            if cfg.model_kwargs.get("use_sde") and policy_kwargs.get(name):
+                raise ValueError(
+                    f"action_noise_floor cannot be combined with "
+                    f"policy_kwargs {name}: it could not set the noise exactly"
+                )
     updates = cfg.min_policy_updates_before_stop
     if isinstance(updates, bool) or not isinstance(updates, int) or updates < 0:
         raise ValueError(
@@ -4451,6 +4476,8 @@ def _train_in_log_dir(
         # (performance_gate / final_info_eval without info_dict_eval were
         # refused by the pre-flight _validate_callback_config.)
         callbacks.extend(env_attr_schedule_callbacks)
+        if cfg.action_noise_floor is not None:
+            callbacks.append(ActionNoiseFloorCallback(cfg.action_noise_floor))
         callbacks.extend(cfg.extra_callbacks)
         # Evaluation wall clock for the run record's eval share.
         for callback in callbacks:

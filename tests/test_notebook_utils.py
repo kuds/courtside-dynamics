@@ -3372,25 +3372,29 @@ def test_local_leg_bookings_recovers_from_corrupt_json(tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
-    ("recorded", "planned", "matches"),
+    ("option", "recorded", "planned", "matches"),
     [
-        ({}, "bounce", True),
-        ({}, "approach", False),
-        ({"reach_mode": "approach"}, "approach", True),
-        ({"reach_mode": "approach"}, "bounce", False),
+        ("reach_mode", {}, "bounce", True),
+        ("reach_mode", {}, "approach", False),
+        ("reach_mode", {"reach_mode": "approach"}, "approach", True),
+        ("reach_mode", {"reach_mode": "approach"}, "bounce", False),
+        ("crossing_shaping", {}, 0.0, True),
+        ("crossing_shaping", {}, 0.5, False),
+        ("crossing_shaping", {"crossing_shaping": 0.5}, 0.5, True),
+        ("crossing_shaping", {"crossing_shaping": 0.5}, 0.0, False),
     ],
 )
-def test_plan_reads_an_unrecorded_reach_mode_as_its_default(
-    tmp_path, recorded, planned, matches
+def test_plan_reads_an_unrecorded_option_as_its_default(
+    tmp_path, option, recorded, planned, matches
 ):
-    """The env records ``reach_mode`` only when it is not "bounce"."""
+    """The env records these options only when they are changed."""
     config = _plan_run_config()
     config["env"]["constructor_kwargs"].update(recorded)
     path = tmp_path / "config.json"
     path.write_text(json.dumps(config))
-    plan = {"env_kwargs": {"reach_mode": planned}}
+    plan = {"env_kwargs": {option: planned}}
     if matches:
         validate_run_config_against_plan(path, plan)
     else:
-        with pytest.raises(RunConfigPlanMismatch, match="reach_mode"):
+        with pytest.raises(RunConfigPlanMismatch, match=option):
             validate_run_config_against_plan(path, plan)

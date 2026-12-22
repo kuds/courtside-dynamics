@@ -15,6 +15,11 @@ more together. The current reward also reached 60% receiving k=1 on one of
 three seeds by 983k steps. Step 4 should therefore fix its PPO settings as
 well as its reward.
 
+The graded pay for crossing the net (T2) and the noise floor (T4) are
+options too: [`paddle_shot_reward.md`](paddle_shot_reward.md). The noise
+values in section 3.2 are SB3's logged `std`, which is several times
+smaller than the real action noise.
+
 ## 1. Bottom line
 
 1. **PaddleTennis is learnable as it stands.** A network trained for four

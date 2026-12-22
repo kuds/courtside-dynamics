@@ -452,8 +452,15 @@ class EvalProtocol:
         for key, default in UNRECORDED_ENV_DEFAULTS.items():
             if kwargs.get(key) == default:
                 del kwargs[key]  # as the env itself records it
+        # The env publishes this reward term only while it can pay.
+        info_keys = changes.pop("info_keys", self.info_keys)
+        if info_keys is not None:
+            info_keys = tuple(key for key in info_keys if key != "rew_crossing")
+            if kwargs.get("crossing_shaping"):
+                info_keys += ("rew_crossing",)
         return dataclasses.replace(
             self,
+            info_keys=info_keys,
             id=id,
             env_kwargs=kwargs,
             description=self.description if description is None else description,

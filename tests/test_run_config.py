@@ -914,6 +914,51 @@ class TestBuildTrainConfig:
         with pytest.raises(ValueError, match="vec_env must be one of"):
             build_train_config("BallBalance", log_dir=str(tmp_path), config_file=bad)
 
+    def test_action_noise_floor_loads_per_family(self, tmp_path):
+        """A PPO-only field, set in [train.algo.ppo]; "none" clears it."""
+        path = _write(
+            tmp_path, "[train.algo.ppo]\naction_noise_floor = 0.2\n", "floor.toml"
+        )
+        ppo = build_train_config(
+            "PaddleTennis", algo="PPO", log_dir=str(tmp_path), seed=0, config_file=path
+        )
+        sac = build_train_config(
+            "PaddleTennis", algo="SAC", log_dir=str(tmp_path), seed=0, config_file=path
+        )
+        assert ppo.action_noise_floor == 0.2
+        assert sac.action_noise_floor is None
+        cleared = _write(tmp_path, '[train]\naction_noise_floor = "none"\n', "none.toml")
+        assert (
+            build_train_config(
+                "BallBalance", algo="PPO", log_dir=str(tmp_path), config_file=cleared
+            ).action_noise_floor
+            is None
+        )
+        flat = _write(tmp_path, "[train]\naction_noise_floor = 0.2\n", "flat.toml")
+        with pytest.raises(ValueError, match="action_noise_floor.*on-policy runs only"):
+            build_train_config(
+                "BallBalance", algo="SAC", log_dir=str(tmp_path), config_file=flat
+            )
+        unread = _write(
+            tmp_path,
+            "[train.algo.ppo]\naction_noise_floor = 0.2\n"
+            "[train.algo.ppo.model_kwargs.policy_kwargs]\nuse_expln = true\n",
+            "unread.toml",
+        )
+        with pytest.raises(ValueError, match="cannot be combined with.*use_expln"):
+            build_train_config(
+                "PaddleTennis",
+                algo="PPO",
+                log_dir=str(tmp_path),
+                seed=0,
+                config_file=unread,
+            )
+        bad = _write(tmp_path, "[train]\naction_noise_floor = -0.2\n", "bad.toml")
+        with pytest.raises(ValueError, match="action_noise_floor must be nonnegative"):
+            build_train_config(
+                "BallBalance", algo="PPO", log_dir=str(tmp_path), config_file=bad
+            )
+
     def test_eval_n_envs_loads_and_validates(self, tmp_path):
         """Track 2.1: eval_n_envs loads positive ints and the 'none' sentinel,
         and refuses non-positive or boolean values at load time."""

@@ -102,18 +102,20 @@ def config(job: str, directory: Path) -> TrainConfig:
     )
 
 
-def score(policy: Callable[[np.ndarray], np.ndarray]) -> dict[str, Any]:
-    """Play the comparison's own episodes on the unshaped evaluation task."""
-    validate_seed_range(FIRST, EPISODES, allow=(REACH_COMPARISON,))
+def score(
+    policy: Callable[[np.ndarray], np.ndarray],
+    seeds: tuple[int, int] = REACH_COMPARISON,
+) -> dict[str, Any]:
+    """Play a comparison's own episodes on the unshaped evaluation task."""
+    start, last = seeds
+    validate_seed_range(start, last - start + 1, allow=(seeds,))
     env = PaddleTennisEnv(**get_protocol("paddle-npoint@v4").env_kwargs)
     episodes = []
     try:
-        for index in range(EPISODES):
-            points, _ = run_episode(
-                env, policy, FIRST + index, first_server="ab"[index % 2]
-            )
+        for index, seed in enumerate(range(start, last + 1)):
+            points, _ = run_episode(env, policy, seed, first_server="ab"[index % 2])
             if points[-1].episode_end != "timeout":
-                raise ValueError(f"seed {FIRST + index} ended early or unsafely")
+                raise ValueError(f"seed {seed} ended early or unsafely")
             row: dict[str, Any] = {
                 "returns": points[-1].episode_valid_return_count_a,
                 "rally_returns": points[-1].episode_rally_returns_a,
@@ -131,7 +133,7 @@ def score(policy: Callable[[np.ndarray], np.ndarray]) -> dict[str, Any]:
             episodes.append(row)
     finally:
         env.close()
-    return {"seed_start": FIRST, "episodes": episodes}
+    return {"seed_start": start, "episodes": episodes}
 
 
 def run(root: Path, job: str) -> None:

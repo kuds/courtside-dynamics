@@ -147,11 +147,17 @@ Final models, recipe settings:
   in. No run made a rally return.
 - **The tuned settings are not a finished profile.** All six tuned runs
   ended with the trainer's warnings for large updates (KL about 0.11,
-  clip fraction 0.54-0.60) and shrinking noise (0.36 to about 0.07). Little
-  exploration was left to improve the shots with. The shipped settings have
-  the opposite problem: their KL limit ends most updates within the first
-  of ten epochs. The review removed only that limit, on one seed with the
-  current reward, and it did not help.
+  clip fraction 0.54-0.60). The shipped settings have the opposite problem:
+  their KL limit ends most updates within the first of ten epochs. The
+  review removed only that limit, on one seed with the current reward, and
+  it did not help.
+- **Correction, 2026-12-22: the tuned runs did not run out of exploration.**
+  This page first said they had, because the logged `train/std` fell from
+  0.36 to about 0.07. That number is not the size of the action noise. In
+  the three tuned runs with the new reward, the real noise was 2.2-2.7
+  halfway and 0.75-1.25 at the end, on actions limited to ±1. They had too
+  much noise rather than too little. See
+  [`paddle_shot_reward.md`](paddle_shot_reward.md).
 - **The current reward can also work, but not reliably.** With the tuned
   settings it reached 60% on one seed, and 24% and 0% on the others.
 
@@ -195,10 +201,11 @@ net_arch = [256, 256]
 reach_mode = "approach"
 ```
 
-- **Next, work on the shot.** Add pay for crossing the net that is graded
-  by where the ball lands (T2 in the review), with and without the paddle
-  speed control (M1). Flat pay for crossing would also reward the shots
-  that go out. Add a floor under the action noise first.
+- **Next, work on the shot.** Pay for crossing the net, graded by where
+  the ball lands (T2 in the review), with and without the paddle speed
+  control (M1). Flat pay for crossing would also reward the shots that go
+  out. The pay is now an option:
+  [`paddle_shot_reward.md`](paddle_shot_reward.md).
 - **Still open:** which of the reward's three changes matters.
 
 The scores behind the two results tables are in
