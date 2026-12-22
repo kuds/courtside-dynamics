@@ -195,6 +195,7 @@ def test_the_published_results_match_their_evidence(capsys):
             for job in study.JOBS
         ]
         assert f"{sum(rallies) / len(rallies):.2f}" == "0.05"
-    assert "Rally returns averaged 0.05 per episode both times" in page
+    words = " ".join(page.split())  # the prose may wrap anywhere
+    assert "Rally returns averaged 0.05 per episode both times" in words
     reached = [jobs[job]["noise"]["first_at_floor"] for job in study.JOBS]
-    assert f"between {min(reached):,} and\n  {max(reached):,} steps" in page
+    assert f"between {min(reached):,} and {max(reached):,} steps" in words

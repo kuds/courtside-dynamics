@@ -9,11 +9,12 @@ of the points it received, one on 6.4%, and the other four on almost none.
 **More seeds make second hits, but not reliably, and PPO still does not
 rally.** Three of the six seeds hit the ball at least twice on 10% or more
 of the points they received at 3 million steps, against one at 983,040. The
-rule needs five. Rally returns averaged 0.05 per episode both times, and the
-scripted player makes 3.91. The averages did not rise after 2 million steps,
-and the best early run got worse ([results](#results)). Two seeds never
-learned to swing when they receive. For at least one of them, that looks
-like a fault in the training setup rather than too little training.
+rule set before the runs needs five to call the setup reliable. Rally
+returns averaged 0.05 per episode both times, and the scripted player makes
+3.91. The averages did not rise after 2 million steps, and the best early
+run got worse ([results](#results)). Two seeds never learned to swing when
+they receive. For at least one of them, that looks like a fault in the
+training setup rather than too little training.
 
 ## Plan
 
@@ -114,8 +115,9 @@ At 3,006,464 steps:
 - **The setup check passed.** All six training logs match the earlier runs
   exactly on every shared value, up to the last update before 983,040
   steps.
-- **The noise floor worked.** Real noise reached 0.2 between 1,712,128 and
-  1,974,272 steps and stayed there. Whether that helped is unknown.
+- **The noise floor worked.** Real noise, the measured standard deviation of
+  the commands, reached 0.2 between 1,712,128 and 1,974,272 steps and stayed
+  there. Whether that helped is unknown.
 - **One restart.** The first launch was stopped after about 11 minutes and
   300,000 steps, before any scoring, because it would have run into a
   two-hour limit on the job. All jobs then started again from scratch with
@@ -141,11 +143,12 @@ between the scored steps. Those played 100 episodes on seeds
   change is 6 to 19 points. That was the largest change of the six. The
   others were between -2 and +6 points, none clearly more than chance. One
   final score can therefore be a rough measure of a run.
-- **Late updates are very large.** The mean `approx_kl` was about 0.05 over
-  the first 491,520 steps and 0.58-0.83 after 2.5 million. The trainer
-  warns above 0.05. The learning rate is constant, so the same change in
-  the output counts for much more once the noise is small. This may be why
-  scores jump and seed 5 declined, but it has not been tested.
+- **Late updates are very large.** `approx_kl` measures how far one update
+  moves the policy. Its mean was about 0.05 over the first 491,520 steps
+  and 0.58-0.83 after 2.5 million. The trainer warns above 0.05. The
+  learning rate is constant, so the same change in the output counts for
+  much more once the noise is small. This may be why scores jump and seed 5
+  declined, but it has not been tested.
 - **A second hit is not a rally.** It only has to touch the ball. Seed 1
   made one on 36.1% of receiving points and no rally returns at all. Over
   the six seeds, rally returns per episode averaged 0.05 at 983,040 steps
@@ -165,9 +168,10 @@ seed 3 swung at none of its 53 first hits when receiving and seed 4 at 2 of
 51. The other four seeds swung at 171 of 173.
 
 On their own serves the two differ. Seed 3 does not swing there either (0 of
-38). Seed 4 swings at 11 of 20, mostly at 8 m/s or more, and 2 of those
-landed. Seed 1, the best run on second hits, swings at the first ball it
-receives but at only 1 of 28 serves and at none of 17 second balls.
+38). Seed 4 swings at 11 of 20, and 8 of those swings are at 8 m/s or more.
+Two of the 11 landed, both slower than that. Seed 1, the best run on second
+hits, swings at the first ball it receives but at only 1 of 28 serves and at
+none of 17 second balls.
 
 Without a swing the ball falls short. Over all six seeds, the 477 hits
 whose outcome was known:
@@ -181,12 +185,13 @@ whose outcome was known:
 
 The rest hit the net or were double hits.
 
-**A swing is most of what they lack.** In one test a script moved the paddle
-forward as the received ball came close, and the policy still chose the
-sideways and height commands. Seed 3 then landed 12 of 38 first hits and
-seed 4 landed 19 of 32, against 2 of 61 and 2 of 53 on their own (16-24
-episodes each). That was the best of three swings tried. The other two
-landed 4 to 10 of 33-36.
+**Adding a swing gets many more shots in.** In one test a script moved the
+paddle forward as the received ball came close, and the policy still chose
+the sideways and height commands. With the best of three swings tried, seed
+3 landed 12 of 38 first hits and seed 4 landed 19 of 32, against 2 of 61 and
+2 of 53 on their own (16-24 episodes each). The other two swings landed 4 to
+10 of 33-36. The four seeds that swing landed 91 of 173. So the missing
+swing is a large part of the gap, but how it is made matters too.
 
 **When they receive, their forward command is far outside its limits.** The
 environment clips each command to between -1 and 1, where -1 already means
@@ -230,14 +235,20 @@ Each new policy played 50 episodes on seeds 70970000-70970049:
 | Continued from 983,040 steps | Extra steps | First shots in, receiving |
 |---|---|---|
 | Seed 4, no cost | 540,672 | 8 of 119 (7%) |
-| Seed 4, with the cost | 532,480 | 25 of 130 (19%) |
-| Seed 4, with the cost, another training seed | 540,672 | 24 of 129 (19%) |
+| Seed 4, with the cost, same random seed as the row above | 540,672 | 24 of 129 (19%) |
+| Seed 4, with the cost, another random seed | 532,480 | 25 of 130 (19%) |
 | Seed 3, with the cost | 1,114,112 | 0 of 141 (0%) |
 
-Seed 3's command at receiving hits came back only to about -1.6 by the time
-the noise had fallen to 0.2, so a swing was still out of reach. It did start
-to swing at its own serves. With one cost weight and one or two runs per
-row, this shows that the idea can work, not that it does.
+Seed 3's command at receiving hits came back only to about -1.7, and swings
+stayed rare. Once the noise had fallen to 0.2, it swung at 18 of its 166
+hits when receiving in training, and none of those landed. It did start to
+swing at its own serves. With one cost weight and one run per row, this
+shows that the idea can work, not that it does.
+
+**From scratch, the cost may slow the start.** Three short runs were counted
+over their first 360,448 training steps. Two with the cost hit the ball 19
+and 29 times. One without it, on the same random seed as the first, hit it
+57 times. The cost did keep the command near its limits.
 
 ### Recommendation
 
@@ -250,16 +261,20 @@ row, this shows that the idea can work, not that it does.
     983,040 steps, without the cost and with several weights, on a few
     training seeds each. Check that they swing and land shots when
     receiving. The policies are not in the repository, but rerunning the
-    training recreates them.
+    training recreates them as snapshots. Continuing from a snapshot also
+    needs new code: `warm_start` takes only a run's best checkpoint, which
+    for seed 3 is a later one, and it resets the optimizer.
   - *Then six seeds from scratch* for 1,966,080 steps. Six are too few to
     compare average scores. Count how many swing when they receive, against
-    four here, and write that rule down first.
+    four here, and write that rule down first. Even six of six would be weak
+    evidence: with no real effect it would still happen about 9% of the
+    time. Rely on the small test for whether the cost works.
   - *Watch for harm.* The cost acts on every seed, so check that the good
-    ones do not get worse. It may also slow down finding the ball, because
-    a far-out command keeps the paddle still against the loud starting
-    noise. With seeds 3 and 4 held inside the limits at 983,040 steps and
-    their training noise on, they hit about 40% of received balls instead of
-    83-89%.
+    ones do not get worse. It may also slow down finding the ball, as in
+    the short runs above, because a far-out command keeps the paddle still
+    against the loud starting noise. With seeds 3 and 4 held inside the
+    limits at 983,040 steps and their training noise on, they hit about 40%
+    of received balls instead of 83-89%.
 - **Then the paddle speed control** (M1 in the review). The plan put it
   next. It comes second now because it needs a new task version and the cost
   does not. In the review, the two runs with speed control were the best and
