@@ -73,6 +73,10 @@ RECEIVING_FRESH = (63_000_000, 63_000_239)
 REACH_COMPARISON = (64_000_000, 64_000_099)
 
 
+# docs/paddle_shot_reward.md. Every policy of the comparison plays these.
+SHOT_COMPARISON = (65_000_000, 65_000_099)
+
+
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
 #: Each entry cites the booking or the measurement that consumed it.
@@ -155,6 +159,7 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     *(SeedBlock(*bounds, "PaddleTennis checkpoint selection") for bounds in SELECTION_FRESH_BLOCKS),
     SeedBlock(*RECEIVING_FRESH, "PaddleTennis receiving-only swing comparison"),
     SeedBlock(*REACH_COMPARISON, "PaddleTennis reach reward comparison"),
+    SeedBlock(*SHOT_COMPARISON, "PaddleTennis shot reward comparison"),
 )
 
 
