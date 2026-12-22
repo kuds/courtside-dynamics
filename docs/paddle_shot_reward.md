@@ -7,6 +7,10 @@ the ball over the net, graded by where it lands (finding T2 of
 follow [`paddle_reach_reward.md`](paddle_reach_reward.md), where PPO
 learned to reach the ball but hit most shots out or short.
 
+**In a three-seed comparison neither option got more shots in, alone or
+together** ([results](#results)). Runs with the same settings differed so
+much that a modest effect could have been missed. Both stay off.
+
 ## The net-crossing reward
 
 `PaddleTennisEnv` pays side A once per shot, on the step the ball lands:
@@ -147,3 +151,80 @@ had no floor:
   first shots in, and 29.1%, 41.2% and 0.2% over the net.
 
 `tools/paddle_shot_comparison.py` runs, scores and reports the jobs.
+
+## Results
+
+Run on 2026-12-22 at commit `7b028c9`. All twelve jobs finished on the first
+attempt. Each trained policy played 100 episodes, about 430-610 points.
+
+**No arm passes the rule.** The best run of all was a baseline with neither
+option.
+
+| Arm against the control | Gain in first shots in, seeds 1 / 2 / 3 | Mean | Rule |
+|---|---|---|---|
+| crossing | -1.2 / -43.7 / +14.2 points | -10.2 | Not supported |
+| quiet, with floor | +1.5 / -24.3 / -5.5 points | -9.4 | Not supported |
+| both | +4.7 / -45.1 / -6.1 points | -15.5 | Not supported |
+
+Final models:
+
+| Arm, seed | A hit the ball | First shot crossed | First shot in | In, receiving | In, serving | A's returns | Rally returns | Real noise |
+|---|---|---|---|---|---|---|---|---|
+| control 1 | 83.7% | 1.8% | 1.2% | 2.0% | 0.3% | 0.07 | 0.00 | 0.87 |
+| control 2 | 87.7% | 77.4% | 47.0% | 51.2% | 42.9% | 2.27 | 0.25 | 0.92 |
+| control 3 | 74.2% | 44.4% | 7.4% | 11.8% | 3.0% | 0.45 | 0.00 | 0.92 |
+| crossing 1 | 70.8% | 0.3% | 0.0% | 0.0% | 0.0% | 0.00 | 0.00 | 0.77 |
+| crossing 2 | 79.3% | 31.8% | 3.3% | 6.6% | 0.0% | 0.20 | 0.00 | 0.88 |
+| crossing 3 | 82.0% | 33.9% | 21.6% | 42.1% | 0.7% | 1.20 | 0.00 | 0.92 |
+| quiet 1 | 68.3% | 20.6% | 2.7% | 0.6% | 4.7% | 0.17 | 0.00 | 0.20 |
+| quiet 2 | 72.2% | 36.2% | 22.7% | 27.5% | 17.9% | 1.29 | 0.01 | 0.20 |
+| quiet 3 | 47.8% | 41.5% | 1.9% | 3.9% | 0.0% | 0.12 | 0.00 | 0.20 |
+| both 1 | 78.0% | 20.7% | 5.9% | 12.0% | 0.0% | 0.38 | 0.00 | 0.20 |
+| both 2 | 75.5% | 66.0% | 1.9% | 0.7% | 3.0% | 0.11 | 0.00 | 0.20 |
+| both 3 | 37.5% | 14.3% | 1.3% | 2.6% | 0.0% | 0.09 | 0.00 | 0.20 |
+| scripted player | 91.0% | 86.5% | 85.7% | 89.1% | 82.3% | 5.36 | 3.45 |  |
+
+### What this means
+
+- **Most of the difference is between training seeds.** The reach
+  comparison ran the control's settings on three other seeds. Over the six
+  runs, first shots in were 0.2%, 1.2%, 6.1%, 7.4%, 8.8% and 47.0%. The
+  negative means above come mostly from the one very good control run, so
+  they do not show that the options do harm.
+- **This plan was too small for its own bar.** With that spread, three
+  seeds cannot reliably show a gain of 10 points.
+- **The crossing reward does not get shots over the net by itself.** On
+  seed 1, both loud runs got almost none over (1.8% without the pay, 0.3%
+  with it). A likely reason is that a policy earns nothing from it until a
+  shot crosses.
+- **Quieter noise makes PPO slower to find the ball.** Halfway through,
+  each quiet run hit the ball on fewer points than the loud run with the
+  same seed and reward, in all six pairs: 3-49% against 26-78%. Most of
+  that gap had closed by the end.
+- **The floor works as designed.** All six quiet runs reached 0.2 between
+  696,320 and 737,280 steps and stayed there. This does not show whether
+  holding the noise there helps.
+- **The approach reach reward held up on new seeds.** The three control
+  runs hit 88-93% of side B's serves, against 82-89% before.
+- **One run rallies a little.** Control seed 2 got 47% of first shots in
+  and made 0.25 rally returns per episode. The best PPO policy in the
+  review made 0.01, and the scripted player makes 3.45.
+- **No run had finished learning.** Training reward was still rising in all
+  twelve when the budget ended.
+
+### Recommendation
+
+- **Keep both options off, and keep the loud start** (`log_std_init` -1)
+  for from-scratch runs.
+- **Next, train the control setup for longer,** on several seeds. That
+  tests whether the slow seeds catch up. If the noise keeps falling at the
+  same rate, a floor of 0.2 would start to act before 2 million steps.
+- **Compare options after that, with more seeds** or from a shared trained
+  policy, so that the spread between seeds does not hide the effect.
+
+The scores are in [`paddle_shot_evidence.json`](paddle_shot_evidence.json).
+This prints them, with the policies saved at 491,520 steps:
+
+```bash
+python tools/paddle_shot_comparison.py report --read docs/paddle_shot_evidence.json
+```

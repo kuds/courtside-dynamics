@@ -88,6 +88,7 @@ eval_freq = 32_768
 # Pay for a shot that gets over the net, graded by where it lands
 # (docs/paddle_shot_reward.md): the full amount when it lands in, falling
 # to nothing crossing_shaping_radius metres past the lines. 0 is off, and
-# evaluation always runs without it.
+# evaluation always runs without it. It did not get more shots in over
+# three PPO seeds. SAC is untested.
 # crossing_shaping = 0.5
 # crossing_shaping_radius = 12.0

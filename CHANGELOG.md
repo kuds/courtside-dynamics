@@ -57,7 +57,8 @@ policies. Rebuild normalization statistics on the new task.
   lines. It is off by default. When on, it adds `rew_crossing` to the step
   info. Default runs, stream digests and `paddle-npoint@v4` are unchanged.
   The recipe resets both options for evaluation, which the recipe snapshot
-  now records. See [the shot reward page](docs/paddle_shot_reward.md).
+  now records. It did not get more shots in over
+  [three seeds](docs/paddle_shot_reward.md).
 - **PPO noise floor.** `action_noise_floor` holds each action's real noise
   at or above a value and logs it as `train/action_std`. It is off by
   default, and the recipe snapshot now records it for every recipe. With

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -166,3 +167,30 @@ def test_run_refuses_uncommitted_code_before_training(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="commit the code"):
         study.run(tmp_path, "control-1")
     assert not list(tmp_path.iterdir())
+
+
+def test_the_published_results_match_their_evidence(capsys):
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    evidence = docs / "paddle_shot_evidence.json"
+    study.main(["report", "--read", str(evidence)])
+    report = capsys.readouterr().out
+    page = (docs / "paddle_shot_reward.md").read_text(encoding="utf-8")
+    final = report.split(f"**{study.STEPS:,} steps**")[1]
+    rows = [line for line in final.splitlines() if line.startswith("| ")]
+    assert len(rows) == 1 + len(study.JOBS) + 1
+    assert all(row in page for row in rows)
+    jobs = json.loads(evidence.read_text())["jobs"]
+    assert set(jobs) == {study.SCRIPTED, *study.JOBS}
+    labels = {"crossing": "crossing", "quiet": "quiet, with floor", "both": "both"}
+    for arm, label in labels.items():
+        gains = [
+            study.difference(
+                jobs[f"control-{pair}"]["scores"][str(study.STEPS)],
+                jobs[f"{arm}-{pair}"]["scores"][str(study.STEPS)],
+            )["gain"]
+            for pair in study.SEEDS
+        ]
+        assert study.verdict(gains) == "NOT SUPPORTED"
+        seeds = " / ".join(f"{100 * gain:+.1f}" for gain in gains)
+        mean = f"{100 * sum(gains) / 3:+.1f}"
+        assert f"| {label} | {seeds} points | {mean} | Not supported |" in page
