@@ -219,8 +219,9 @@ test them, and they rest on three seeds.
 - **The crossing reward did not get more shots over the net.** With loud
   noise, fewer first shots crossed with the pay than without it on all
   three seeds. With quiet noise the change was 0.0, +29.9 and -27.2 points.
-  A likely reason is that a policy earns nothing from the pay until a shot
-  crosses.
+  On seed 1 with loud noise, a likely reason is that a policy earns nothing
+  from the pay until a shot crosses. That does not explain the other runs,
+  which already got 4-35% over halfway through.
 - **Serves did worst with the crossing reward.** No run with it got more
   than about 3% of first shots in on its own serve, where hitting out is
   slightly profitable. Without it, the six runs had 0-43%.
@@ -233,20 +234,23 @@ test them, and they rest on three seeds.
   shrank from 41 to 16 points by the end, but on seed 3 it was still 26 and
   44 points.
 - **Most runs were still improving.** Training reward was higher in the
-  last quarter than in the quarter before in all twelve, though *crossing*
-  and *both* on seed 2 had levelled off by the end. Falling noise explains
-  some of the rise in the loud runs.
+  last quarter than in the quarter before in all twelve. But *control* seed
+  3, *quiet* seed 1 and *crossing* seed 2 were level over the last 200,000
+  steps, and *both* seed 2 nearly so. Falling noise may explain some of the
+  rise in the loud runs.
 
 ### Recommendation
 
-- **Keep both options off, and keep the loud start** (`log_std_init` -1)
-  for from-scratch runs, because the quiet runs were slower to find the
-  ball.
+- **Keep both options off by default, and keep the loud start**
+  (`log_std_init` -1) for from-scratch runs, because the quiet runs were
+  slower to find the ball.
 - **Next, train the control setup for 3 million steps on at least three
   seeds,** and measure second hits and first shots in. The question is
-  whether the slow seeds catch up with control seed 2. If the noise keeps
-  falling at the same rate, a floor of 0.2 would start to act before 2
-  million steps.
+  whether the slow seeds catch up with control seed 2.
+- **Set `action_noise_floor = 0.2` for that longer run.** It would change
+  nothing for about the first 1.7 million steps. Without it, noise falling
+  at the present rate would be down to about 0.02 by 3 million, and a slow
+  seed would have little left to explore with.
 - **Then try the paddle speed control** (M1 in the review), which has not
   been run with the crossing pay. It comes second because it changes the
   actions and so needs a new task version. Longer training does not.

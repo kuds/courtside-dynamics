@@ -64,8 +64,8 @@ policies. Rebuild normalization statistics on the new task.
   default, and the recipe snapshot now records it for every recipe. With
   state-dependent exploration, SB3's `train/std` is several times smaller
   than the real noise and can move the other way. The run summary's
-  `log std` flag now says so. It was tried only together with a lower
-  starting noise, which did not get more shots in over
+  `log std` flag now says so. The floor was tried only together with a
+  lower starting noise. The two did not get more shots in over
   [three seeds](docs/paddle_shot_reward.md).
 - **Training reports.** Evaluation rows reach the progress log and
   TensorBoard at their measured step, including the final partial rollout.
