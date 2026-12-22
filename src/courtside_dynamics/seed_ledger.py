@@ -77,6 +77,10 @@ REACH_COMPARISON = (64_000_000, 64_000_099)
 SHOT_COMPARISON = (65_000_000, 65_000_099)
 
 
+# docs/paddle_long_runs.md. Every policy of the longer PPO runs plays these.
+LONG_RUNS = (66_000_000, 66_000_099)
+
+
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
 #: Each entry cites the booking or the measurement that consumed it.
@@ -160,6 +164,7 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     SeedBlock(*RECEIVING_FRESH, "PaddleTennis receiving-only swing comparison"),
     SeedBlock(*REACH_COMPARISON, "PaddleTennis reach reward comparison"),
     SeedBlock(*SHOT_COMPARISON, "PaddleTennis shot reward comparison"),
+    SeedBlock(*LONG_RUNS, "PaddleTennis longer PPO runs"),
 )
 
 
