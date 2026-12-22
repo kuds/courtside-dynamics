@@ -58,8 +58,11 @@ eval_freq = 32_768
 # a lower starting noise, which gained nothing over three seeds.
 # action_noise_floor = 0.2
 # Charge the policy for commands beyond the action limits, and log the cost
-# as train/action_bound_cost. 0 only logs (docs/paddle_bound_cost.md).
-# action_bound_cost = 0.03
+# as train/action_bound_cost. 0 only logs. In a test on two stuck seeds no
+# weight passed, and 0.1 did best (docs/paddle_bound_cost.md).
+# action_bound_cost = 0.1
+# Raise it gradually when a run continues a policy trained without the cost.
+# action_bound_ramp_steps = 131_072
 
 # The recipe's PPO profile (not yet probed): rollout 1024, minibatch
 # 256, target_kl 0.02, gSDE resampled every 64 steps, log_std_init -2

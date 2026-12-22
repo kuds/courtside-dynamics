@@ -287,3 +287,52 @@ def test_the_known_scores_in_the_plan_match_the_long_runs():
         label = f"**{number}**" if number in study.SOURCES else number
         early, later = (f"{row['receiving_landed']:.1%}" for row in shares)
         assert f"| {label} | {early} | {later} |" in page
+
+
+def test_the_published_results_match_their_evidence(capsys):
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    evidence = docs / "paddle_bound_evidence.json"
+    study.main(["report", "--read", str(evidence)])
+    printed = capsys.readouterr().out
+    page = (docs / "paddle_bound_cost.md").read_text(encoding="utf-8")
+    assert "**DOES NOT WORK**" in printed
+    jobs = json.loads(evidence.read_text())["jobs"]
+    assert set(jobs) == {*study.STARTS, *study.JOBS}
+    # The per-run tables, without the last one, which the page words itself.
+    rows = [line for line in printed.splitlines() if line.startswith("| ")]
+    rows = rows[: -1 - len(study.WEIGHTS)]
+    assert len(rows) == 4 * (1 + 1 + len(study.WEIGHTS) * len(study.SEEDS))
+    assert [row for row in rows if row not in page] == []
+
+    for weight in study.WEIGHTS:
+        cells = []
+        for source in study.SOURCES:
+            shares = [
+                study.reach.rates(
+                    jobs[f"s{source}-w{weight}-{pair}"]["scores"]["final"]
+                )["receiving_landed"]
+                for pair in study.SEEDS
+            ]
+            passed = sum(share >= study.BAR for share in shares)
+            cells.append((f"{passed} of 3", ", ".join(f"{s:.1%}" for s in shares)))
+        finals = [
+            jobs[job]["scores"]["final"]["episodes"][0]
+            for job in study.JOBS
+            if job.split("-")[1] == f"w{weight}"
+        ]
+        assert len(finals) == 6
+        speeds = np.sum([row["speeds"] for row in finals], axis=0)
+        hits = " | ".join(f"{landed} of {n}" for n, landed in speeds)
+        assert f"| {weight} | {hits} |" in page
+        row = " | ".join(cell for column in zip(*cells, strict=True) for cell in column)
+        assert f"| {weight} | {row} |" in page.replace("**3 of 3**", "3 of 3")
+
+    # Each seed's tables stand under its own heading.
+    for source, other in ("3", "#### Seed 4"), ("4", "### Noticed"):
+        part = page.split(f"#### Seed {source}\n")[1].split(other)[0]
+        titled = printed.split(f"**Seed {source}, outcome**")[1].split("**Seed 4, o")[0]
+        assert all(
+            row in part
+            for row in titled.split("| Weight | Seed")[0].splitlines()
+            if row.startswith("| ")
+        )

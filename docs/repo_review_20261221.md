@@ -24,10 +24,13 @@ other five with its settings had 0-6%. So k=2 from scratch is possible but
 not reliable. With three million steps and the noise floor on, three seeds
 of six reached 10% ([`paddle_long_runs.md`](paddle_long_runs.md)). Two seeds
 never learned to swing when they receive. A likely cause, at least in one of
-them, is a forward command far outside its limits. Work on that before step
-3's speed control or step 5's teacher start. The noise values in section 3.2
-are SB3's logged `std`, which is several times smaller than the real action
-noise.
+them, is a forward command far outside its limits. A cost on such commands
+was tried next and did not pass its test: its largest weight got one of the
+two seeds going in all three runs, and the other in only one of three
+([`paddle_bound_cost.md`](paddle_bound_cost.md)).
+Step 3's speed control is next, before step 5's teacher start. The noise
+values in section 3.2 are SB3's logged `std`, which is several times smaller
+than the real action noise.
 
 ## 1. Bottom line
 

@@ -73,7 +73,10 @@ policies. Rebuild normalization statistics on the new task.
   gradually, for a run that continues a policy trained without it. Both are
   off by default, and the recipe snapshot now records them for every
   recipe. See
-  [the test on two stuck PaddleTennis seeds](docs/paddle_bound_cost.md).
+  [the test on two stuck PaddleTennis seeds](docs/paddle_bound_cost.md),
+  where no weight passed. The largest got one seed to land its first shot on
+  at least 20% of received points in all three runs, and the other in one of
+  three.
 - **Warm start from a snapshot.** `WarmStartConfig(snapshot_step=N)` starts
   from the policy that the source run saved at step N under `snapshots/`,
   instead of its best one. The config and the run record name the files

@@ -252,6 +252,12 @@ and 29 times. One without it, on the same random seed as the first, hit it
 
 ### Recommendation
 
+**Update, 2026-12-22.** The small test below is done:
+[`paddle_bound_cost.md`](paddle_bound_cost.md). No weight passed. The largest
+got seed 3 to land its first shot on at least 20% of received points in all
+three runs, but seed 4 in only one of three. So the six seeds from scratch
+were not started, and the paddle speed control is next.
+
 - **Do not train this setup for longer.** If it is run again, stop at
   2 million steps. On average the last million added nothing.
 - **Next, keep PPO's commands near their limits.** Add the cost as a
