@@ -194,3 +194,16 @@ def test_the_published_results_match_their_evidence(capsys):
         seeds = " / ".join(f"{100 * gain:+.1f}" for gain in gains)
         mean = f"{100 * sum(gains) / 3:+.1f}"
         assert f"| {label} | {seeds} points | {mean} | Not supported |" in page
+    second = {
+        job: study.reach.rates(jobs[job]["scores"][str(study.STEPS)])
+        for job in study.JOBS
+    }
+    best, runner_up = second.pop("control-2"), second.pop("quiet-2")
+    for rates in (best, runner_up):
+        assert f"{rates['receiving_k2']:.1%}" in page
+        assert f"{rates['serving_k2']:.1%}" in page
+    assert all(
+        rates[f"{role}_k2"] < 0.0255
+        for rates in second.values()
+        for role in study.reach.ROLES
+    )

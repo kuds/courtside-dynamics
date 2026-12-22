@@ -7,9 +7,11 @@ the ball over the net, graded by where it lands (finding T2 of
 follow [`paddle_reach_reward.md`](paddle_reach_reward.md), where PPO
 learned to reach the ball but hit most shots out or short.
 
-**In a three-seed comparison neither option got more shots in, alone or
-together** ([results](#results)). Runs with the same settings differed so
-much that a modest effect could have been missed. Both stay off.
+**In a three-seed comparison neither the crossing reward nor quieter noise
+(a lower start plus the floor) got more shots in, alone or together**
+([results](#results)). Runs with the same settings differed so much that
+even a large gain could have been missed. Both options stay off. The floor
+has not been tested by itself.
 
 ## The net-crossing reward
 
@@ -155,7 +157,7 @@ had no floor:
 ## Results
 
 Run on 2026-12-22 at commit `7b028c9`. All twelve jobs finished on the first
-attempt. Each trained policy played 100 episodes, about 430-610 points.
+attempt. Each trained policy played 100 episodes, about 430-690 points.
 
 **No arm passes the rule.** The best run of all was a baseline with neither
 option.
@@ -191,36 +193,65 @@ Final models:
   runs, first shots in were 0.2%, 1.2%, 6.1%, 7.4%, 8.8% and 47.0%. The
   negative means above come mostly from the one very good control run, so
   they do not show that the options do harm.
-- **This plan was too small for its own bar.** With that spread, three
-  seeds cannot reliably show a gain of 10 points.
-- **The crossing reward does not get shots over the net by itself.** On
-  seed 1, both loud runs got almost none over (1.8% without the pay, 0.3%
-  with it). A likely reason is that a policy earns nothing from it until a
-  shot crosses.
-- **Quieter noise makes PPO slower to find the ball.** Halfway through,
-  each quiet run hit the ball on fewer points than the loud run with the
-  same seed and reward, in all six pairs: 3-49% against 26-78%. Most of
-  that gap had closed by the end.
+- **This plan was too small to rule much out.** Drawing pairs of runs at
+  random from those six, a true gain of 10 points would pass the rule
+  about 46% of the time, and one of 20-30 points about 64%. At this spread
+  a dependable test of 10 points needs about 50 seeds per arm.
 - **The floor works as designed.** All six quiet runs reached 0.2 between
   696,320 and 737,280 steps and stayed there. This does not show whether
   holding the noise there helps.
 - **The approach reach reward held up on new seeds.** The three control
   runs hit 88-93% of side B's serves, against 82-89% before.
-- **One run rallies a little.** Control seed 2 got 47% of first shots in
-  and made 0.25 rally returns per episode. The best PPO policy in the
-  review made 0.01, and the scripted player makes 3.45.
-- **No run had finished learning.** Training reward was still rising in all
-  twelve when the budget ended.
+
+The next points were noticed after the runs. The plan did not set out to
+test them, and they rest on three seeds.
+
+- **One from-scratch run makes second hits.** Control seed 2 hit the ball
+  at least twice on 32.7% of receiving points and 22.8% of serving points
+  (k=2 in the review). The bar is 5%, and the best from-scratch run in the
+  review had 13% when receiving. Quiet seed 2 had 7.4% and 4.3%. The other
+  ten runs had 2.5% or less. Only one of the six runs with the control's
+  settings did this well.
+- **That run also rallies a little,** with 0.25 rally returns per episode.
+  The best earlier PPO policy trained without a teacher made 0.01. Policies
+  that first copied the scripted player made 1.57 to 3.50, and the scripted
+  player makes 3.45 here.
+- **The crossing reward did not get more shots over the net.** With loud
+  noise, fewer first shots crossed with the pay than without it on all
+  three seeds. With quiet noise the change was 0.0, +29.9 and -27.2 points.
+  A likely reason is that a policy earns nothing from the pay until a shot
+  crosses.
+- **Serves did worst with the crossing reward.** No run with it got more
+  than about 3% of first shots in on its own serve, where hitting out is
+  slightly profitable. Without it, the six runs had 0-43%.
+- **It is not clear that any run settled for hitting out.** *Both* seed 2
+  looks like it, with 66.0% over and 1.9% in. But *quiet* seed 3 had 41.5%
+  over and 1.9% in with no crossing pay.
+- **Quieter noise was slower to find the ball.** Halfway through, each
+  quiet run hit the ball on fewer points than the loud run with the same
+  seed and reward, in all six pairs: 3-49% against 26-78%. The average gap
+  shrank from 41 to 16 points by the end, but on seed 3 it was still 26 and
+  44 points.
+- **Most runs were still improving.** Training reward was higher in the
+  last quarter than in the quarter before in all twelve, though *crossing*
+  and *both* on seed 2 had levelled off by the end. Falling noise explains
+  some of the rise in the loud runs.
 
 ### Recommendation
 
 - **Keep both options off, and keep the loud start** (`log_std_init` -1)
-  for from-scratch runs.
-- **Next, train the control setup for longer,** on several seeds. That
-  tests whether the slow seeds catch up. If the noise keeps falling at the
-  same rate, a floor of 0.2 would start to act before 2 million steps.
-- **Compare options after that, with more seeds** or from a shared trained
-  policy, so that the spread between seeds does not hide the effect.
+  for from-scratch runs, because the quiet runs were slower to find the
+  ball.
+- **Next, train the control setup for 3 million steps on at least three
+  seeds,** and measure second hits and first shots in. The question is
+  whether the slow seeds catch up with control seed 2. If the noise keeps
+  falling at the same rate, a floor of 0.2 would start to act before 2
+  million steps.
+- **Then try the paddle speed control** (M1 in the review), which has not
+  been run with the crossing pay. It comes second because it changes the
+  actions and so needs a new task version. Longer training does not.
+- **To compare options, start every arm from the same trained policy.**
+  From scratch, the spread between seeds hides all but very large effects.
 
 The scores are in [`paddle_shot_evidence.json`](paddle_shot_evidence.json).
 This prints them, with the policies saved at 491,520 steps:

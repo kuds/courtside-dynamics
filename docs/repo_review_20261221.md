@@ -16,10 +16,14 @@ three seeds by 983k steps. Step 4 should therefore fix its PPO settings as
 well as its reward.
 
 The graded pay for crossing the net (T2) and the noise floor (T4) are
-options too, and neither got more shots in over three seeds:
-[`paddle_shot_reward.md`](paddle_shot_reward.md). The noise
-values in section 3.2 are SB3's logged `std`, which is several times
-smaller than the real action noise.
+options too. Neither the pay nor quieter noise (a lower start plus the
+floor) got more shots in over three seeds:
+[`paddle_shot_reward.md`](paddle_shot_reward.md). One run with neither
+option reached 32.7% receiving k=2 from scratch at 983k steps, but the
+other five with its settings had 0-6%. So k=2 from scratch is possible but
+not reliable. Train that setup for longer before step 3's speed control or
+step 5's teacher start. The noise values in section 3.2 are SB3's logged
+`std`, which is several times smaller than the real action noise.
 
 ## 1. Bottom line
 
