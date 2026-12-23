@@ -19,9 +19,12 @@ from courtside_dynamics.envs._paddle_court import (
 )
 from courtside_dynamics.envs.tennis_rules import CourtSide
 from courtside_dynamics.training.paddle_diagnosis import (
+    EpisodeTrace,
+    ShotRecord,
     diagnosis_record,
     finalize_diagnosis,
     format_diagnosis,
+    opponent_failed,
     plot_diagnosis,
     report,
     run_player,
@@ -374,6 +377,11 @@ def test_continuous_diagnosis_reconciles_point_and_episode_counts(capsys):
             hits = sum(p["legal_hits_a"] >= k for p in split)
             assert m[f"k{k}_{side}_count"] == hits
             assert m[f"k{k}_{side}_survival"] == hits / len(split)
+        landed = sum(p["first_return"]["landed_in"] for p in split)
+        assert m[f"first_in_{side}_count"] == landed
+        assert m[f"opponent_failed_{side}_rate"] == (
+            m[f"opponent_failed_{side}_count"] / landed
+        )
     assert (
         main(
             [
@@ -448,3 +456,52 @@ def test_no_opportunity_is_distinct_from_no_touches():
     assert probe["metrics"]["k1_receiving_survival"] is None
     assert probe["metrics"]["k1_serving_survival"] == 0
     assert "nan" not in json.dumps(probe, allow_nan=False).lower()
+
+
+@pytest.mark.parametrize(
+    ("shots", "ender", "expected"),
+    [
+        # A's first shot has to land in before the opponent can fail.
+        ([], "policy_never_reached", None),
+        (["a out"], "policy_shot_out", None),
+        (["a net"], "policy_shot_net", None),
+        (["a in"], "opponent_never_reached", True),
+        (["a in"], "opponent_volley_fault", True),
+        (["a in"], "racket_b_net", True),
+        (["a in", "b net"], "opponent_shot_net", True),
+        (["a in", "b out"], "opponent_shot_out", True),
+        (["a in", "b open"], "failed_to_cross", True),
+        (["a in", "b open"], "double_hit", True),
+        # A had its second ball, or the point was cut short.
+        (["a in", "b in"], "policy_never_reached", False),
+        (["a in", "b open"], "policy_volley_fault", False),
+        (["a in"], "cap", False),
+        (["a in", "b in", "a in"], "opponent_never_reached", False),
+        # The opponent's own first shot does not count as A's.
+        (["b in", "a in"], "opponent_never_reached", True),
+        (["b in"], "policy_never_reached", None),
+    ],
+)
+def test_when_the_opponent_cost_the_policy_its_second_hit(shots, ender, expected):
+    ledger = []
+    for shot in shots:
+        side, outcome = shot.split()
+        ledger.append(
+            ShotRecord(
+                hitter=CourtSide.A if side == "a" else CourtSide.B,
+                exchange_index=1,
+                landed_in={"in": True, "out": False}.get(outcome),
+            )
+        )
+    trace = EpisodeTrace(
+        serve_side_is_policy=False,
+        shots=ledger,
+        policy_hits=sum(shot.startswith("a") for shot in shots),
+        crossings=0,
+        termination=ender,
+        ender=ender,
+        recovery_travel=[],
+        ready_errors=[],
+        touched_after_bounce=[],
+    )
+    assert opponent_failed(trace) is expected

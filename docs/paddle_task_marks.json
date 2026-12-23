@@ -1,0 +1,6 @@
+[
+{"task":"today","task_id":"paddle-tennis-ground/2","unsafe":0,"rally_returns":3.66,"first_in":0.8421052631578947,"second_hit":0.8070175438596491,"deep_shots":2,"rebound":0.6076978877154844,"rebound_spread":0.05014051746198762},
+{"task":"position","task_id":"paddle-tennis-ground/3-trial-position","unsafe":0,"rally_returns":4.49,"first_in":0.9876543209876543,"second_hit":0.9259259259259259,"deep_shots":40,"rebound":0.6143978161456561,"rebound_spread":0.004435097317695579,"speed":0.9602706251756254},
+{"task":"limit","task_id":"paddle-tennis-ground/3-trial-limit","unsafe":0,"rally_returns":4.23,"first_in":0.8987341772151899,"second_hit":0.8354430379746836,"full_forward":[56,56],"top_speed":4.736983488078214,"deep_shots":47,"rebound":0.6143978161456561,"rebound_spread":0.004435097317695579,"speed":0.9379296801186462},
+{"task":"speed","task_id":"paddle-tennis-ground/3-trial-speed","unsafe":0,"rally_returns":4.35,"first_in":0.8850574712643678,"second_hit":0.7816091954022989,"full_forward":[56,56],"top_speed":4.986298408503379,"deep_shots":36,"rebound":0.6143978161456561,"rebound_spread":0.004435097317695579,"speed":0.9253504086247188}
+]

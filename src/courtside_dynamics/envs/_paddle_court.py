@@ -384,6 +384,7 @@ def lead_charge_local_action(
     gap: float = LEAD_CHARGE_GAP,
     swing: float = LEAD_CHARGE_SWING,
     strike: float = LEAD_CHARGE_STRIKE,
+    x_range: tuple[float, float] = PADDLE_LOCAL_X_RANGE,
 ) -> np.ndarray:
     """The frozen P1 controller, in the side-local frame.
 
@@ -406,7 +407,7 @@ def lead_charge_local_action(
     from courtside_dynamics.envs._base import invert_piecewise_target
 
     home_x = -PADDLE_HOME_X
-    x_low, x_high = PADDLE_LOCAL_X_RANGE
+    x_low, x_high = x_range
     z_base, z_low, z_high = PADDLE_LOCAL_Z
 
     ball_x, ball_y, ball_z = ball_position
@@ -492,6 +493,7 @@ def ground_lead_charge_local_action(
     gap: float = LEAD_CHARGE_GAP,
     swing: float = GROUND_SWING,
     strike: float = LEAD_CHARGE_STRIKE,
+    x_range: tuple[float, float] = PADDLE_LOCAL_X_RANGE,
 ) -> np.ndarray:
     """The ground-rules era's oracle: wait behind the bounce, then charge.
 
@@ -531,7 +533,7 @@ def ground_lead_charge_local_action(
     if not incoming and ball_on_own_side >= 0.5:
         # Own soft return still outbound: hold ground, face low --
         # never chase it toward the net.
-        x_low, x_high = PADDLE_LOCAL_X_RANGE
+        x_low, x_high = x_range
         z_base, z_low, z_high = PADDLE_LOCAL_Z
         action_x = invert_piecewise_target(
             float(np.clip(float(paddle_position[0]), x_low, x_high)),
@@ -544,7 +546,7 @@ def ground_lead_charge_local_action(
         )
         return np.array([action_x, 0.0, action_z], dtype=np.float64)
     if incoming and bounce_count < 1.0:
-        x_low, x_high = PADDLE_LOCAL_X_RANGE
+        x_low, x_high = x_range
         z_base, z_low, z_high = PADDLE_LOCAL_Z
         ball_x, ball_y, ball_z = (float(v) for v in ball_position[:3])
         vx, vy, vz = (float(v) for v in ball_velocity[:3])
@@ -587,6 +589,7 @@ def ground_lead_charge_local_action(
         gap=gap,
         swing=swing,
         strike=strike,
+        x_range=x_range,
     )
 
 

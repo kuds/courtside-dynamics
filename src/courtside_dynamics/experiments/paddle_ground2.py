@@ -14,7 +14,8 @@ from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.experiments.select import SelectionRule
 
 TASK_ID = "paddle-tennis-ground/2"
-#: The git tag of the last commit with this task.
+#: The last commit with this task, and its git tag.
+COMMIT = "a614266"
 TAG = "paddle-tennis-ground-2-final"
 #: The v4 protocols, as the plans and reports record them.
 FINGERPRINTS = {
@@ -61,5 +62,6 @@ def task_problem() -> str | None:
         return None
     return (
         f"this study ran on {TASK_ID}, but PaddleTennis is now "
-        f"{PaddleTennisEnv.task_id}. To run it, check out the git tag {TAG}"
+        f"{PaddleTennisEnv.task_id}. To run it, check out the git tag {TAG} "
+        f"(commit {COMMIT})"
     )

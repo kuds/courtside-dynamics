@@ -105,14 +105,16 @@ def score(
     policy: Callable[[np.ndarray], np.ndarray],
     seeds: tuple[int, int] = REACH_COMPARISON,
     more: Callable[[list[EpisodeTrace]], Mapping[str, Any]] | None = None,
+    env_class: type[PaddleTennisEnv] = PaddleTennisEnv,
 ) -> dict[str, Any]:
     """Play a comparison's own episodes on the unshaped evaluation task.
 
-    ``more`` reads an episode's points and adds to its row.
+    ``more`` reads an episode's points and adds to its row. ``env_class`` is
+    the task, for a policy that was not trained on today's.
     """
     start, last = seeds
     validate_seed_range(start, last - start + 1, allow=(seeds,))
-    env = PaddleTennisEnv(**paddle_ground2.EVALUATION_ENV)
+    env = env_class(**paddle_ground2.EVALUATION_ENV)
     episodes = []
     try:
         for index, seed in enumerate(range(start, last + 1)):

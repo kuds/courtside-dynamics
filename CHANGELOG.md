@@ -77,6 +77,9 @@ policies. Rebuild normalization statistics on the new task.
   where no weight passed. The largest got one seed to land its first shot on
   at least 20% of received points in all three runs, and the other in one of
   three.
+- **PaddleTennis diagnosis.** Reports now show how often the opponent failed
+  after the policy's first shot landed in, beside the second-hit rate. The
+  policy gets no second ball on those points.
 - **Warm start from a snapshot.** `WarmStartConfig(snapshot_step=N)` starts
   from the policy that the source run saved at step N under `snapshots/`,
   instead of its best one. The config and the run record name the files

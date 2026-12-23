@@ -87,14 +87,14 @@ def test_fault_coinciding_with_timeout_or_unsafe_substep(
         simulate = mujoco.mj_step
         substep = 0
 
-        def force_fault(model, data):
+        def force_fault(model, data, steps):
             nonlocal substep
             if substep == 0:
                 data.qpos[env._ball_qposadr : env._ball_qposadr + 3] = [-0.08, 0, 0.4]
             if fatal and substep == 1:
                 raise mujoco.FatalError("injected after the point fault")
             substep += 1
-            return simulate(model, data)
+            return simulate(model, data, steps)
 
         monkeypatch.setattr(mujoco, "mj_step", force_fault)
         monkeypatch.setattr(

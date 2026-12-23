@@ -1,7 +1,10 @@
 # PaddleTennis: plan for the next task version
 
-Kind: **Proposed**, 2026-12-23, written against `42c0a15`. Nothing here is
-built, and no code changes until the maintainer approves it.
+Kind: **Approved plan**, 2026-12-23, written against `42c0a15` and approved
+the same day. Steps 1 and 2 are done. The commit for the tag is `a614266`.
+Today's task has not changed yet: the three controls stand beside it in
+`courtside_dynamics.envs._paddle_trials` until the
+[control test](paddle_control_test.md) has chosen one.
 
 The new version, `paddle-tennis-ground/3`, would replace today's
 `paddle-tennis-ground/2`. M1 to M6 are the gaps listed in the
@@ -133,7 +136,8 @@ that.
   is picked 80% of the time when it is the limit and 62% when it is the speed
   command.
 
-The full plan of the test gets its own page, committed before the first run.
+The full plan of the test has [its own page](paddle_control_test.md),
+committed before the first run.
 
 ## What stays out
 
@@ -160,7 +164,11 @@ The full plan of the test gets its own page, committed before the first run.
 Published results stay as they are, and their tables can still be recounted.
 Old study commands that train will refuse to run on the new task.
 
-**To adapt in step 2**
+**To adapt**
+
+The scripted player, the bounce-to-hit time and the deep shots change in step
+2. The two test players stay with today's task, so they change with it in
+step 4.
 
 - *Scripted player.* With the limit it sends full forward from the bounce to
   the hit. With the speed command it swings at a steady 4.5 m/s and otherwise

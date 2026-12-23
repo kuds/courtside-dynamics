@@ -244,6 +244,14 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     task_id = "paddle-tennis-ground/2"
     observation_id = "paddle-world-spin/2"
 
+    #: Physics steps between two readings of the contact events. Readings
+    #: are 2 ms apart.
+    steps_per_reading = 1
+
+    #: The reference player for this task's rules and paddle control. It
+    #: maps a side-local observation to an action, so it can play either side.
+    scripted_player: OpponentController = staticmethod(scripted_ground_opponent)
+
     # volley_rule is compiled into the rules machine at construction.
     live_settings = CourtsideMujocoEnv.live_settings | {
         "court_style",
@@ -503,7 +511,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             opponent_controller
             if opponent_controller is not None
             else (
-                scripted_ground_opponent
+                self.scripted_player
                 if volley_rule == "fault"
                 else scripted_lead_charge_opponent
             )
@@ -730,8 +738,13 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     def _apply_side_action(self, side: CourtSide, local_action: np.ndarray) -> None:
         apply_court_action(self.data, self._paddles, side, local_action)
 
+    @property
+    def reading_interval_s(self) -> float:
+        """Seconds between two readings, the unit of an event's ``substep``."""
+        return float(self.model.opt.timestep) * self.steps_per_reading
+
     def _step_mujoco_simulation(self, ctrl, n_frames) -> None:
-        """Step substep-by-substep, sampling contact/crossing events.
+        """Step the physics, sampling contact/crossing events at each reading.
 
         ``ctrl`` is ignored: both paddles' controls were written by
         :meth:`step` before ``do_simulation`` ran (the policy's side A
@@ -739,7 +752,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         """
         del ctrl
         self._event_sampler.begin_control_step(self.step_number)
-        for control_substep in range(n_frames):
+        for control_substep in range(n_frames // self.steps_per_reading):
             # Only the control step's entry state needs a pre-step scan:
             # every later substep starts from the exact state the
             # previous sample_substep already scanned and passed (both
@@ -757,7 +770,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                 )
                 break
             try:
-                mujoco.mj_step(self.model, self.data)
+                mujoco.mj_step(self.model, self.data, self.steps_per_reading)
             except mujoco.FatalError:
                 self._event_sampler.record_safety_event(
                     RallyEventKind.UNSAFE_PHYSICS,

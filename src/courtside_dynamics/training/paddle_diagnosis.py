@@ -130,7 +130,7 @@ class _FirstApproach:
     def hit(self, env: PaddleTennisEnv, substep: int, before: np.ndarray) -> None:
         if self.bounce_substep is not None:
             self.bounce_to_hit_ms = (
-                (substep - self.bounce_substep) * float(env.model.opt.timestep) * 1000
+                (substep - self.bounce_substep) * env.reading_interval_s * 1000
             )
         # The face is the thin X axis of a box on three slide joints.
         # Its orientation is fixed. The angle of approach can still change
@@ -562,6 +562,28 @@ def evaluation_kwargs(config: Mapping[str, Any]) -> dict[str, Any]:
     return dict(kwargs)
 
 
+def opponent_failed(t: EpisodeTrace) -> bool | None:
+    """Whether the opponent cost the policy its second hit of a point.
+
+    None unless the policy's first shot landed in. True when the opponent
+    then missed the ball or did not get it back, so the policy never had a
+    second ball to play.
+    """
+    first = next((s for s in t.shots if s.hitter is CourtSide.A), None)
+    if first is None or first.landed_in is not True:
+        return None
+    if t.policy_hits > 1:
+        return False
+    return (
+        t.ender.startswith("opponent_")
+        or t.ender == "racket_b_net"
+        or (
+            t.ender in ("failed_to_cross", "double_hit")
+            and t.shots[-1].hitter is CourtSide.B
+        )
+    )
+
+
 def paddle_campaign_metrics(
     traces: Sequence[EpisodeTrace], interpoint_travels: Sequence[float] | None = None
 ) -> dict[str, Any]:
@@ -594,6 +616,14 @@ def paddle_campaign_metrics(
             count = sum(t.policy_hits >= k for t in split)
             metrics[f"k{k}_{label}_count"] = count
             metrics[f"k{k}_{label}_survival"] = count / len(split) if split else None
+        # Beside k=2: of the points whose first shot landed in, how many the
+        # opponent ended.
+        failed = [f for f in map(opponent_failed, split) if f is not None]
+        metrics[f"first_in_{label}_count"] = len(failed)
+        metrics[f"opponent_failed_{label}_count"] = sum(failed)
+        metrics[f"opponent_failed_{label}_rate"] = (
+            sum(failed) / len(failed) if failed else None
+        )
     for k in (2, 3):
         rates = [metrics[f"k{k}_{side}_survival"] for side in ("receiving", "serving")]
         metrics[f"k{k}_either_survival"] = max(
@@ -766,6 +796,14 @@ def format_diagnosis(record: Mapping[str, Any]) -> str:
                 rates.append(f"k={k}:{rate:.0%} ({count}/{n})")
             lines.append(
                 f"exchange survival, policy {side} ({n} points): " + "  ".join(rates)
+            )
+        # Records from before this count existed do not have it.
+        landed = m.get(f"first_in_{side}_count")
+        if landed:
+            failed = m[f"opponent_failed_{side}_count"]
+            lines.append(
+                f"opponent failed after the policy's first shot landed in, {side}: "
+                f"{failed / landed:.0%} ({failed}/{landed})"
             )
 
     lines.append(
