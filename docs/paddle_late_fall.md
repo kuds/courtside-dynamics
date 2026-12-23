@@ -5,8 +5,10 @@ be added here.
 
 With the forward limit and a constant learning rate, PPO learns PaddleTennis
 fast, but half of the runs then get worse. With a rate that falls from the
-first step the runs that learn keep improving, but some never get going. Does
-it help to keep the rate for the first million steps and lower it after that?
+first step, two of the four runs that learn clearly improve after 1 million
+steps and none gets clearly worse, but two runs never learn to land a shot.
+Does it help to keep the rate for the first million steps and lower it after
+that?
 
 ## Why
 
@@ -29,24 +31,27 @@ one that falls from the start:
 | falling 5 | 3.13 | 3.58 | 3.85 |
 | falling 6 | 1.34 | 1.88 | 1.44 |
 
-- **Constant: the last 2 million steps bring nothing on average.** Three seeds
-  land more at the end than at 1 million steps and three land fewer. Against
-  serves five of six got worse: on average 71% of first shots land in at 1
-  million steps and 59% at the end.
-- **Falling: four of six learned to land shots, and all four land more at the
-  end than at 1 million steps.**
+- **Constant: the last 2 million steps bring nothing on average.** From 1
+  million steps to the end seeds 1 and 6 improve, seeds 2, 3 and 4 get worse
+  and seed 5 stays the same. Against serves five of six got worse: on average
+  71% of first shots land in at 1 million steps and 59% at the end.
+- **Falling: four of six learned to land shots.** From 1 million steps to the
+  end seeds 4 and 5 clearly improve. Seeds 3 and 6 end about where they were.
 
 The plan was written when seeds 1 to 4 were finished. Three of those four
 constant runs had got worse. Seeds 5 and 6 then landed slightly more at the
 end, which makes the reason for this test weaker. They came in before any
 `late` run started, and changed no rule.
 
-This may be special to the forward limit. Of the six
-[long runs](paddle_long_runs.md) on the version before, with a constant rate,
-five landed more at 3 million steps than at 1 million.
+The [long runs](paddle_long_runs.md) on the version before do not show whether
+this is special to the forward limit. Five of the six landed more at 3 million
+steps than at 1 million, but those five had landed at most 0.48 shots per
+episode at 1 million. The only one that had learned by then fell from 2.42 to
+1.88.
 
-While the runs get worse, the exploration noise shrinks to its floor. The same
-change of the policy then counts for more, so `approx_kl`, the size of an
+The exploration noise shrinks to its floor by about 1.9 million steps and
+stays there. Most of the average drop in landed shots comes after that. The
+same change of the policy then counts for more, so `approx_kl`, the size of an
 update measured against the noise, grows from an average of 0.08 over the
 first third of a run to 0.6 over the last. That is a plausible cause of the
 decline, not a shown one.
@@ -88,12 +93,15 @@ decline, not a shown one.
 **How far to trust it.**
 
 - Without any real difference the first rule names `late` 11% of the time, if
-  every pair is open. With the labels it can be more, perhaps 15-25%: the
-  scores of the `constant` runs are known, and three of them ended low. If
-  that was chance, `late` looks better than it is.
+  every pair is open. With the labels it can be more or less, because the
+  scores of all six `constant` runs are known. Seeds 2, 3 and 4 ended low, so
+  chance beats them more easily, and seeds 1 and 6 ended high.
 - The scores at 1 million steps may be high by chance too. That works against
-  both arms in the second rule. If `plain` is chosen because its runs were
-  high, that works against `late`.
+  both arms in the second rule. With the labels that rule is already decided
+  for `constant`: it lands more at the end in only three of six seeds, so it
+  does not gain. If `late` is not better there, the next runs stop at 983,040
+  steps.
+- If `plain` is chosen because its runs were high, that works against `late`.
 - Six pairs show only a large effect. If `late` really wins 80% of all pairs,
   the first rule finds it 66% of the time.
 

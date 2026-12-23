@@ -2,10 +2,12 @@
 
 Kind: **Measured**, 2026-12-23. The plan was committed before the first run.
 
-**PPO now learns second hits reliably from scratch, but it does not rally
-yet.** With a constant learning rate, all six seeds make a second hit on 10%
-or more of the points they receive. With a rate that falls from the start,
-four of six do. The [results](#results) are below the plan.
+**PPO now makes second hits reliably from scratch, but it still rallies very
+little.** A second hit means that the policy touches the ball a second time in
+a point. The shot need not land. With a constant learning rate, all six seeds
+do this on 10% or more of the points they receive, but two of the six almost
+never land that second shot. With a rate that falls from the start, four of
+six reach 10%. The [results](#results) are below the plan.
 
 The [control test](paddle_control_test.md#results) chose a limit on forward
 speed for the next PaddleTennis version. Seven of eight PPO runs learned to
@@ -14,11 +16,12 @@ None of the eight was finished: the exploration noise was still high when
 they stopped. Two questions follow.
 
 1. Does PPO now learn second hits reliably from scratch? The same test on
-   today's task [failed](paddle_long_runs.md), with three seeds of six.
+   the version before, `paddle-tennis-ground/2`,
+   [failed](paddle_long_runs.md), with three seeds of six.
 2. Does lowering PPO's learning rate during training keep it improving? In
-   those long runs each late update moved the policy about ten times as far as
-   an early one. The averages stopped rising after 2 million steps, and the
-   best early run got worse.
+   those long runs `approx_kl`, a measure of the size of an update, was more
+   than ten times as large late in training as early on. The averages stopped
+   rising after 2 million steps, and the best early run got worse.
 
 ## Plan
 
@@ -64,8 +67,9 @@ rule keeps second hits so that it compares with the long runs.
 first shots in and second hits in both roles, the real noise, and
 `approx_kl`, which measures how far an update moves the policy.
 
-**What this cannot show.** The long runs were on today's ball, court and
-control, so a better result here does not say which of the three helped. Both
+**What this cannot show.** The long runs were on the ball, court and control
+of `paddle-tennis-ground/2` and on other training seeds, so a better result
+here does not say what helped. Both
 arms have the noise floor, so its effect stays unknown.
 
 `tools/paddle_limit_runs.py` runs, scores and reports the jobs. The scripted
@@ -86,16 +90,21 @@ More rally returns, by the pair rule: **NO CLEAR DIFFERENCE**
 - **PPO now learns second hits from scratch, with a constant learning rate.**
   All six seeds pass the bar of 10%, with 15-48%. If each seed had only an
   even chance, at least five of six would pass 11% of the time and all six
-  1.6%. The same test on the version before [failed](paddle_long_runs.md)
-  with three of six. All six already passed at 983,040 steps, with 20-74%.
+  1.6%. All six already passed at 983,040 steps, with 20-74%.
+- **This is no proof that PPO itself learns better than on the version
+  before,** where the same test [failed](paddle_long_runs.md) with three of
+  six. Chance alone would give a gap this large about 9% of the time (Fisher's
+  exact test, one-sided). Second hits also became easier: the scripted player
+  makes them on 92.5% of the points it receives, against 74.2% before.
 - **A learning rate that falls from the start is not reliable.** Seeds 1 and 2
   land almost nothing at any scored step, at most 0.11 shots per episode. With
-  the constant rate both learned.
+  the constant rate both learned, but two seeds are too few to show that the
+  falling rate is the reason.
 - **Neither makes clearly more rally returns.** The constant rate makes more
   in four pairs and the falling rate in one, seed 5. In seed 2 both make none.
 - **By the plan,** the version has a from-scratch baseline, and the learning
   rate stays constant.
-- **It is not a rally yet.** With the constant rate the final policies average
+- **It rallies very little.** With the constant rate the final policies average
   0.47 rally returns per episode, and the scripted player makes 4.45. Two of
   the six make 0.00 and 0.02.
 
@@ -107,22 +116,26 @@ The plan did not set out to test these points.
   steps.** On average 71.1% of first shots land in at 983,040 steps, 64.6% at
   1,966,080 and 58.7% at the end. Five of the six seeds end lower than they
   were at 983,040.
-- **Over all balls there is no clear trend.** Shots landed per episode average
-  2.51, 2.54 and 2.36. Three seeds land more at the end than at 983,040 steps
-  and three land fewer.
-- **With the falling rate, every seed that learned kept a gain.** From 983,040
-  steps to the end, shots landed went from 1.51 to 1.63, 1.97 to 3.25, 3.13 to
-  3.85 and 1.34 to 1.44 in seeds 3 to 6. Seed 6 fell back from 1.88 at
-  1,966,080 steps. [`paddle_late_fall.md`](paddle_late_fall.md) tests a rate
-  that falls only after 983,040 steps.
+- **Over all balls the seeds go different ways.** Shots landed per episode
+  average 2.51, 2.54 and 2.36. From 983,040 steps to the end seeds 1 and 6
+  land more, seeds 2, 3 and 4 land fewer and seed 5 stays the same. Second
+  hits when receiving average 39%, 41% and 32%. The run that rallied most,
+  seed 4, fell from 2.00 rally returns per episode to 0.99.
+- **With the falling rate, two of the four seeds that learned clearly improved
+  after 983,040 steps.** Shots landed went from 1.97 to 3.25 in seed 4 and
+  from 3.13 to 3.85 in seed 5. Seeds 3 and 6 end 0.12 and 0.10 higher, which
+  is within the noise of 100 episodes.
+  [`paddle_late_fall.md`](paddle_late_fall.md) tests a rate that falls only
+  after 983,040 steps.
 - **Some policies never land a ball that the opponent returned.** With the
   constant rate seed 2 lands none and seed 5 almost none, at every scored
   step. With the falling rate the same holds for seeds 3 and 6.
   [`paddle_plain_view.md`](paddle_plain_view.md) follows this up.
-- **"Ten times as far" was too strong.** The plan said that a late update
-  moves the policy about ten times as far as an early one. That holds for
-  `approx_kl`, which measures the move against the noise. `approx_kl` also
-  grows when the noise shrinks and the move stays the same.
+- **A correction to the plan.** It first said that a late update moves the
+  policy about ten times as far as an early one. What grew that much is
+  `approx_kl`. It rises with the square of the move, measured against the
+  noise, so it also grows when only the noise shrinks. The plan above now
+  says so.
 
 ### Every run
 
