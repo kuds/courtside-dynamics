@@ -9,6 +9,12 @@ steps and none gets clearly worse, but two runs never learn to land a shot.
 Does it help to keep the rate for the first million steps and lower it after
 that?
 
+**It beats a constant rate, but does not show that the extra steps are worth
+it.** With the later fall PPO lands more shots than with a constant rate in five
+of six pairs. Only three of the six seeds land more than they did at 1 million
+steps, and the rule needs five, so the next runs stop there. The
+[results](#results) are below the plan.
+
 ## Why
 
 The [limit runs](paddle_limit_runs.md#results) compare a constant rate with
@@ -115,8 +121,8 @@ is `HoldThenFall` in `src/courtside_dynamics/training/schedules.py`.
 
 Run on 2026-12-23 at commit `16e376c`. All six jobs finished, with no crash or
 rerun. The scores at 983,040 steps are equal in both arms, episode by episode.
-The training logs are also equal up to that step, and differ from the first
-update with a lower rate.
+Apart from run times the training logs are equal too, until the first update
+with a lower rate at 991,232 steps.
 
 More shots landed at 3M, by the rule: **LATE**
 
@@ -137,20 +143,29 @@ Shots landed per episode:
 | Average | 2.51 | 2.36 | 2.75 | +0.39 | +0.24 |
 
 - **`late` is better by the first rule.** It lands more in five of the six
-  pairs. Five or more of six happen 11% of the time by chance alone, so this is
-  a lead and not proof.
+  pairs. With six open pairs chance alone does that 11% of the time. Here the
+  `constant` scores were known before, so the true figure can be higher or
+  lower. This is a lead and not proof.
 - **`late` does not gain after 1 million steps by the second rule.** Seeds 1, 3
-  and 6 land clearly more at the end than at 1 million steps. Seeds 2, 4 and 5
-  land slightly less.
+  and 6 land clearly more at the end than at 1 million steps. Seed 2 lands less.
+  Seeds 4 and 5 end slightly lower, close to the noise of 100 episodes.
 - **So the next runs stop at 983,040 steps,** as the plan says. The rate has
   not started to fall by then, so these are runs with a constant rate. A run
   that has a reason to go on lowers its rate after that step.
-- **The later fall mostly prevents the decline.** With a constant rate the
-  average goes from 2.51 to 2.36, and with the later fall to 2.75. Seeds 3 and
-  4 show it best: they lose 0.24 and 0.81 with a constant rate, and with the
-  later fall gain 0.41 and lose 0.15.
-- **It does not teach what a policy has not learned by 1 million steps.** Seeds
-  2 and 5 land no returned ball then, and none at the end.
+- **That is a choice about cost.** It does not show that the policy at 983,040
+  steps is the best one. The final `late` policies land more on average, 2.75
+  against 2.51. The standard error of that gain over the six seeds is 0.18, so
+  they can neither show it nor rule it out.
+- **`late` ends higher partly because less is lost.** Three seeds get worse with
+  a constant rate. With the later fall seed 3 gains 0.41 instead of losing 0.24,
+  seed 4 loses 0.15 instead of 0.81 and seed 2 loses 0.21 instead of 0.38. Seeds
+  1 and 6 improve in both arms, and more with the later fall. The average loss
+  with a constant rate is small next to the spread between seeds (0.15, with a
+  standard error of 0.17), so a general decline is not shown either.
+- **Two seeds never learn to land a returned ball.** Seeds 2 and 5 land none at 1
+  million steps and none at the end. Two seeds are too few to say that a skill
+  missing at 1 million steps cannot come later. Seed 5 still raises its second
+  hits from 28% to 54%.
 
 Reported without a rule, averages of the final policies:
 
@@ -158,9 +173,10 @@ Reported without a rule, averages of the final policies:
   `constant`. `late` is higher in all six pairs, and every seed is above 30%.
 - Rally returns: 0.80 per episode against 0.47. The scripted player makes 4.45.
 - Landed shots from returned balls: 1.44 per episode against 1.12.
-- `approx_kl` stays small once the rate falls. Over the last third of training
-  it averages 0.13 against 0.61. That fits the cause suggested above, but the
-  rate also changes everything else about an update, so it does not prove it.
+- `approx_kl` grows much less once the rate falls. It averages 0.20 over the
+  middle third of training and 0.13 over the last, against 0.33 and 0.60 with a
+  constant rate. That fits the cause suggested above, but the rate also changes
+  everything else about an update, so it does not prove it.
 
 ### Every run
 

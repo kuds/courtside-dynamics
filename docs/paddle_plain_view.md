@@ -156,10 +156,11 @@ At 1,966,080 steps, the step of the verdict:
 - **`plain` fails completely in two seeds.** Seeds 3 and 4 hit 83% and 85% of
   the balls they receive, but no shot lands in. With the labels these are the
   two best seeds.
-- **In the other four pairs `plain` lands more returned balls.** The labels may
-  therefore help PPO to get going and still get in the way later. The plan did
-  not set out to test that, and four pairs picked after the fact are no
-  evidence for it.
+- **In the other four pairs `plain` lands more returned balls.** It is already
+  ahead in them at 983,040 steps. The labels may therefore help PPO to learn
+  the serves and still get in the way on returned balls. The plan did not set
+  out to test that, and four pairs picked after the fact are no evidence for
+  it.
 
 The verdict was first published from copies of the saved policies, about 60
 minutes before the jobs ended. The jobs then scored the same policies again

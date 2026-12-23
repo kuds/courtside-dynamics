@@ -2,8 +2,9 @@
 
 Written for 7 a.m. CST (13:00 UTC). Everything is on the branch
 `claude/loving-fermi-dd8gyk`. Nothing is merged into `main`, and no pull
-request is open. Updated at 15:37 UTC with the last two results: the runs
-without labels and the learning rate that falls later.
+request is open for this branch. Updated at 16:31 UTC with the last two results,
+the runs without labels and the learning rate that falls later, and with
+corrections from a second review.
 
 ## In short
 
@@ -18,19 +19,22 @@ without labels and the learning rate that falls later.
   player lands 4.45.
 - **The new version is finished:** `paddle-tennis-ground/3`, with an even
   bounce, more room behind the baseline and a limit on forward speed. It is on
-  the branch, and the full test suite passed here when I added it.
+  the branch, and the full test suite passes here.
 - **Balls that the opponent returns are the next problem.** Two of the six
-  policies almost never land one, because they hold the paddle still.
+  policies almost never land one. They hold the paddle still when they hit it.
   Hiding the inputs that tell a serve from a return gave no clear improvement,
   so they stay.
-- **Runs can be a third as long.** Neither a constant learning rate nor one that
-  falls after 1 million steps reliably improves play after that point.
+- **The next runs from scratch stop at about 1 million steps,** by a rule set
+  before the test. More training did not reliably improve play, with a constant
+  learning rate or one that falls later. With the later fall three of six seeds
+  did improve a lot, so longer runs may still turn out to be worth it.
 
 ## What needs you
 
 1. **Please push the tag for the old version,** before the branch is merged and
    deleted. GitHub refused it from here (403). Policies trained on the old
-   version work only with that tag.
+   version work only with code from before the change, and the tag keeps that
+   code.
 
    ```
    git fetch origin claude/loving-fermi-dd8gyk
@@ -43,12 +47,16 @@ without labels and the learning rate that falls later.
    yet. You could also start it by hand from the Actions page. The pull request
    would hold every commit since #107, and merging it replaces the old version
    of the task. The last step of the approved plan, pointing the notebooks at
-   the new version, waits for that merge.
+   the new version, waits for that merge. Please merge it with a merge commit,
+   as the earlier ones, and not a squash. The study pages name commits of this
+   branch, and a squash would lose them when the branch is deleted.
 3. **When should the sealed seeds 4100-4199 be used?** These are test episodes
    that no policy has played, kept for one final check. Now that all six runs
    pass the bar on other episodes, a final run with a fixed plan makes sense.
-   It needs new training (see [Limits](#limits-and-problems)). I would first
-   fix early stopping, which can cost such a run its verdict.
+   They already passed it after about 1 million steps, with 20-74%, so it can
+   be that short. It needs new training (see [Limits](#limits-and-problems)).
+   I would run it with last night's tools, which switch early stopping off. In
+   the normal recipe early stopping can still cost such a run its verdict.
 4. **Does a policy that starts as a copy of the scripted player count toward
    the second-hit goal?** This is less pressing now that PPO gets there from
    scratch. I would count only runs from scratch, and use copies as a tool to
@@ -82,8 +90,9 @@ learning rate.
 
 - **Neither rate clearly makes more rally returns,** so the simpler constant
   rate stays.
-- **With the constant rate the last 2 million steps bring nothing on
-  average.** Against serves, five of six seeds even get worse.
+- **With the constant rate the last 2 million steps bring no gain in landed
+  shots on average.** Against serves, five of six seeds get worse. On returned
+  balls two seeds clearly improve and one gets clearly worse.
 - **With the falling rate two seeds never learn to land a shot.** Of the four
   that learn, two clearly improve after 1 million steps and two stay about the
   same.
@@ -132,7 +141,7 @@ steps by the returned balls landed per episode.
 
 Details: [`paddle_plain_view.md`](paddle_plain_view.md).
 
-### A learning rate that falls later: better, but not worth the extra steps
+### A learning rate that falls later: better, but the extra steps are unproven
 
 Six runs repeat the constant-rate runs, and lower the rate to 0 only after the
 first million steps. Up to there both arms are the same runs.
@@ -143,13 +152,15 @@ first million steps. Up to there both arms are the same runs.
 | Falls after 1M | 2.51 | **2.75** |
 
 - **The later fall is better by the rule:** it lands more in five of the six
-  pairs. Chance alone does that 11% of the time.
-- **It still does not pay for the extra steps.** Only three of the six seeds
-  land more at 3 million steps than at 1 million, and the rule needed five.
+  pairs. With six open pairs chance alone does that 11% of the time.
+- **The extra steps have not shown their worth.** Three of the six seeds land
+  clearly more at 3 million steps than at 1 million, and three land a little
+  less. The rule needed five. The average is higher, but six seeds cannot
+  settle that.
 - **The next runs therefore stop at about 1 million steps** (983,040), a third
   of the cost. A run that goes on for a reason should lower its rate.
-- **It does not help a policy that cannot return a ball.** The two seeds that
-  land no returned ball at 1 million steps land none at the end.
+- **Two seeds never learn to land a returned ball.** They land serves, but no
+  returned ball at 1 million steps and none at the end.
 
 Details: [`paddle_late_fall.md`](paddle_late_fall.md).
 
@@ -157,14 +168,15 @@ Details: [`paddle_late_fall.md`](paddle_late_fall.md).
 
 - **New version:** the full test suite passed when I added it to this branch
   (2,719 tests). Two independent reviewers compared it with the trial version
-  used for training. Under the normal rules they found no difference in more
-  than 226,000 recorded steps. One optional rule set, which no run here uses,
+  used for training. Under the normal rules they found no difference in about
+  226,000 recorded steps. One optional rule set, which no run here uses,
   gives the scripted opponent more room.
 - **Studies:** every plan was committed before its first run. Reviewers
   checked both follow-up plans before launch and recomputed the published
   long-run results. They found all numbers right and several sentences too
-  strong, which I corrected. Another reviewer did the same for this report and
-  the first scores of the runs without labels.
+  strong, which I corrected. Another reviewer did the same for the first version
+  of this report. The last two results were checked in the same way after the
+  update: one average was off by 0.01, and I corrected several sentences.
 - **Everything together:** the full suite ran again after the last results, on
   a clean copy of commit `dee5fe9`. 2,750 tests pass and one is skipped, because
   it needs a graphics context. The type and style checks pass too.
@@ -174,11 +186,13 @@ Details: [`paddle_late_fall.md`](paddle_late_fall.md).
 - **Scores do not compare between the two versions of the task.** The ball,
   the court and the control changed together, so the gain cannot be credited
   to one of them.
-- **Last night's policies do not load in the new version.** They were trained on
-  a trial copy that plays the same but has another name, and need commit
-  `eb0d433`. Only their scores are in the repository. The policy files are in
-  this machine's temporary folder and are lost with it, but the same seeds
-  recreate them.
+- **The policies of the control test and the 12 long runs do not load in the new
+  version.** They were trained on a trial copy that plays the same but has
+  another name, and need commit `eb0d433`. The 12 later runs used the new
+  version itself.
+- **Only the scores of last night's runs are in the repository.** The policy
+  files are in this machine's temporary folder and are lost with it, but the
+  same seeds recreate them.
 - **Six seeds find only large effects.** "No clear difference" does not mean
   "no difference".
 - **One CI job may show red, and it does not block the merge.** The job "golden
@@ -193,8 +207,10 @@ Details: [`paddle_late_fall.md`](paddle_late_fall.md).
 
 1. **Merge the branch** once CI passes, then point the notebooks at the new
    version.
-2. **Stop new runs from scratch at about 1 million steps,** and spend the time
-   saved on more seeds.
+2. **Stop new runs with this setup at about 1 million steps,** as the plan
+   decided. I suggest using the time for more seeds when two setups are
+   compared, because six pairs miss many real differences. Longer runs, with a
+   rate that falls late, still make sense for a setup that learns slowly.
 3. **Then work on rallies.** I suggest starting PPO from a copy of the scripted
    player on the new version. On the old version such copies made 2.73 and 3.50
    rally returns per episode, against 0.31 for the best run from scratch. More
