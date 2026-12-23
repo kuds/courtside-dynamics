@@ -165,9 +165,9 @@ Details: [`paddle_late_fall.md`](paddle_late_fall.md).
   long-run results. They found all numbers right and several sentences too
   strong, which I corrected. Another reviewer did the same for this report and
   the first scores of the runs without labels.
-- **Since then** I ran only the tests for tonight's new study tools, and
-  the type and style checks. All pass. The full suite has not run again,
-  because it would have slowed the training.
+- **Everything together:** the full suite ran again after the last results, on
+  a clean copy of commit `dee5fe9`. 2,750 tests pass and one is skipped, because
+  it needs a graphics context. The type and style checks pass too.
 
 ## Limits and problems
 
