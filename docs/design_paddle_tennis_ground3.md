@@ -205,7 +205,8 @@ step 4.
 
 The first use of the finished version is a repeat of the long runs on six new
 seeds, with the same rule: at least 10% second hits when receiving on five of
-six. It needs its own plan.
+six. It needs its own plan. (Done on 2026-12-23, and it
+[passed](paddle_limit_runs.md#results) with six of six.)
 
 ## Risks
 

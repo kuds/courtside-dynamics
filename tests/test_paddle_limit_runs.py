@@ -177,3 +177,17 @@ def test_the_setup_is_the_long_runs():
     assert study.STEPS == long_runs.STEPS == 3_006_464
     assert (study.BAR, study.ENOUGH, study.PAIRS) == (0.10, 5, 5)
     assert Path(study.__file__).with_name("paddle_long_runs.py").is_file()
+
+
+def test_the_published_results_match_their_evidence(capsys):
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    study.main(["report", "--read", str(docs / "paddle_limit_evidence.json")])
+    printed = capsys.readouterr().out
+    assert "INCOMPLETE" not in printed
+    page = (docs / "paddle_limit_runs.md").read_text(encoding="utf-8")
+    rows = [line for line in printed.splitlines() if line.startswith("| ")]
+    # Two tables per arm, the second with the scripted player, then the rules.
+    assert len(rows) == 2 * (1 + 6 + 1 + 7) + 3
+    assert [row for row in rows if row not in page] == []
+    # The page gives the verdict in its own words around the same line.
+    assert printed.splitlines()[-1] in page

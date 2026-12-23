@@ -4,15 +4,14 @@ Kind: **Plan**, 2026-12-23, committed before the first run. The results will
 be added here.
 
 With the forward limit and a constant learning rate, PPO learns PaddleTennis
-fast, but most runs then get worse. With a rate that falls from the first step
-the runs that learn keep improving, but some never get going. Does it help to
-keep the rate for the first million steps and lower it after that?
+fast, but half of the runs then get worse. With a rate that falls from the
+first step the runs that learn keep improving, but some never get going. Does
+it help to keep the rate for the first million steps and lower it after that?
 
 ## Why
 
-The [limit runs](paddle_limit_runs.md) compare a constant rate with one that
-falls from the start. When this was written, seeds 1 to 4 of the six were
-finished:
+The [limit runs](paddle_limit_runs.md#results) compare a constant rate with
+one that falls from the start:
 
 | Shots landed per episode | 1M | 2M | 3M |
 |---|---|---|---|
@@ -20,20 +19,27 @@ finished:
 | constant 2 | 1.53 | 1.17 | 1.15 |
 | constant 3 | 3.32 | 3.19 | 3.08 |
 | constant 4 | 4.02 | 3.89 | 3.21 |
-| **constant, average** | 2.80 | 2.76 | 2.49 |
+| constant 5 | 1.82 | 1.93 | 1.85 |
+| constant 6 | 2.08 | 2.25 | 2.37 |
+| **constant, average** | 2.51 | 2.54 | 2.36 |
 | falling 1 | 0.11 | 0.06 | 0.02 |
 | falling 2 | 0.00 | 0.00 | 0.00 |
 | falling 3 | 1.51 | 1.67 | 1.63 |
 | falling 4 | 1.97 | 2.74 | 3.25 |
+| falling 5 | 3.13 | 3.58 | 3.85 |
+| falling 6 | 1.34 | 1.88 | 1.44 |
 
-- **Constant: three of four landed fewer shots at 3 million steps than at 1
-  million.** Seed 1 landed more, because it learned to return after its own
-  serve. Seed 4 makes up most of the average drop. Against serves all four
-  got worse: the share of first shots that land in fell from 78% to 56%, 61%
-  to 42%, 69% to 56% and 83% to 74%.
-- **Falling: two of four learned to land shots at all.** Against serves those
-  two improved at every scored step, from 61% to 71% and from 63% to 80%.
-  Seed 3 still lands almost no returned ball.
+- **Constant: the last 2 million steps bring nothing on average.** Three seeds
+  land more at the end than at 1 million steps and three land fewer. Against
+  serves five of six got worse: on average 71% of first shots land in at 1
+  million steps and 59% at the end.
+- **Falling: four of six learned to land shots, and all four land more at the
+  end than at 1 million steps.**
+
+The plan was written when seeds 1 to 4 were finished. Three of those four
+constant runs had got worse. Seeds 5 and 6 then landed slightly more at the
+end, which makes the reason for this test weaker. They came in before any
+`late` run started, and changed no rule.
 
 This may be special to the forward limit. Of the six
 [long runs](paddle_long_runs.md) on the version before, with a constant rate,
@@ -82,9 +88,9 @@ decline, not a shown one.
 **How far to trust it.**
 
 - Without any real difference the first rule names `late` 11% of the time, if
-  every pair is open. With the labels it is more, perhaps 15-25%: the final
-  scores of four `constant` runs were known when this was written, and three
-  of them had ended low. If that was chance, `late` looks better than it is.
+  every pair is open. With the labels it can be more, perhaps 15-25%: the
+  scores of the `constant` runs are known, and three of them ended low. If
+  that was chance, `late` looks better than it is.
 - The scores at 1 million steps may be high by chance too. That works against
   both arms in the second rule. If `plain` is chosen because its runs were
   high, that works against `late`.
