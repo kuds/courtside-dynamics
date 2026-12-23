@@ -1864,12 +1864,12 @@ def test_rescore_notebook_is_clean_and_code_cells_compile() -> None:
         compile(source, f"{RESCORE_NOTEBOOK}:{cell['id']}", "exec")
 
 
-def test_rescore_notebook_defaults_to_v4_beside_the_runs_folder() -> None:
+def test_rescore_notebook_defaults_to_v5_beside_the_runs_folder() -> None:
     """Score every matching checkpoint on CPU, outside training_runs/."""
     cells = _rescore_cells()
     settings = cells["rs-settings"]
     for line in (
-        'PROTOCOL_ID = "paddle-npoint@v4"',
+        'PROTOCOL_ID = "paddle-npoint@v5"',
         "RUN_IDS = None",
         'SERIES = "checkpoints"',
         "QUICK = False",
@@ -1952,12 +1952,6 @@ def _tree_digest(root: Path) -> dict[str, str]:
     }
 
 
-_NOTEBOOK_PROTOCOL = (
-    'PROTOCOL_ID = "paddle-npoint@v4"',
-    'PROTOCOL_ID = "paddle-npoint@v5"',
-)
-
-
 def _exec_rescore_notebook(
     namespace: dict[str, Any],
     cells: tuple[str, ...] = _RESCORE_CELLS,
@@ -1973,9 +1967,7 @@ def _exec_rescore_notebook(
             source = f"\n{source}\n".replace("\nUSE_DRIVE = True\n", "\nUSE_DRIVE = False\n")
             # This fixture explicitly exercises unsealed August checkpoints.
             source = source.replace("ALLOW_LEGACY = False", "ALLOW_LEGACY = True")
-            # The notebook's protocol belongs to its pinned REPO_REF. This
-            # package has the next one, which a later pin brings along.
-            for old, new in (_NOTEBOOK_PROTOCOL, *settings):
+            for old, new in settings:
                 assert source.count(f"\n{old}\n") == 1, old
                 source = source.replace(f"\n{old}\n", f"\n{new}\n")
         if cell_id == "rs-protocol":

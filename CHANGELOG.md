@@ -53,6 +53,9 @@ policies. Rebuild normalization statistics on the new task.
     `tests/golden/env_digests.json`. The other cases there and the recipe
     snapshot are unchanged. The known drift of the `ubuntu-latest` check
     in CI is a new list of three cases.
+  - The four training and re-scoring notebooks pin `REPO_REF` to `2c41fc4`,
+    which has this version. `notebooks/rescore_runs.ipynb` scores under
+    `paddle-npoint@v5` and says how to score older runs.
   - [The control test](docs/paddle_control_test.md) chose the forward limit,
     and [the plan](docs/design_paddle_tennis_ground3.md) has the reasons for
     the rest.

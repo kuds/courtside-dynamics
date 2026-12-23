@@ -6,6 +6,9 @@ request is open for this branch. Updated at 16:31 UTC with the last two results,
 the runs without labels and the learning rate that falls later, and with
 corrections from a second review.
 
+**Later the same day** the branch was merged as #108, and the notebooks then
+moved to the new version. The rest of this page is as it was before that.
+
 ## In short
 
 - **PPO now makes second hits reliably from scratch.** A second hit means that
