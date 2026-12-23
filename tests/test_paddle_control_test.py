@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -169,3 +170,15 @@ def test_jobs_from_two_revisions_are_refused(tmp_path):
     )
     with pytest.raises(ValueError, match="mixed"):
         study.collect(tmp_path)
+
+
+def test_the_published_results_match_their_evidence(capsys):
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    study.main(["report", "--read", str(docs / "paddle_control_evidence.json")])
+    printed = capsys.readouterr().out
+    assert "Control to ship: **limit**" in printed
+    page = (docs / "paddle_control_test.md").read_text(encoding="utf-8")
+    rows = [line for line in printed.splitlines() if line.startswith("| ")]
+    # Two tables per control, then the learned runs.
+    assert len(rows) == 3 * (1 + 8 + 1 + 1 + 8) + 4
+    assert [row for row in rows if row not in page] == []

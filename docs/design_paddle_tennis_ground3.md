@@ -1,10 +1,10 @@
 # PaddleTennis: plan for the next task version
 
 Kind: **Approved plan**, 2026-12-23, written against `42c0a15` and approved
-the same day. Steps 1 and 2 are done. The commit for the tag is `a614266`.
-Today's task has not changed yet: the three controls stand beside it in
-`courtside_dynamics.envs._paddle_trials` until the
-[control test](paddle_control_test.md) has chosen one.
+the same day. Steps 1 to 3 are done. The commit for the tag is `a614266`.
+The [control test](paddle_control_test.md#results) chose the forward limit.
+Seven of eight runs learned with it, against two with today's control and
+four with the speed command. Step 4 has not replaced today's task yet.
 
 The new version, `paddle-tennis-ground/3`, would replace today's
 `paddle-tennis-ground/2`. M1 to M6 are the gaps listed in the
