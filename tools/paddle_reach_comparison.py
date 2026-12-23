@@ -30,9 +30,8 @@ import numpy as np
 
 from courtside_dynamics.envs._paddle_court import scripted_ground_opponent
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
-from courtside_dynamics.experiments import records
+from courtside_dynamics.experiments import paddle_ground2, records
 from courtside_dynamics.experiments.harness import run_artifacts
-from courtside_dynamics.experiments.protocols import get_protocol
 from courtside_dynamics.recipes import RECIPES, build_train_config, make_env_fn
 from courtside_dynamics.seed_ledger import REACH_COMPARISON, validate_seed_range
 from courtside_dynamics.training import TrainConfig, train
@@ -113,7 +112,7 @@ def score(
     """
     start, last = seeds
     validate_seed_range(start, last - start + 1, allow=(seeds,))
-    env = PaddleTennisEnv(**get_protocol("paddle-npoint@v4").env_kwargs)
+    env = PaddleTennisEnv(**paddle_ground2.EVALUATION_ENV)
     episodes = []
     try:
         for index, seed in enumerate(range(start, last + 1)):
@@ -142,7 +141,10 @@ def score(
 
 def run(root: Path, job: str) -> None:
     """Train and score one job, writing ``DIR/JOB/score.json`` last."""
-    problem = checkout_package_mismatch(Path(__file__).resolve().parents[1])
+    problem = (
+        checkout_package_mismatch(Path(__file__).resolve().parents[1])
+        or paddle_ground2.task_problem()
+    )
     if problem or _git_dirty() is not False:
         raise SystemExit(problem or "commit the code before running a job")
     folder = root / job

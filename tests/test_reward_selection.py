@@ -7,10 +7,9 @@ import pytest
 
 from courtside_dynamics.digests import PADDLE_TENNIS_REWARD_INFO_KEYS
 from courtside_dynamics.experiments import records, reward_selection
-from courtside_dynamics.experiments.protocols import get_protocol
+from courtside_dynamics.experiments.paddle_ground2 import SELECTION_RULE as RULE
 
 EVIDENCE = Path(__file__).resolve().parents[1] / "docs" / "paddle_serve_evidence"
-RULE = get_protocol("paddle-npoint@v4").selection_rule()
 
 
 def _example():

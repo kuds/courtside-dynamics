@@ -203,3 +203,15 @@ def tiny_paddle_config(algo: str, log_dir: Path) -> TrainConfig:
         model_kwargs=model_kwargs,
         **extra,
     )
+
+
+def retire_paddle_ground2(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Move PaddleTennis to its next version and remove the v4 protocols."""
+    from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
+    from courtside_dynamics.experiments import protocols
+
+    monkeypatch.setattr(PaddleTennisEnv, "task_id", "paddle-tennis-ground/3")
+    monkeypatch.setitem(protocols.RECIPE_PROTOCOLS, "PaddleTennis", "paddle-npoint@v5")
+    for name in ("paddle-npoint@v4", "paddle-shaped@v4"):
+        monkeypatch.delitem(protocols._LITERAL, name, raising=False)
+        monkeypatch.delitem(protocols._CACHE, name, raising=False)

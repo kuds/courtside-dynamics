@@ -15,6 +15,7 @@ from courtside_dynamics.experiments.reward_probe import (
     ppo_discount,
 )
 from courtside_dynamics.seed_ledger import ReservedSeedError
+from tests._helpers import retire_paddle_ground2
 
 
 @pytest.mark.parametrize("server", [A, B])
@@ -94,6 +95,10 @@ def test_small_cli_runs_and_recounts_fresh_and_continuous_points(
     assert sum(side["partial"] for side in totals.values()) == 1
     assert sum(side["task"] for side in totals.values()) == wait["means"]["task"]
     cli.main([str(output), "--recount"])
+    assert report == json.loads(capsys.readouterr().out)
+    with monkeypatch.context() as patch:
+        retire_paddle_ground2(patch)
+        cli.main([str(output), "--recount"])
     assert report == json.loads(capsys.readouterr().out)
     with pytest.raises(FileExistsError):
         cli.main([str(output)])

@@ -14,8 +14,8 @@ from typing import Any
 
 from courtside_dynamics.digests import PADDLE_TENNIS_REWARD_INFO_KEYS
 from courtside_dynamics.experiments import records
+from courtside_dynamics.experiments.paddle_ground2 import FINGERPRINTS, SELECTION_RULE
 from courtside_dynamics.experiments.pilot_analysis import BUDGET, EVAL_FREQ
-from courtside_dynamics.experiments.protocols import get_protocol
 from courtside_dynamics.experiments.select import (
     SELECTION_RULE_VERSION,
     Decision,
@@ -171,12 +171,11 @@ def verified_histories(
     frozen = records.read_json_object(evidence / "plan.json")
     plan = frozen["registration"]
     report = records.read_json_object(evidence / "report.json")
-    protocol = get_protocol("paddle-npoint@v4")
     if (
         records.canonical_sha256(plan) != frozen["sha256"]
         or frozen["sha256"] != report["plan_sha256"]
         or plan["selection_rule_version"] != SELECTION_RULE_VERSION
-        or plan["protocol_fingerprint"] != protocol.fingerprint
+        or plan["protocol_fingerprint"] != FINGERPRINTS["paddle-npoint@v4"]
         or report["decision"] != "COMPLETE"
         or set(report["jobs"]) != set(JOBS)
     ):
@@ -199,7 +198,7 @@ def verified_histories(
             raise ValueError(f"unexpected selection plan for {name}")
         history = _evaluations(_sealed(root / name / "train", entries, _CSV))
         rows = trace["measurements"]
-        audit = _audit_job(job, rows, history, protocol.selection_rule())
+        audit = _audit_job(job, rows, history, SELECTION_RULE)
         results[name] = ServeHistory(rows, history, audit)
     return results
 

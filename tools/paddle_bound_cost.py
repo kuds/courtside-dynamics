@@ -37,7 +37,7 @@ import numpy as np
 
 from courtside_dynamics.callbacks import ActionBoundCostCallback
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
-from courtside_dynamics.experiments import records
+from courtside_dynamics.experiments import paddle_ground2, records
 from courtside_dynamics.experiments.harness import run_artifacts
 from courtside_dynamics.numerics import cpu_numerics_problem
 from courtside_dynamics.seed_ledger import BOUND_COST
@@ -169,6 +169,7 @@ def run(root: Path, job: str, long: Path) -> None:
     """Train and score one job, writing ``DIR/JOB/score.json`` last."""
     problem = (
         checkout_package_mismatch(Path(__file__).resolve().parents[1])
+        or paddle_ground2.task_problem()
         # As in the long runs. Lost if anything loads torch before the package.
         or cpu_numerics_problem()
     )

@@ -8,7 +8,7 @@ from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from pathlib import Path
 
-from courtside_dynamics.experiments import records
+from courtside_dynamics.experiments import paddle_ground2, records
 from courtside_dynamics.experiments.protocols import get_protocol
 from courtside_dynamics.experiments.reward_analysis import first_shots, fixed_horizon
 from courtside_dynamics.experiments.reward_controls import CONTROLS
@@ -66,6 +66,8 @@ def summarize(batches: dict[str, list[Row]], gamma: float) -> Row:
 
 def run(directory: Path, *, workers: int, study: Path | None) -> Row:
     """Collect a full run in a new directory. Never replace an earlier measurement."""
+    if problem := paddle_ground2.task_problem():
+        raise ValueError(problem)
     selection = audit_selection(study) if study is not None else None
     gamma = ppo_discount()
     directory.mkdir(parents=True, exist_ok=False)
@@ -98,8 +100,7 @@ def recount(directory: Path, study: Path | None) -> Row:
     check_equal(records.sha256_file(data), report["controls_sha256"], "control digest")
     check_equal(report["seeds"], list(SEEDS), "calibration seeds")
     check_equal(report["gamma"], ppo_discount(), "PPO discount")
-    for name in TASK, SHAPED:
-        check_equal(get_protocol(name).fingerprint, report["protocols"][name], name)
+    check_equal(report["protocols"], paddle_ground2.FINGERPRINTS, "protocols")
     result = summarize(records.read_json_object(data), report["gamma"])
     if report["selection"] is not None:
         if study is None:

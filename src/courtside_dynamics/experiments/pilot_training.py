@@ -17,7 +17,7 @@ from gymnasium import Wrapper
 from stable_baselines3.common.callbacks import BaseCallback
 
 from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-from courtside_dynamics.experiments import pilot_analysis, records
+from courtside_dynamics.experiments import paddle_ground2, pilot_analysis, records
 from courtside_dynamics.experiments.harness import run_artifacts
 from courtside_dynamics.experiments.pilot_analysis import (
     BENCHMARK,
@@ -163,7 +163,13 @@ def job_profile(cfg: TrainConfig) -> dict[str, Any]:
 
 
 def ppo_registration() -> dict[str, Any]:
-    """Pin the corrected task, protocol, software and host for CPU PPO."""
+    """Pin the corrected task, protocol, software and host for CPU PPO.
+
+    Every study that trains or replays these policies calls this before
+    its first episode, so all of them stop here once the task moves on.
+    """
+    if problem := paddle_ground2.task_problem():
+        raise ValueError(problem)
     cfg = build_job(JOBS[1], Path("."))
     profile = job_profile(cfg)
     protocol = from_train_config(cfg, id="pilot")

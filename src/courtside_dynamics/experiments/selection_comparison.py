@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 from courtside_dynamics.experiments import pilot_training
-from courtside_dynamics.experiments.protocols import get_protocol
+from courtside_dynamics.experiments.paddle_ground2 import SELECTION_RULE
 from courtside_dynamics.experiments.reward_selection import ServeHistory
 from courtside_dynamics.experiments.select import (
     Decision,
@@ -22,11 +22,10 @@ Row = dict[str, Any]
 
 def rules() -> dict[str, SelectionRule]:
     """Change only the last metric, retaining its 0.25 per-episode tolerance."""
-    original = get_protocol("paddle-npoint@v4").selection_rule()
-    if original.keys != pilot_training.KEYS or not original.confirm:
+    if SELECTION_RULE.keys != pilot_training.KEYS or not SELECTION_RULE.confirm:
         raise ValueError("expected paired v4 selection")
-    alternate = replace(original, keys=(*original.keys[:-1], CREDIT_A))
-    return {"reward": original, "returns": alternate}
+    alternate = replace(SELECTION_RULE, keys=(*SELECTION_RULE.keys[:-1], CREDIT_A))
+    return {"reward": SELECTION_RULE, "returns": alternate}
 
 
 def _metrics(batch: Batch) -> Batch:

@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from courtside_dynamics.experiments.protocols import get_protocol
+from courtside_dynamics.experiments.paddle_ground2 import SELECTION_RULE
 from courtside_dynamics.experiments.selection_comparison import (
     compare_rules,
     rules,
@@ -46,7 +46,7 @@ def _inputs(standards, original_confirmations):
 
 
 def test_only_the_final_key_changes():
-    baseline = get_protocol("paddle-npoint@v4").selection_rule()
+    baseline = SELECTION_RULE
     assert baseline.confirm and baseline.min_deltas[-1] == 0.25
     assert rules() == {
         "reward": baseline,
