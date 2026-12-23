@@ -5,20 +5,24 @@ be added here.
 
 PPO lands far fewer of the balls that the opponent returns than of its
 serves. In the [control test](paddle_control_test.md#results) two thirds of
-the finished points of the learned runs ended on a returned ball. Does PPO
-do better if it cannot tell the two apart?
+the finished points of the learned runs ended on a returned ball. The
+observation labels the two kinds of ball. Does PPO do better without these
+labels?
 
 ## Why the labels are suspected
 
-**The balls are much alike.** Over six trained policies, the ball bounces a
-median 4.4 m from the net after a serve and 4.7 m after a return, at 8.3
-and 8.8 m/s. The main difference is width. One return in ten lands more than
-2.4 m from the middle, and one serve in ten more than 0.6 m.
+**The balls travel much alike.** Over the six policies in the table below,
+the ball bounces a median 4.4 m from the net after a serve and 4.7 m after a
+return, at 10.2 and 10.5 m/s. Two things differ. Returns are wider: one in
+ten lands more than 2.4 m from the middle, against 0.6 m for serves. And
+returns spin before the bounce, at about 17-60 rad/s. Serves do not.
 
 **The observation labels them.** Ten of its 48 values say in which phase the
 rally is, who served, whether the serve or the return has crossed the net,
 how long the rally is and whether the opponent just touched the ball. Until
-the bounce they differ between a serve and a return.
+the bounce the phase and crossing flags differ between a serve and a return.
+The rally count still differs after it, and so does who served, in points
+that the policy served.
 
 **Some policies follow the label.** Trained policies played 30 episodes
 twice on the same scratch seeds. The second time, a returned ball carried
@@ -38,52 +42,79 @@ Two policies never land a returned ball and start to when only the label
 changes. Two do about the same, one does better and one worse. So the label
 explains part of the gap in some runs. This test cannot say what training
 without the labels does, because a trained policy has built its positioning
-around them. The scripted player does not use these flags.
+around them.
 
-The test ran on seeds 77500000-77500029 with scratch scripts, on the trial of
-the task at `eb0d433`.
+Changing only who served and the rally count was tried on the two policies
+at 3M steps. It gave 12% of 101 for `constant` 1 and 18% of 97 for
+`constant` 2, much like all the flags together.
+
+Only balls that bounced in are counted, without those cut off by the end of
+an episode. A ball that the policy touched before the bounce, which is a
+fault, is missing. That happened mainly to seed 2 with serve labels, where
+counting them would give about 48%. The test ran on seeds
+77500000-77500029 with scratch scripts, on the trial of the task at
+`eb0d433`.
 
 ## Plan
 
 - **View.** `PlainViewEnv` in
   `src/courtside_dynamics/envs/_paddle_plain_view.py` sets the ten values to
-  0 for the policy. Three flags stay: whether the ball is the policy's to
-  return, whether it is on its side, and how often it has bounced. The
-  scripted player uses only these three besides the physics. The game, the
-  rules, the reward and the opponent do not change.
+  0 for the policy. Among the values that stay are the three that the rules
+  need: whether the ball is the policy's to return, whether it is on its
+  side, and how often it has bounced. The scripted player uses only these
+  three besides the physics. The time left and the contacts of the policy's
+  paddle, the court and the net stay too. The game, the rules, the reward and
+  the opponent do not change.
 - **Arms.** `plain` trains on this view. `flags` is the `constant` arm of the
-  [limit runs](paddle_limit_runs.md), which is not trained again. Its runs
-  saved a policy at the step compared here.
+  [limit runs](paddle_limit_runs.md), which is not trained again. Two of its
+  six runs are finished, two are training and two have not started. Each
+  saves a policy at the step compared here.
 - **Setup.** That of `constant`: the same six training seeds, tuned PPO from
-  scratch, the same reward and noise floor. Only the view differs. That makes
-  six runs.
+  scratch, the same reward, and a floor of 0.2 under the spread of PPO's
+  exploration noise. Only the view differs. That makes six new runs.
 - **Budget.** 1,966,080 steps, because there is no time for 3 million tonight.
   The first two `constant` runs reached the noise floor before that step.
 - **Scoring.** The policies saved at 983,040 and 1,966,080 steps, just before
   that step's update, as in the other arm. Each plays the 100 episodes that
-  the `constant` policies played, on seeds 83000000-83000099, with shaping
-  and noise off. The verdict uses only the later policy.
-- **Rule.** An arm is *better* if it makes more rally returns per episode than
-  the other in at least five of the six pairs of runs with the same seed. A
-  tie counts for neither. Otherwise there is no clear difference.
+  the `constant` policies played, on seeds 83000000-83000099, with only the
+  task's own reward and without noise. The verdict uses only the later policy.
+- **Measure.** Returned balls landed per episode: the shots that the policy
+  lands on a ball that the opponent returned, so not on its serve.
+- **Rule.** An arm is *better* if it has more of them than the other in at
+  least five of the six pairs of runs with the same seed. A tie counts for
+  neither. Otherwise there is no clear difference.
 - **What it decides.** If `plain` is better, the next runs use it, and it is
   proposed as the observation of the task. Otherwise the observation stays.
 - **Failed jobs.** A job that crashes or is interrupted starts again from
   scratch with the same seed, and the rerun is noted here. No run is replaced
-  because of its score. No verdict is given before all six are scored.
+  because of its score. No verdict is given before all six runs of both arms
+  are scored.
 
-**How far to trust it.** Without any real difference, the rule still names
-`plain` 11% of the time, and `flags` as often. Six pairs find only a large
-effect. The scores of `constant` seeds 1 and 2 were known when this was
-written. The other four pairs were not.
+**How far to trust it.** With six open pairs and no real difference, the rule
+would name each arm at most 11% of the time. But the scores of `constant` 1
+and 2 were known when this was written: 1.40 and 0.00. `flags` cannot win the
+second pair. Chance therefore names `plain` more often, up to 19% of the
+time, and `flags` about 3-5%. Six pairs find only a large effect.
 
-**Also reported, without a rule:** A's returns per episode, second hits, the
-real noise, and the share of first shots that land in for served and for
-returned balls. The first ball that the policy meets after its own serve is
-always a returned one, so the scores already have both.
+**Also reported, without a rule:**
 
-**What this cannot show.** If `plain` helps, it does not say which of the ten
-values was in the way. The rally count is a candidate of its own, because it
-is not scaled and grows with the rally.
+- rally returns, the measure of the limit runs: shots that the policy lands
+  after its first one in the same point. They leave out the first ball after
+  its own serve, which is a returned one, so they do not decide here;
+- the share of points on which the policy's first shot lands in, against a
+  serve and after its own serve;
+- second hits: points in which it touches the ball a second time when it
+  receives;
+- the measured exploration noise.
+
+**What this cannot show.** The spin and the opponent's position still tell
+the two kinds of ball apart, so this tests the labels and not whether PPO can
+tell the difference. If `plain` helps, it does not say which of the ten
+values was in the way. Who served and the rally count are the first
+candidates. The count is also not scaled and grows with the rally.
 
 `tools/paddle_plain_view.py` runs, scores and reports the jobs.
+
+**Changed before the first run.** The first version of this plan, at
+`b552529`, decided by rally returns. A review pointed out that they skip the
+first returned ball, so the measure changed. The rule stayed the same.

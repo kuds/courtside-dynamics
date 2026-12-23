@@ -138,24 +138,23 @@ def test_the_rule(flags, plain, expected):
     assert study.better({"flags": flags, "plain": plain}) == expected
 
 
-def _scored(rallies):
+def _scored(landed):
     row = {
-        "returns": 1,
-        "rally_returns": rallies,
+        "returns": 5 + landed,
+        "rally_returns": 0,
         "receiving": [20, 20, 10, 5, 2],
         "serving": [20, 20, 10, 4, 0],
     }
     return {"seed_start": 83_000_000, "episodes": [row]}
 
 
-def _job(job, rallies, sha="a", steps=study.SCORED):
+def _job(job, landed, sha="a", steps=study.SCORED):
     return {
         "schema": study.SCHEMA,
         "job": job,
         "git": {"sha": sha, "dirty": False},
         "noise": {str(step): 0.25 for step in steps},
-        "updates": {"approx_kl": [0.1] * 3, "clip_fraction": [0.4] * 3},
-        "scores": {str(step): _scored(rallies) for step in steps},
+        "scores": {str(step): _scored(landed) for step in steps},
     }
 
 
@@ -177,9 +176,19 @@ def test_the_report_compares_the_policies_at_the_same_step(tmp_path):
     assert "**INCOMPLETE**" in study.report(study.collect(tmp_path), other)
     _save(tmp_path, _job(last, 0))
     text = study.report(json.loads(json.dumps(study.collect(tmp_path))), other)
-    assert "| flags | 1.00 | 1.00 | 25.0% | 20.0% | 10.0% |" in text
-    assert "| plain | 1.67 | 1.00 | 25.0% | 20.0% | 10.0% |" in text
-    assert "More rally returns, by the pair rule: **PLAIN**" in text
+    assert "| flags | 1.00 | 0.00 | 25.0% | 20.0% | 10.0% |" in text
+    assert "| plain | 1.67 | 0.00 | 25.0% | 20.0% | 10.0% |" in text
+    assert "More returned balls landed, by the pair rule: **PLAIN**" in text
+
+
+def test_returned_balls_are_counted_the_same_from_pooled_scores():
+    """1.17 returns a game over 100 games, 117 of them against serves, is none."""
+    row = {"returns": 1.17, "receiving": [300, 200, 150, 117, 0]}
+    assert study.returned_landed({"episodes": [row], "pooled": 100}) == 0.0
+    row = {"returns": 1.18, "receiving": [300, 200, 150, 117, 0]}
+    assert study.returned_landed({"episodes": [row], "pooled": 100}) == 0.01
+    rows = [{"returns": n, "receiving": [3, 3, 2, 1, 0]} for n in (1, 2, 4)]
+    assert study.returned_landed({"episodes": rows}) == pytest.approx(4 / 3)
 
 
 def test_jobs_from_two_revisions_are_refused(tmp_path):

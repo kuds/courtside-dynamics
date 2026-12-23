@@ -1,4 +1,4 @@
-"""Train PaddleTennis PPO without the flags that tell a serve from a return.
+"""Train PaddleTennis PPO without the values that label a serve or a return.
 
 The plan, its decision rule and the results are in docs/paddle_plain_view.md.
 Every job repeats a ``constant`` run of tools/paddle_limit_runs.py, with the
@@ -39,7 +39,8 @@ from courtside_dynamics.numerics import cpu_numerics_problem
 from courtside_dynamics.seed_ledger import LIMIT_RUNS
 from courtside_dynamics.training import TrainConfig, train
 from courtside_dynamics.training.algos import CheckpointPolicy
-from courtside_dynamics.training.artifacts import _git_dirty, _git_sha
+from courtside_dynamics.training.artifacts import _git_dirty
+from courtside_dynamics.training.paddle_diagnosis import EpisodeTrace
 
 try:
     from tools import paddle_control_test as control
@@ -77,11 +78,31 @@ def config(job: str, directory: Path) -> TrainConfig:
 
 
 def score(model: Path) -> dict[str, Any]:
-    """The same 100 episodes that the ``constant`` policies played."""
+    """The same 100 episodes that the ``constant`` policies played.
+
+    The commands that ``Watched`` reads from the trace are left out, because
+    the trace has the full observation and this policy never saw it.
+    """
     policy = control.Watched(
         CheckpointPolicy(records.resolve_checkpoint(model), PlainViewEnv, algo="PPO")
     )
-    return reach.score(policy, LIMIT_RUNS, more=policy.read, env_class=PlainViewEnv)
+
+    def more(points: list[EpisodeTrace]) -> dict[str, Any]:
+        return {k: v for k, v in policy.read(points).items() if k != "commands"}
+
+    return reach.score(policy, LIMIT_RUNS, more=more, env_class=PlainViewEnv)
+
+
+def returned_landed(scored: Mapping[str, Any]) -> float:
+    """Shots per episode that land in from a ball the opponent returned.
+
+    They are all landed shots but the first ones against a serve. Whole
+    numbers are subtracted, so that rounding never breaks a tie.
+    """
+    episodes = scored["episodes"]
+    each = scored.get("pooled", len(episodes)) / len(episodes)
+    landed = sum(round(e["returns"] * each) - e["receiving"][3] for e in episodes)
+    return landed / (each * len(episodes))
 
 
 def noise(directory: Path) -> dict[str, float]:
@@ -118,10 +139,9 @@ def run(root: Path, job: str) -> None:
     result = {
         "schema": SCHEMA,
         "job": job,
-        "git": {"sha": _git_sha(), "dirty": False},
+        "git": record["git"],
         "seed": record["seeds"]["requested"]["seed"],
         "noise": noise(directory),
-        "updates": limit.updates(directory),
         "scores": {str(step): score(saved[step]) for step in SCORED},
     }
     records.write_json_atomic(folder / "score.json", result)
@@ -143,11 +163,14 @@ def collect(root: Path) -> dict[str, Any]:
     return {"schema": SCHEMA, "steps": STEPS, "jobs": jobs}
 
 
-def better(rallies: Mapping[str, Sequence[float]]) -> str:
-    """The rule: which view rallies more, seed by seed. A tie counts for neither."""
-    if any(len(rallies[arm]) < len(limit.SEEDS) for arm in ARMS):
+def better(landed: Mapping[str, Sequence[float]]) -> str:
+    """The rule: which view lands more returned balls, seed by seed.
+
+    A tie counts for neither.
+    """
+    if any(len(landed[arm]) < len(limit.SEEDS) for arm in ARMS):
         return "INCOMPLETE"
-    pairs = list(zip(rallies[FLAGS], rallies[PLAIN], strict=True))
+    pairs = list(zip(landed[FLAGS], landed[PLAIN], strict=True))
     if sum(plain > flags for flags, plain in pairs) >= PAIRS:
         return "PLAIN"
     if sum(flags > plain for flags, plain in pairs) >= PAIRS:
@@ -172,15 +195,17 @@ def report(evidence: Mapping[str, Any], flags: Mapping[str, Any]) -> str:
         lines += [
             f"**{arm}**",
             "",
-            "| Seed | Rally returns: 1M | 2M | A's returns: 1M | 2M | First shot in, "
-            "served balls: 1M | 2M | First shot in, returned balls: 1M | 2M | Second "
-            "hit, receiving: 1M | 2M | Real noise: 1M | 2M |",
+            "| Seed | Returned balls landed per episode: 1M | 2M | Rally returns: 1M "
+            "| 2M | First shot in, against a serve: 1M | 2M | First shot in, after "
+            "its own serve: 1M | 2M | Second hit, receiving: 1M | 2M | Real noise: "
+            "1M | 2M |",
             "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for number, job in runs:
-            rates = [reach.rates(job["scores"][str(step)]) for step in SCORED]
+            scores = [job["scores"][str(step)] for step in SCORED]
+            rates = [reach.rates(s) | {"landed": returned_landed(s)} for s in scores]
             ends[arm].append(rates[-1])
-            cells = [f"{r[k]:.2f}" for k in ("rally_returns", "returns") for r in rates]
+            cells = [f"{r[k]:.2f}" for k in ("landed", "rally_returns") for r in rates]
             cells += [
                 f"{r[k]:.1%}"
                 for k in ("receiving_landed", "serving_landed", "receiving_k2")
@@ -190,20 +215,21 @@ def report(evidence: Mapping[str, Any], flags: Mapping[str, Any]) -> str:
             lines.append(f"| {number} | {' | '.join(cells)} |")
         lines.append("")
     lines += [
-        "| Average at 2M | Rally returns | A's returns | First shot in, served balls "
-        "| First shot in, returned balls | Second hit, receiving |",
+        "| Average at 2M | Returned balls landed per episode | Rally returns | First "
+        "shot in, against a serve | First shot in, after its own serve | Second hit, "
+        "receiving |",
         "|---|---|---|---|---|---|",
     ]
     for arm in ARMS:
         if ends[arm]:
             mean = {k: float(np.mean([r[k] for r in ends[arm]])) for k in ends[arm][0]}
             lines.append(
-                f"| {arm} | {mean['rally_returns']:.2f} | {mean['returns']:.2f} | "
+                f"| {arm} | {mean['landed']:.2f} | {mean['rally_returns']:.2f} | "
                 f"{mean['receiving_landed']:.1%} | {mean['serving_landed']:.1%} | "
                 f"{mean['receiving_k2']:.1%} |"
             )
-    rallies = {arm: [r["rally_returns"] for r in ends[arm]] for arm in ARMS}
-    lines += ["", f"More rally returns, by the pair rule: **{better(rallies)}**"]
+    landed = {arm: [r["landed"] for r in ends[arm]] for arm in ARMS}
+    lines += ["", f"More returned balls landed, by the pair rule: **{better(landed)}**"]
     return "\n".join(lines)
 
 

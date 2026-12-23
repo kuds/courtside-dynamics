@@ -1,10 +1,11 @@
-"""PaddleTennis seen without the flags that tell a serve from a return.
+"""PaddleTennis seen without the values that label a serve or a return.
 
 A trial for the runs planned in docs/paddle_plain_view.md. The game, its
 rules and the scripted opponent are those of ``PaddleTennisEnv``. Only the
-policy's observation differs: ten of its 48 values are always 0. What is
-left says whose ball it is, on which side it is and whether it has bounced,
-which is all that the scripted player uses besides the physics.
+policy's observation differs: ten of its 48 values are always 0. Among what
+is left are the three flags that the scripted player uses: whose ball it is,
+on which side it is and whether it has bounced. The ball's spin and the
+opponent's position still differ between a serve and a return.
 
 The observation has its own id, so a policy trained on one view never loads
 under the other.
