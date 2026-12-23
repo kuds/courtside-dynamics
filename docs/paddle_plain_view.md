@@ -1,7 +1,6 @@
 # PaddleTennis: PPO without the labels "serve" and "return"
 
-Kind: **Measured in part**, 2026-12-23. The plan was committed before the
-first run.
+Kind: **Measured**, 2026-12-23. The plan was committed before the first run.
 
 **No clear difference, so the observation stays as it is.** Without the
 labels, PPO landed more returned balls in four of six pairs of runs, and the
@@ -131,13 +130,12 @@ step.
 
 ## Results
 
-Run on 2026-12-23 at commit `f142b50`. The verdict step is reached and the
-runs train on to 3,006,464 steps. The scores below come from copies of the
-policies saved at 1,966,080 steps, with the seeds and the scoring of the plan.
-The full tables and the evidence file follow when the runs end, and they score
-the same policies again.
+Run on 2026-12-23 at commit `f142b50`. All six jobs finished, with no crash or
+rerun.
 
-Returned balls landed per episode, and other averages over 100 episodes:
+More returned balls landed at 2M, by the rule: **NO CLEAR DIFFERENCE**
+
+At 1,966,080 steps, the step of the verdict:
 
 | Seed | Returned balls landed: `flags` | `plain` | Shots landed: `flags` | `plain` | First shot in, against a serve: `flags` | `plain` | First shot in, after its own serve: `flags` | `plain` |
 |---|---|---|---|---|---|---|---|---|
@@ -163,6 +161,20 @@ Returned balls landed per episode, and other averages over 100 episodes:
   not set out to test that, and four pairs picked after the fact are no
   evidence for it.
 
+The verdict was first published from copies of the saved policies, about 60
+minutes before the jobs ended. The jobs then scored the same policies again
+and got exactly the same results.
+
+**The final policies** were reported without a rule. They show the same
+picture:
+
+- `plain` lands more returned balls in the same four pairs, and seeds 3 and 4
+  still land no shot.
+- Three of the six `plain` seeds make a second hit on 10% or more of the points
+  they receive: 50%, 34% and 43% in seeds 1, 5 and 6. With the labels all six
+  do.
+- Over all balls `plain` lands 1.51 shots per episode against 2.36.
+
 **Two more replays,** made at 11:15 UTC on the same scratch seeds as the table
 at the top. The final `constant` 5 policy lands 4% of 99 returned balls and
 80% of 64 served ones. In 89% of its hits on a returned ball the paddle moves
@@ -170,3 +182,38 @@ forward at less than 0.5 m/s. Labelled as serves, 11% of 107 land and that
 share falls to 13%. So it does not swing at returned balls, as the two
 policies that never land one. The final `constant` 6 policy lands 35% of 102
 and misses 32%. It was not replayed with the other labels.
+
+### Every run
+
+#### `flags`
+
+| Seed | Returned balls landed per episode: 1M | 2M | 3M | Rally returns: 1M | 2M | 3M | First shot in, against a serve: 1M | 2M | 3M | First shot in, after its own serve: 1M | 2M | 3M |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.53 | 1.40 | 1.28 | 0.29 | 0.60 | 0.36 | 78.1% | 71.4% | 56.3% | 11.0% | 41.0% | 42.8% |
+| 2 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 60.7% | 44.2% | 42.4% | 0.0% | 0.0% | 0.0% |
+| 3 | 2.18 | 2.13 | 2.09 | 1.15 | 1.01 | 0.95 | 68.7% | 62.7% | 56.2% | 62.0% | 64.4% | 60.6% |
+| 4 | 2.90 | 2.85 | 1.95 | 2.00 | 1.84 | 0.99 | 83.0% | 74.8% | 73.7% | 65.7% | 67.8% | 52.5% |
+| 5 | 0.00 | 0.01 | 0.04 | 0.00 | 0.01 | 0.02 | 74.3% | 86.1% | 76.1% | 0.0% | 0.0% | 0.8% |
+| 6 | 0.72 | 1.19 | 1.34 | 0.16 | 0.31 | 0.47 | 61.8% | 48.2% | 47.2% | 24.3% | 40.0% | 39.5% |
+
+#### `plain`
+
+| Seed | Returned balls landed per episode: 1M | 2M | 3M | Rally returns: 1M | 2M | 3M | First shot in, against a serve: 1M | 2M | 3M | First shot in, after its own serve: 1M | 2M | 3M |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2.19 | 2.37 | 2.78 | 0.97 | 1.29 | 1.73 | 14.2% | 45.7% | 65.3% | 57.0% | 59.3% | 69.1% |
+| 2 | 0.15 | 0.26 | 0.34 | 0.00 | 0.02 | 0.04 | 2.2% | 5.2% | 6.8% | 4.6% | 8.1% | 10.5% |
+| 3 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| 4 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| 5 | 0.35 | 0.94 | 0.99 | 0.01 | 0.43 | 0.47 | 1.6% | 77.5% | 50.0% | 10.8% | 24.1% | 21.9% |
+| 6 | 1.64 | 2.04 | 1.60 | 0.62 | 1.17 | 0.88 | 38.2% | 71.3% | 56.7% | 47.9% | 53.4% | 36.4% |
+
+#### Averages
+
+| Average | Returned balls landed per episode | Rally returns | First shot in, against a serve | First shot in, after its own serve | Second hit, receiving |
+|---|---|---|---|---|---|
+| flags, 1M | 1.05 | 0.60 | 71.1% | 27.2% | 39.3% |
+| plain, 1M | 0.72 | 0.27 | 9.4% | 20.1% | 6.0% |
+| flags, 2M | 1.26 | 0.63 | 64.6% | 35.5% | 41.3% |
+| plain, 2M | 0.93 | 0.49 | 33.3% | 24.1% | 23.8% |
+| flags, 3M | 1.12 | 0.47 | 58.7% | 32.7% | 32.5% |
+| plain, 3M | 0.95 | 0.52 | 29.8% | 23.0% | 21.5% |

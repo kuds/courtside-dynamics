@@ -2,7 +2,8 @@
 
 Written for 7 a.m. CST (13:00 UTC). Everything is on the branch
 `claude/loving-fermi-dd8gyk`. Nothing is merged into `main`, and no pull
-request is open.
+request is open. Updated at 13:30 UTC with the final scores of the runs
+without labels.
 
 ## In short
 
@@ -125,20 +126,19 @@ steps by the returned balls landed per episode.
   also lands fewer shots, 1.56 against 2.54.
 - **Without the labels two seeds land no shot at all.** With them, those two
   seeds are the best.
-- **These scores are preliminary.** The runs are still training to 3 million
-  steps. I scored checked copies of their saved policies, and the runs score
-  the same policies again when they end, around 13:15 UTC (7:15 a.m. CST).
+- **At 3 million steps the picture is the same.** Without the labels only three
+  of six seeds pass the bar for second hits. With them all six do.
 
 Details: [`paddle_plain_view.md`](paddle_plain_view.md).
 
-### A learning rate that falls later: starts next
+### A learning rate that falls later: running
 
 Six runs repeat the constant-rate runs, and lower the rate to 0 only after the
 first million steps. By then all six seeds had learned, so this tests one
 thing: does play still improve if the rate then falls? If it does no better
 than the constant rate, future runs stop at 1 million steps, a third of the
-cost. The runs start by themselves as those above end, and should be scored
-around 15:20 UTC (9:20 a.m. CST).
+cost. The runs started between 13:18 and 13:24 UTC and should be scored around
+15:40 UTC (9:40 a.m. CST).
 
 Plan: [`paddle_late_fall.md`](paddle_late_fall.md).
 
@@ -153,7 +153,7 @@ Plan: [`paddle_late_fall.md`](paddle_late_fall.md).
   checked both follow-up plans before launch and recomputed the published
   long-run results. They found all numbers right and several sentences too
   strong, which I corrected. Another reviewer did the same for this report and
-  the preliminary scores.
+  the first scores of the runs without labels.
 - **Since then** I ran only the tests for tonight's new study tools, and
   the type and style checks. All pass. The full suite has not run again,
   because it would have slowed the training.

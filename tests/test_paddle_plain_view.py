@@ -201,3 +201,17 @@ def test_run_refuses_uncommitted_code_before_training(tmp_path, monkeypatch):
         study.run(tmp_path, "plain-1")
     assert list(tmp_path.iterdir()) == []
     assert Path(study.EVIDENCE).name == "paddle_limit_evidence.json"
+
+
+def test_the_published_results_match_their_evidence(capsys):
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    study.main(["report", "--read", str(docs / "paddle_plain_evidence.json")])
+    printed = capsys.readouterr().out
+    assert "INCOMPLETE" not in printed
+    page = (docs / "paddle_plain_view.md").read_text(encoding="utf-8")
+    rows = [line for line in printed.splitlines() if line.startswith("| ")]
+    # Six runs per view, then both views at three steps.
+    assert len(rows) == 2 * (1 + 6) + 1 + 6
+    assert [row for row in rows if row not in page] == []
+    # The page gives the verdict in its own words around the same line.
+    assert printed.splitlines()[-1] in page
