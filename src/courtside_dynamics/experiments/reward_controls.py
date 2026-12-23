@@ -12,8 +12,8 @@ import numpy as np
 
 from courtside_dynamics.envs._paddle_court import (
     scripted_ground_opponent,
-    scripted_hard_slam_witness,
     scripted_lead_charge_opponent,
+    scripted_lob_witness,
 )
 from courtside_dynamics.envs.paddle_tennis import (
     PADDLE_TENNIS_OBSERVATION_NAMES,
@@ -34,8 +34,8 @@ def _wait(_obs: np.ndarray) -> np.ndarray:
 def control(name: str, env: PaddleTennisEnv) -> Callable[[np.ndarray], np.ndarray]:
     """Return a stateless side-A policy, usable before reset and across points.
 
-    The two ground strokes share their entire pre-bounce approach. Only
-    their forward swing targets differ (0.4 m hard vs 0.1 m soft).
+    The two ground strokes share their entire pre-bounce approach. Only the
+    paddle's height differs, once the ball arrives.
     """
     if env.volley_rule != "fault":
         raise ValueError("reward controls require the ground game's volley fault")
@@ -44,7 +44,7 @@ def control(name: str, env: PaddleTennisEnv) -> Callable[[np.ndarray], np.ndarra
     if name == "early_volley":
         return scripted_lead_charge_opponent
     if name == "legal_out":
-        stroke = scripted_hard_slam_witness
+        stroke = scripted_lob_witness
     elif name == "return_in":
         stroke = scripted_ground_opponent
     else:

@@ -1,4 +1,4 @@
-"""The control test changes only the control, and its stated rule is applied."""
+"""The control test applies its stated rule, and its trials are not trained again."""
 
 from __future__ import annotations
 
@@ -9,40 +9,19 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from courtside_dynamics.envs._paddle_trials import TRIAL_ENVS
 from courtside_dynamics.seed_ledger import (
     CONTROL_TEST,
     PASS_MARKS,
     ReservedSeedError,
     validate_seed_range,
 )
-from courtside_dynamics.training.artifacts import write_run_config
 from tools import paddle_control_test as study
-from tools import paddle_long_runs as long_runs
 
 
-def _recorded(directory, cfg):
-    write_run_config(cfg, str(directory))
-    return json.loads((directory / "config.json").read_text())
-
-
-def test_an_arm_is_a_long_run_on_its_own_task(tmp_path):
-    before = _recorded(tmp_path / "long", long_runs.config("seed-4", tmp_path / "long"))
-    for arm, task in TRIAL_ENVS.items():
-        directory = tmp_path / arm
-        cfg = study.config(f"{arm}-4", directory)
-        after = _recorded(directory, cfg)
-        assert cfg.seed == long_runs.SEEDS["4"] == 15_004_000
-        assert cfg.total_timesteps == study.STEPS == 983_040
-        for key in ("env", "evaluation_env"):
-            assert after[key]["class"] == task.__name__
-            assert after[key]["task_id"] == task.task_id
-            kwargs = dict(after[key]["constructor_kwargs"])
-            assert kwargs.pop("frame_skip") == 20
-            assert kwargs == before[key]["constructor_kwargs"]
-        assert after["env"]["constructor_kwargs"]["reach_mode"] == "approach"
-        assert cfg.model_kwargs == long_runs.config("seed-4", directory).model_kwargs
-        assert cfg.action_noise_floor == long_runs.FLOOR
+def test_a_job_needs_the_commit_with_the_trial_controls(tmp_path):
+    with pytest.raises(SystemExit, match="3adaa85"):
+        study.main(["run", str(tmp_path), "limit-4"])
+    assert not (tmp_path / "limit-4").exists()
 
 
 def test_eight_new_or_known_seeds_and_a_block_of_its_own():

@@ -8,6 +8,7 @@ from courtside_dynamics.experiments import pilot_training, records, serve_traini
 from courtside_dynamics.experiments import selection_probe as probe
 from courtside_dynamics.experiments.pilot_analysis import BUDGET, EVAL_FREQ
 from courtside_dynamics.experiments.protocols import resolve_seed_block
+from tests._helpers import reopen_paddle_ground2
 
 
 def test_probe_reuses_run_confirmation_seeds_and_snapshot_normalizer(
@@ -43,6 +44,9 @@ def test_probe_reuses_run_confirmation_seeds_and_snapshot_normalizer(
 
     monkeypatch.setattr(records, "resolve_checkpoint", resolve)
     monkeypatch.setattr(probe.harness, "evaluate", evaluate)
+    with pytest.raises(ValueError, match="v4 evaluation protocol"):
+        probe.confirm(tmp_path, 753664)  # a run on the current task
+    reopen_paddle_ground2(monkeypatch)
     assert probe.confirm(tmp_path, 753664) == {key: batch[key] for key in probe.METRICS}
     batch["rew_unsafe_ep_sum_mean"] = -1
     with pytest.raises(ValueError, match="unsafe"):

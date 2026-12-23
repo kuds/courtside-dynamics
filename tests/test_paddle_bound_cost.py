@@ -25,6 +25,7 @@ from courtside_dynamics.training.algos import CheckpointPolicy
 from courtside_dynamics.training.artifacts import write_run_config
 from courtside_dynamics.training.paddle_diagnosis import run_episode
 from courtside_dynamics.training.train import resolve_seed_plan
+from tests._helpers import reopen_paddle_ground2
 from tools import paddle_bound_cost as study
 from tools import paddle_long_runs as long_runs
 
@@ -145,11 +146,12 @@ def test_a_watched_policy_plays_exactly_as_the_checkpoint_does():
 
 
 def test_an_episode_row_reads_each_received_first_hit(monkeypatch):
-    """The scripted player stands in, with commands of twice their size."""
+    """The scripted player stands in, with its full commands doubled."""
     watched, seen = study.Watched(_policy()), []
 
     def raw(observation):
-        return 2.0 * np.asarray(scripted_ground_opponent(observation))
+        action = np.asarray(scripted_ground_opponent(observation))
+        return np.where(np.abs(action) >= 1.0, 2.0 * action, action)
 
     def play(observation):
         seen.append(observation.copy())
@@ -165,6 +167,7 @@ def test_an_episode_row_reads_each_received_first_hit(monkeypatch):
     assert received
     row = watched.read(points)
     assert row["steps"] == len(seen) == 1500
+    assert row["outside"][0] > 0
     assert row["outside"] == (np.abs([raw(o) for o in seen]) > 1.1).sum(axis=0).tolist()
     assert watched._outside.tolist() == [0, 0, 0]  # the next episode starts afresh
     for point in received:  # exactly what the policy saw at that step
@@ -269,6 +272,7 @@ def test_the_tool_keeps_the_pinned_cpu_numerics():
 
 
 def test_run_refuses_uncommitted_code_before_training(tmp_path, monkeypatch):
+    reopen_paddle_ground2(monkeypatch)
     monkeypatch.setattr(study, "_git_dirty", lambda: True)
     with pytest.raises(SystemExit, match="commit the code"):
         study.run(tmp_path, "s3-start", tmp_path)

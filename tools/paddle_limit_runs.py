@@ -33,7 +33,7 @@ from typing import Any
 
 import numpy as np
 
-from courtside_dynamics.envs._paddle_trials import TRIAL_ENVS
+from courtside_dynamics.envs import PaddleTennisEnv
 from courtside_dynamics.experiments import records
 from courtside_dynamics.experiments.harness import run_artifacts
 from courtside_dynamics.numerics import cpu_numerics_problem
@@ -55,7 +55,9 @@ except ModuleNotFoundError:  # invoked via python tools/paddle_limit_runs.py
     from _checkout import checkout_package_mismatch  # type: ignore[no-redef]
 
 SCHEMA = "paddle-limit-runs/1"
-TASK = TRIAL_ENVS["limit"]
+#: The runs of 2026-12-23 trained on the trial of this task, at eb0d433. The
+#: task plays exactly like it, but refuses its policies.
+TASK = PaddleTennisEnv
 ARMS = CONSTANT, FALLING = ("constant", "falling")
 #: New training seeds, the same in both arms. Their evaluation streams start
 #: 1,000,000 higher.

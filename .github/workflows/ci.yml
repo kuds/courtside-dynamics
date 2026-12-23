@@ -31,11 +31,11 @@ concurrency:
 # on Ubuntu 24.04 (glibc 2.39), and the env streams still reach the OS
 # math library: when GitHub moved ubuntu-latest to Ubuntu 26.04
 # (glibc 2.43) between the 2026-11-09 and 2026-11-16 scheduled runs, 7
-# PaddleTennis goldens failed on every Python leg with no code change,
-# the py3.11 leg's numeric packages unchanged too. The pin is a declared
-# stopgap, not a re-record; the non-gating golden-canary job below
-# keeps measuring ubuntu-latest. See docs/DECISIONS.md, "CI pins its
-# runner OS".
+# of the PaddleTennis goldens of that time failed on every Python leg
+# with no code change, the py3.11 leg's numeric packages unchanged too.
+# The pin is a declared stopgap, not a re-record; the non-gating
+# golden-canary job below keeps measuring ubuntu-latest. See
+# docs/DECISIONS.md, "CI pins its runner OS".
 jobs:
   lint:
     name: ruff
@@ -163,9 +163,12 @@ jobs:
 
   # Not a gate: the CI golden set on the floating ubuntu-latest image,
   # checked against that image's known drift. The baseline is the set
-  # of cases that move there: on Ubuntu 26.04 (glibc 2.43), measured in
-  # run #231 (2026-11-27), the 7 PaddleTennis cases below and nothing
-  # else. The job fails only when that set changes -- a further OS move,
+  # of cases that move there: the 3 PaddleTennis cases below and nothing
+  # else. The list was measured on 2026-12-23, when paddle-tennis-ground/3
+  # changed these goldens, with the x86-64-v3 build of glibc 2.43. That
+  # build gives the 7 earlier cases the same digests as this image did.
+  # No CI run had confirmed the new list yet.
+  # The job fails only when that set changes -- a further OS move,
   # or a recovery -- so a red canary is news. continue-on-error keeps a
   # new runner image from blocking merges; update the list and
   # docs/DECISIONS.md when it changes.
@@ -188,13 +191,9 @@ jobs:
           OMP_NUM_THREADS: 1
           MKL_NUM_THREADS: 1
           EXPECTED_MISMATCHES: >-
-            paddle_tennis/drill_feed/random
-            paddle_tennis/drill_full/random
-            paddle_tennis/hold/oracle
             paddle_tennis/one_point/oracle
             paddle_tennis/recipe/camper
-            paddle_tennis/recipe/oracle_seed_once
-            paddle_tennis/recipe/random
+            paddle_tennis/recipe/zero
         run: |
           status=0
           python tools/golden_digest.py > canary.log 2>&1 || status=$?

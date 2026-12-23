@@ -129,18 +129,18 @@ class TestActionShim:
         wrong-scale, and swapped-range bugs the earlier monotonicity
         check could not (adversarial-review finding)."""
         shim = SHIM_VARIANTS["scaled"]
-        # a=-1 -> wb -8.2 -> local -6.617 -> clamped -6.4 -> action -1.
+        # a=-1 -> wb -8.2 -> local -6.61758 -> (x+1.7)/5.8.
         assert paddle_court_action(np.array([-1.0, 0, 0]), shim)[
             0
-        ] == pytest.approx(-1.0)
-        # a=0 -> wb home -5.4 -> local -5.08624 -> (x+1.7)/4.7.
+        ] == pytest.approx(-0.847860, abs=1e-5)
+        # a=0 -> wb home -5.4 -> local -5.08624 -> (x+1.7)/5.8.
         assert paddle_court_action(np.array([0.0, 0, 0]), shim)[
             0
-        ] == pytest.approx(-0.720477, abs=1e-5)
+        ] == pytest.approx(-0.583835, abs=1e-5)
         # a=+1 -> wb 0.3 -> FENCE-clamped -2.6 -> local -3.55490.
         assert paddle_court_action(np.array([1.0, 0, 0]), shim)[
             0
-        ] == pytest.approx(-0.394660, abs=1e-5)
+        ] == pytest.approx(-0.319810, abs=1e-5)
 
     def test_fence_semantics_match_training(self):
         """In training every x action >= +0.491 meant 'paddle to the
@@ -166,7 +166,7 @@ class TestActionShim:
             }[ax]
             assert shim.to_local_x(target_wb) <= -3.6
         deep = paddle_court_action(np.array([-1.0, 0, 0]), shim)
-        assert deep[0] == pytest.approx(-1.0)  # clamped to -6.4
+        assert deep[0] == pytest.approx(-1.0)  # clamped to -7.5
 
 
 class TestYieldOverlay:
@@ -187,7 +187,7 @@ class TestYieldOverlay:
         assert np.array_equal(
             parked, paddle_court_action(np.zeros(3), shim)
         )
-        assert parked[0] == pytest.approx(-0.720477, abs=1e-5)
+        assert parked[0] == pytest.approx(-0.583835, abs=1e-5)
         assert not calls
         active = player(_obs(expected_returner_is_own=1.0))
         assert calls and active.shape == (3,)

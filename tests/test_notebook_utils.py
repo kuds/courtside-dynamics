@@ -2353,12 +2353,12 @@ def _write_paddle_best_pair(run_dir, *, normalizer_bytes=b"pkl", meta=True):
                 "train_config": {"algo": "SAC", "normalize_obs": True},
                 "env": {
                     "class": "PaddleTennisEnv",
-                    "task_id": "paddle-tennis-ground/2",
+                    "task_id": "paddle-tennis-ground/3",
                     "observation_id": "paddle-world-spin/2",
                 },
                 "evaluation_env": {
                     "class": "PaddleTennisEnv",
-                    "task_id": "paddle-tennis-ground/2",
+                    "task_id": "paddle-tennis-ground/3",
                     "observation_id": "paddle-world-spin/2",
                     "constructor_kwargs": {"episode_len": 1500},
                 },
@@ -2476,14 +2476,14 @@ def test_score_paddle_stage_scores_a_real_ppo_checkpoint(tmp_path):
     # fingerprint, the one a rescore of the leg rebuilds, names it, beside
     # the registered protocol it is nearest to.
     assert payload["comparability_key"] == {
-        "task_id": "paddle-tennis-ground/2",
+        "task_id": "paddle-tennis-ground/3",
         "observation_id": "paddle-world-spin/2",
         "task": "PaddleTennis",
         "eval_protocol": {
             "id": None,
             "fingerprint": protocol_for_run(tmp_path / "leg").fingerprint,
             "device": "cpu",
-            "nearest": "paddle-npoint@v4",
+            "nearest": "paddle-npoint@v5",
             "differs": ["env_kwargs", "n_episodes"],
         },
         "algo_family": "PPO",

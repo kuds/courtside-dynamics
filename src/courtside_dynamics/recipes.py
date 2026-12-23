@@ -1346,7 +1346,7 @@ RECIPES: dict[str, Recipe] = {
         # checklist forbids drill keys there and the frozen plan pins
         # the recorded evaluation env via eval_env_kwargs.
         #
-        # Selection protocol paddle-npoint@v4 uses court-frame spin.
+        # Selection protocol paddle-npoint@v5 scores the task as it stands.
         # The eval env strips escrowed shaping aids, so the reward
         # tie-break in selection and every evaluation reward (eval_info,
         # evaluations.npz, the closing eval) is task reward only.
@@ -1359,7 +1359,7 @@ RECIPES: dict[str, Recipe] = {
             "contact_shaping": 0.0,
             "reach_shaping": 0.0,
             # Reset so that a run training with these [env] options
-            # still evaluates under the registered paddle-npoint@v4.
+            # still evaluates under the registered paddle-npoint@v5.
             "reach_mode": "bounce",
             "crossing_shaping": 0.0,
             "crossing_shaping_radius": 12.0,
@@ -1368,8 +1368,9 @@ RECIPES: dict[str, Recipe] = {
         default_total_timesteps=2_000_000,
         name_prefix="paddle_tennis",
         extra_cfg={
-            # Colab-calibrated SAC worker count (the wall-ball value;
-            # this env steps the same physics at the same rates).
+            # The SAC worker count calibrated for WallBall on Colab. Four
+            # times as many physics steps with a cheaper integrator run
+            # at 0.94 of the speed with WallBall's steps.
             "n_envs": 8,
             "early_stop_patience": 20,
             # The exploration package is per family (algo_cfg below).

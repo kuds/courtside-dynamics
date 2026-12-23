@@ -1,13 +1,17 @@
 """PaddleTennis: 1v1 cooperative rally on the probe-frozen paddle court.
 
-The P1-phase environment of the PaddleTennis era
-(docs/design_paddle_tennis.md), frozen on the probe battery's numbers
-(P0–P4; docs/paddle_tennis_probes_20260802.md and
-docs/paddle_tennis_probes_p3_p4_20260802.md):
+The game is docs/design_paddle_tennis.md, its court and serve come from
+the first probes (docs/paddle_tennis_probes_20260802.md and
+docs/paddle_tennis_probes_p3_p4_20260802.md). The ball, the back edge and
+the forward limit are version 3 (docs/design_paddle_tennis_ground3.md):
 
 - **Court**: half-length 6.5 m, regulation 0.914 m net, singles width
-  ±4.115 m; wall-ball ball and paddles verbatim, slide damping 8
-  (``assets/paddle_court.xml``).
+  ±4.115 m (``assets/paddle_court.xml``). A paddle can go back to 7.5 m
+  from the net, 1 m behind the baseline.
+- **Ball**: the wall-ball ball, with a contact that keeps about 0.61 of
+  its speed at every bounce.
+- **Paddles**: an action sets the position a paddle goes to. For both
+  players it moves forward at no more than 4.75 m/s.
 - **Task**: cooperative rally against an opponent controller on side
   B. The policy plays side A through the familiar normalized 3-action
   paddle interface; every rules-confirmed legal return — by either
@@ -81,10 +85,12 @@ from courtside_dynamics.envs._base import (
     finite_positive,
 )
 from courtside_dynamics.envs._paddle_court import (
+    FRAME_SKIP,
     PADDLE_COURT,
     PADDLE_COURT_OBSERVATION_NAMES,
     SERVE_CLEARANCE,
     SERVE_REDRAWS,
+    STEPS_PER_READING,
     PaddleCourtServe,
     apply_court_action,
     court_physical_observation,
@@ -241,12 +247,8 @@ class IneligibleDrill(ValueError):
 class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     """Cooperative 1v1 paddle rally on the probe-frozen court."""
 
-    task_id = "paddle-tennis-ground/2"
+    task_id = "paddle-tennis-ground/3"
     observation_id = "paddle-world-spin/2"
-
-    #: Physics steps between two readings of the contact events. Readings
-    #: are 2 ms apart.
-    steps_per_reading = 1
 
     #: The reference player for this task's rules and paddle control. It
     #: maps a side-local observation to an action, so it can play either side.
@@ -320,7 +322,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             )
         # Recorded only when they differ from the default. The default
         # build is the same environment as before these options existed,
-        # so its recorded kwargs, and the paddle-npoint@v4 fingerprint
+        # so its recorded kwargs, and the paddle-npoint@v5 fingerprint
         # computed from them, must stay the same too.
         later_options = {
             "reach_mode": reach_mode,
@@ -526,7 +528,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
             asset_path("paddle_court.xml"),
             episode_len=episode_len,
             obs_dim=len(PADDLE_TENNIS_OBSERVATION_NAMES),
-            **kwargs,
+            **{"frame_skip": FRAME_SKIP, **kwargs},
         )
         # The policy commands only its own paddle; the compiled model
         # carries both sides' actuators, so the public action space is
@@ -741,7 +743,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     @property
     def reading_interval_s(self) -> float:
         """Seconds between two readings, the unit of an event's ``substep``."""
-        return float(self.model.opt.timestep) * self.steps_per_reading
+        return float(self.model.opt.timestep) * STEPS_PER_READING
 
     def _step_mujoco_simulation(self, ctrl, n_frames) -> None:
         """Step the physics, sampling contact/crossing events at each reading.
@@ -752,7 +754,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         """
         del ctrl
         self._event_sampler.begin_control_step(self.step_number)
-        for control_substep in range(n_frames // self.steps_per_reading):
+        for control_substep in range(n_frames // STEPS_PER_READING):
             # Only the control step's entry state needs a pre-step scan:
             # every later substep starts from the exact state the
             # previous sample_substep already scanned and passed (both
@@ -770,7 +772,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
                 )
                 break
             try:
-                mujoco.mj_step(self.model, self.data, self.steps_per_reading)
+                mujoco.mj_step(self.model, self.data, STEPS_PER_READING)
             except mujoco.FatalError:
                 self._event_sampler.record_safety_event(
                     RallyEventKind.UNSAFE_PHYSICS,
@@ -1037,7 +1039,8 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         bounce guarantees exactly one such processed event) to the
         side-A paddle head at step end (at most one control step of
         paddle motion past the bounce substep, ≤ 0.125 m at the
-        12.5 m/s ceiling — the documented, decidable convention). The
+        12.5 m/s ceiling, sideways or back — the documented, decidable
+        convention). The
         pay ramps linearly from the full ``reach_shaping`` at d = 0 to
         zero at ``reach_shaping_radius``.
         """

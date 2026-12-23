@@ -1,30 +1,25 @@
 """Test three forward controls for the next PaddleTennis version with PPO.
 
 The plan, its decision rule and the results are in
-docs/paddle_control_test.md. Every job trains one policy from scratch with
-the setup of tools/paddle_long_runs.py. The arms are the environments of
-``courtside_dynamics.envs._paddle_trials`` and differ only in what the
-forward command does, for both players.
+docs/paddle_control_test.md. Every job trained one policy from scratch with
+the setup of tools/paddle_long_runs.py. The arms were trial environments
+that differ only in what the forward command does, for both players. The
+limit won and is part of PaddleTennis now. The trials were removed, so
+``run`` refuses and names the commit that has them.
 
-Usage, one CPU thread per job, from a clean clone that stays untouched
-until the last job has started::
+Usage::
 
-    export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
-    python tools/paddle_control_test.py run DIR limit-1
-    python tools/paddle_control_test.py report DIR --write docs/paddle_control_evidence.json
     python tools/paddle_control_test.py report --read docs/paddle_control_evidence.json
+    python tools/paddle_control_test.py report DIR
 
-``run`` trains and then scores one job, and refuses uncommitted code. A
-job such as ``limit-scripted`` only scores the scripted player. A job
-directory is used once. ``report`` refuses jobs from different revisions
-and gives no verdict until all 24 runs are scored.
+``report DIR`` reads the scores of jobs that were run at that commit. It
+refuses jobs from different revisions and gives no verdict until all 24
+runs are scored.
 """
 
 from __future__ import annotations
 
 import argparse
-import dataclasses
-import functools
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -32,42 +27,33 @@ from typing import Any
 
 import numpy as np
 
-from courtside_dynamics.envs._paddle_trials import TRIAL_ENVS
 from courtside_dynamics.experiments import records
-from courtside_dynamics.experiments.harness import run_artifacts
-from courtside_dynamics.numerics import cpu_numerics_problem
-from courtside_dynamics.recipes import RECIPES
-from courtside_dynamics.seed_ledger import CONTROL_TEST
-from courtside_dynamics.training import TrainConfig, train
 from courtside_dynamics.training.algos import CheckpointPolicy
-from courtside_dynamics.training.artifacts import _git_dirty, _git_sha
 from courtside_dynamics.training.paddle_diagnosis import EpisodeTrace
 
 try:
     from tools import paddle_bound_cost as bound_cost
     from tools import paddle_long_runs as long_runs
     from tools import paddle_reach_comparison as reach
-    from tools import paddle_shot_comparison as shot
-    from tools._checkout import checkout_package_mismatch
     from tools.paddle_task_marks import must_hit
 except ModuleNotFoundError:  # invoked via python tools/paddle_control_test.py
     import paddle_bound_cost as bound_cost  # type: ignore[no-redef]
     import paddle_long_runs as long_runs  # type: ignore[no-redef]
     import paddle_reach_comparison as reach  # type: ignore[no-redef]
-    import paddle_shot_comparison as shot  # type: ignore[no-redef]
-    from _checkout import checkout_package_mismatch  # type: ignore[no-redef]
     from paddle_task_marks import must_hit  # type: ignore[no-redef]
 
 SCHEMA = "paddle-control-test/1"
-#: Today's control comes first. The new ones have to beat it.
-ARMS = tuple(TRIAL_ENVS)
-TODAY, LIMIT, SPEED = ARMS
+#: The last commit with the three trial environments.
+COMMIT = "3adaa85"
+#: The control of paddle-tennis-ground/2 comes first. The new ones had to
+#: beat it.
+ARMS = TODAY, LIMIT, SPEED = ("position", "limit", "speed")
 #: Training seeds: the six of the long runs and two new ones. Their
 #: evaluation streams start 1,000,000 higher.
 SEEDS = {**long_runs.SEEDS, "7": 15_010_000, "8": 15_011_000}
 JOBS = tuple(f"{arm}-{number}" for number in SEEDS for arm in ARMS)
 SCRIPTED = tuple(f"{arm}-scripted" for arm in ARMS)
-HALF, STEPS = reach.HALF, reach.STEPS
+STEPS = reach.STEPS
 #: The scored policies: two saved just before an update, and the final one.
 POLICIES = ("half", "before", "final")
 #: Below this forward speed, in m/s, the paddle did not swing.
@@ -75,27 +61,9 @@ SWING = 0.5
 #: A run that swings at fewer received balls than this never swings.
 RARELY = 0.10
 #: The decision rule: a run has learned at BAR receiving first shots in. A
-#: new control needs MORE learned runs than today's. If both have them, the
-#: speed command also needs LEAD more than the limit.
+#: new control needs MORE learned runs than the old one. If both have them,
+#: the speed command also needs LEAD more than the limit.
 BAR, MORE, LEAD = 0.20, 3, 2
-
-
-def config(job: str, directory: Path) -> TrainConfig:
-    """The long runs' setup on this arm's task, with a third of the budget."""
-    arm, number = job.split("-")
-    recipe = RECIPES["PaddleTennis"]
-    task = TRIAL_ENVS[arm]
-    return dataclasses.replace(
-        long_runs.config("seed-1", directory),
-        seed=SEEDS[number],
-        total_timesteps=STEPS,
-        env_fn=functools.partial(
-            task, **{**recipe.env_kwargs, "reach_mode": "approach"}
-        ),
-        eval_env_fn=functools.partial(
-            task, **{**recipe.env_kwargs, **recipe.eval_env_overrides}
-        ),
-    )
 
 
 class Watched(bound_cost.Watched):
@@ -137,60 +105,6 @@ class Watched(bound_cost.Watched):
             if not p.serve_side_is_policy and p.policy_hits and p.first_return
         ]
         return {**super().read(points), "balls": balls, "shots": shots}
-
-
-def score(arm: str, model: Path) -> dict[str, Any]:
-    task = TRIAL_ENVS[arm]
-    policy = Watched(
-        CheckpointPolicy(records.resolve_checkpoint(model), task, algo="PPO")
-    )
-    return reach.score(policy, CONTROL_TEST, more=policy.read, env_class=task)
-
-
-def run(root: Path, job: str) -> None:
-    """Train and score one job, writing ``DIR/JOB/score.json`` last."""
-    problem = (
-        checkout_package_mismatch(Path(__file__).resolve().parents[1])
-        # Lost if anything loads torch before the package.
-        or cpu_numerics_problem()
-    )
-    if problem or _git_dirty() is not False:
-        raise SystemExit(problem or "commit the code before running a job")
-    folder = root / job
-    folder.mkdir(parents=True)
-    arm = job.split("-")[0]
-    result: dict[str, Any] = {"schema": SCHEMA, "job": job}
-    if job in SCRIPTED:
-        task = TRIAL_ENVS[arm]
-        result |= {
-            "git": {"sha": _git_sha(), "dirty": False},
-            "scores": {
-                "scripted": reach.score(
-                    task.scripted_player, CONTROL_TEST, env_class=task
-                )
-            },
-        }
-    else:
-        directory = folder / "train"
-        train(config(job, directory))
-        record = records.read_json_object(directory / records.RUN_RECORD_NAME)
-        if record["budget"]["trained_timesteps"] != STEPS:
-            raise ValueError(f"{job} stopped before {STEPS} steps")
-        artifacts, problems = run_artifacts(directory, ("snapshots",))
-        if problems or [a.step for a in artifacts] != [HALF, STEPS]:
-            raise ValueError(f"{job} has missing or damaged snapshots: {problems}")
-        models = [directory / a.model for a in artifacts]
-        models.append(directory / "model" / "final_model.zip")
-        result |= {
-            "git": record["git"],
-            "seed": record["seeds"]["requested"]["seed"],
-            "noise": shot.noise(directory)[str(STEPS)],
-            "scores": {
-                name: score(arm, model)
-                for name, model in zip(POLICIES, models, strict=True)
-            },
-        }
-    records.write_json_atomic(folder / "score.json", result)
 
 
 def spread(values: list[float]) -> list[float] | None:
@@ -338,7 +252,7 @@ def report(evidence: Mapping[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    launch = commands.add_parser("run", help="train and score one job")
+    launch = commands.add_parser("run", help="refused: the trials were removed")
     launch.add_argument("root", type=Path)
     launch.add_argument("job", choices=(*SCRIPTED, *JOBS))
     show = commands.add_parser("report", help="print the tables")
@@ -347,8 +261,10 @@ def main(argv: list[str] | None = None) -> None:
     show.add_argument("--write", type=Path, help="save DIR's scores as evidence")
     args = parser.parse_args(argv)
     if args.command == "run":
-        run(args.root, args.job)
-        return
+        raise SystemExit(
+            "the trial controls of this test were removed when the limit became "
+            f"part of PaddleTennis. To run it, check out commit {COMMIT}"
+        )
     if (args.root is None) == (args.read is None):
         parser.error("report needs a run directory or --read, not both")
     evidence = records.read_json_object(args.read) if args.read else collect(args.root)

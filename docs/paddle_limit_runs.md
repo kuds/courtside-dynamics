@@ -18,9 +18,10 @@ they stopped. Two questions follow.
 
 ## Plan
 
-- **Task.** The next version with the forward limit, as
-  `courtside_dynamics.envs._paddle_trials.LimitTrialEnv`. It will ship as
-  `paddle-tennis-ground/3`, which has to play exactly the same.
+- **Task.** The next version with the forward limit. The runs use its trial
+  copy, `LimitTrialEnv`, at commit `eb0d433`. It has since shipped as
+  `paddle-tennis-ground/3`, which [plays exactly the
+  same](DECISIONS.md) but refuses policies trained on the trial.
 - **Setup.** That of the long runs: tuned PPO from scratch,
   `reach_mode="approach"`, a noise floor of 0.2 and 3,006,464 steps.
 - **Arms.** `constant` keeps the learning rate at 3e-4, as before. `falling`

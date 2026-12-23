@@ -7,7 +7,8 @@ and ``0.0``. Because shaping is reward-side only, the two arms of the
 same seed produce bit-identical trajectories, so every criterion is an
 exact per-seed identity — no statistics:
 
-- witness-validity precondition (hard-slam), as the decidable
+- witness-validity precondition (the player that blocks without
+  swinging; before version 3 of the task a hard swing), as the decidable
   operationalization of the design's frozen wording ("touches the
   ball in >= 50% of episodes and lands the majority of its strokes
   out"): *touch* := at least one LEGAL hit per episode
@@ -38,8 +39,8 @@ from collections.abc import Callable
 import numpy as np
 
 from courtside_dynamics.envs._paddle_court import (
+    scripted_block_witness,
     scripted_ground_opponent,
-    scripted_hard_slam_witness,
     scripted_net_patting_opponent,
 )
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
@@ -61,7 +62,7 @@ def _statue(_observation: np.ndarray) -> np.ndarray:
 
 WITNESSES: tuple[tuple[str, Callable[[np.ndarray], np.ndarray]], ...] = (
     ("statue", _statue),
-    ("hard_slam", scripted_hard_slam_witness),
+    ("block", scripted_block_witness),
     ("ground_oracle", scripted_ground_opponent),
     ("volley_patting", scripted_net_patting_opponent),
 )
@@ -139,17 +140,17 @@ def evaluate_criteria(
     def add(name: str, passed: bool, detail: str) -> None:
         checks.append((name, passed, detail))
 
-    shaped_slam, _ = results["hard_slam"]
-    touch_rate = np.mean([row.hits_a > 0 for row in shaped_slam])
-    total_hits = sum(row.hits_a for row in shaped_slam)
-    total_confirms = sum(row.confirms_a for row in shaped_slam)
+    shaped_block, _ = results["block"]
+    touch_rate = np.mean([row.hits_a > 0 for row in shaped_block])
+    total_hits = sum(row.hits_a for row in shaped_block)
+    total_confirms = sum(row.confirms_a for row in shaped_block)
     add(
-        "precondition: hard_slam touches >= 50% of episodes",
+        "precondition: block touches >= 50% of episodes",
         bool(touch_rate >= 0.5),
         f"touch rate {touch_rate:.0%}",
     )
     add(
-        "precondition: hard_slam majority of hits unconfirmed",
+        "precondition: block majority of hits unconfirmed",
         bool(total_confirms < 0.5 * max(total_hits, 1)),
         f"{total_confirms} confirms of {total_hits} hits",
     )

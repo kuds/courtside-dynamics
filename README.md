@@ -132,9 +132,10 @@ schedule. The available recipe keys are:
 - `PaddleTennis` (unreleased — the first two-sided rung: 1v1 cooperative
   rally on the probe-frozen paddle court vs the frozen scripted opponent,
   in continuous n-point play with the escrowed contact and reach
-  shapings; selection and success follow the policy's own k≥2 rally
+  shapings. Version 3 has an even ball bounce, room to 1 m behind each
+  baseline and a forward paddle speed of at most 4.75 m/s; selection and success follow the policy's own k≥2 rally
   returns, `episode_rally_returns_a`, on paired, seeded evaluation of
-  the bare task, the shapings off: protocol `paddle-npoint@v4`)
+  the bare task, the shapings off: protocol `paddle-npoint@v5`)
 - `HumanoidTennisStage0Intercept`
 - `HumanoidTennisStage1AnchoredReturn`
 - `HumanoidTennisStage2RandomizedReturn`
@@ -224,7 +225,8 @@ pip-installed sessions can bootstrap a config without cloning the repo.
 - [`notebooks/rescore_runs.ipynb`](notebooks/rescore_runs.ipynb) re-scores a
   Drive runs folder's best models and checkpoints under an evaluation
   protocol on CPU (by default compatible PaddleTennis runs under
-  `paddle-npoint@v4`), into a scores folder beside `training_runs/`, with
+  `paddle-npoint@v4`, which its pinned revision still has), into a scores
+  folder beside `training_runs/`, with
   per-checkpoint curves and a verdict for each verified series.
   Partial samples and unbound archives can supply previews only.
 
@@ -379,7 +381,7 @@ joined to the campaign map of what it tested. See
 [`docs/experiments.md`](docs/experiments.md), which also covers verification
 and Colab use.
 
-`python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v4
+`python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v5
 <run_dir>` re-scores a run's best model, evaluation snapshots and checkpoints
 offline under a versioned evaluation protocol, with the in-loop evaluator's
 own code (under the run's own protocol, a snapshot's row equals its
@@ -387,11 +389,12 @@ own code (under the run's own protocol, a snapshot's row equals its
 first of an unpaired one; a performance-gated run has no such protocol);
 `experiments.select.select()` picks a best from the rows, and
 `python -m courtside_dynamics.experiments.probe` scores the scripted
-witnesses or any model under a protocol. `paddle-npoint@v4`, the PaddleTennis
+witnesses or any model under a protocol. `paddle-npoint@v5`, the PaddleTennis
 recipe's selection protocol, measures task reward. The shaped control
-`paddle-shaped@v4` uses the same corrected spin inputs. [The migration
-guide](docs/paddle_tennis_world_spin.md) explains which artifacts must
-be regenerated. Each run's
+`paddle-shaped@v5` plays the same task. Policies, normalization
+statistics and libraries of `paddle-tennis-ground/2` are refused. Use
+them at commit `a614266`. [The spin
+guide](docs/paddle_tennis_world_spin.md) explains the older versions. Each run's
 `config.json` names its in-loop protocol (id and fingerprint) in the
 comparability key (a gated run says it has none). See
 [`docs/experiments.md`](docs/experiments.md) for the

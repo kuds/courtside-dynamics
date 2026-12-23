@@ -1,6 +1,7 @@
 # PaddleTennis — the first two-sided rung: 1v1 cooperative rally on the
 # probe-frozen 13 m paddle court (half-length 6.5 m, regulation 0.914 m
-# net, wall-ball paddles verbatim) under ground rules (pre-bounce
+# net; the paddles can go back to 7.5 m from the net and move forward at
+# no more than 4.75 m/s) under ground rules (pre-bounce
 # returns fault; docs/paddle_tennis_ground_rules_20260803.md), against
 # the bounce-waiting ground oracle through the P4-verified mirror. The
 # adopted era (LR1 ADOPT, docs/design_paddle_tennis_reach_shaping.md
@@ -11,7 +12,7 @@
 # [env] values live in the recipe, not here: see recipes.py's
 # PaddleTennis env_kwargs. Evaluation runs without the escrows: the
 # recipe's eval env sets contact, reach and hold shaping to 0
-# (paddle-npoint@v4, docs/experiments.md), so evaluation reward is task
+# (paddle-npoint@v5, docs/experiments.md), so evaluation reward is task
 # reward. Selection and success follow the policy's
 # own k>=2 conversions (docs/repo_review_20261005.md §7.2):
 # episode_rally_returns_a counts side-A confirmed returns that were not

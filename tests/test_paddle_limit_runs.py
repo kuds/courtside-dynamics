@@ -28,24 +28,19 @@ def _recorded(directory, cfg):
     return json.loads((directory / "config.json").read_text())
 
 
-def test_the_constant_arm_is_the_control_test_with_the_long_budget(tmp_path):
+def test_the_constant_arm_is_the_long_runs_on_this_task(tmp_path):
     recorded = []
     for name, cfg in (
         ("now", study.config("constant-1", tmp_path)),
         (
-            "control",
-            dataclasses.replace(control.config("limit-1", tmp_path), seed=15_012_000),
+            "long",
+            dataclasses.replace(long_runs.config("seed-1", tmp_path), seed=15_012_000),
         ),
     ):
         payload = _recorded(tmp_path / name, cfg)
         payload.pop("timestamp_utc")
-        # Follows from the budget: how many evaluations fit in it.
-        payload.pop("resolved_training", None)
-        budget = payload["train_config"].pop("total_timesteps")
-        recorded.append((budget, json.dumps(payload, sort_keys=True)))
-    (now, rest), (before, rest_before) = recorded
-    assert (now, before) == (3_006_464, 983_040)
-    assert rest == rest_before
+        recorded.append(json.dumps(payload, sort_keys=True))
+    assert recorded[0] == recorded[1]
 
 
 def test_the_falling_arm_lowers_the_learning_rate_and_nothing_else(tmp_path):

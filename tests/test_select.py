@@ -332,11 +332,11 @@ def _protocol_row(protocol):
 def test_bare_selection_refuses_old_or_mixed_harness_rows():
     from courtside_dynamics.experiments.protocols import get_protocol
 
-    protocol = get_protocol("paddle-npoint@v4")
+    protocol = get_protocol("paddle-npoint@v5")
     row = _protocol_row(protocol)
     assert select([row], protocol).step == 1
     with pytest.raises(ValueError, match="protocol_fingerprint"):
-        select([row], get_protocol("paddle-shaped@v4"))
+        select([row], get_protocol("paddle-shaped@v5"))
     for key in (
         "run_id",
         "artifact",
@@ -362,7 +362,7 @@ def test_bare_selection_refuses_old_or_mixed_harness_rows():
 @pytest.mark.parametrize(
     "change,problem",
     [
-        ({"protocol": "paddle-shaped@v4"}, "protocol"),
+        ({"protocol": "paddle-shaped@v5"}, "protocol"),
         ({"device": "cuda"}, "device"),
         ({"n_episodes": 1}, "n_episodes"),
         ({"seed_start": 100, "confirm_seed_start": 100}, "confirm_seed_start"),
@@ -378,7 +378,7 @@ def test_protocol_validates_uniformly_wrong_rows_even_with_matching_fingerprint(
 ):
     from courtside_dynamics.experiments.protocols import get_protocol
 
-    protocol = get_protocol("paddle-npoint@v4")
+    protocol = get_protocol("paddle-npoint@v5")
     row = {**_protocol_row(protocol), **change}
     for rows in ([row], [row, {**row, "step": 2}]):
         with pytest.raises(ValueError, match=problem):
@@ -388,7 +388,7 @@ def test_protocol_validates_uniformly_wrong_rows_even_with_matching_fingerprint(
 def test_protocol_checks_confirmation_bounds_and_fixed_seed_source():
     from courtside_dynamics.experiments.protocols import get_protocol
 
-    protocol = get_protocol("paddle-npoint@v4").derive(
+    protocol = get_protocol("paddle-npoint@v5").derive(
         "fixed@v1", seed_start=100, n_episodes=2, confirm_seed_offset=1000
     )
     row = {**_protocol_row(protocol), "seed_source": "protocol"}
@@ -407,7 +407,7 @@ def test_protocol_checks_confirmation_bounds_and_fixed_seed_source():
 def test_protocol_refuses_unrequested_confirmation_and_type_confusion():
     from courtside_dynamics.experiments.protocols import get_protocol
 
-    protocol = get_protocol("paddle-npoint@v4").derive(
+    protocol = get_protocol("paddle-npoint@v5").derive(
         "single@v1", n_episodes=1, confirm=False, device="cuda"
     )
     row = {**_protocol_row(protocol), "device": "cuda:0"}

@@ -15,6 +15,7 @@ before::
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -205,13 +206,23 @@ def tiny_paddle_config(algo: str, log_dir: Path) -> TrainConfig:
     )
 
 
-def retire_paddle_ground2(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Move PaddleTennis to its next version and remove the v4 protocols."""
-    from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
-    from courtside_dynamics.experiments import protocols
+def reopen_paddle_ground2(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let the code of the closed PaddleTennis studies play the current task.
 
-    monkeypatch.setattr(PaddleTennisEnv, "task_id", "paddle-tennis-ground/3")
-    monkeypatch.setitem(protocols.RECIPE_PROTOCOLS, "PaddleTennis", "paddle-npoint@v5")
-    for name in ("paddle-npoint@v4", "paddle-shaped@v4"):
-        monkeypatch.delitem(protocols._LITERAL, name, raising=False)
-        monkeypatch.delitem(protocols._CACHE, name, raising=False)
+    Their commands refuse it (tests/test_paddle_ground2.py). Tests of what
+    that code does take the current task and protocols for the old ones.
+    """
+    from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
+    from courtside_dynamics.experiments import paddle_ground2, protocols
+
+    monkeypatch.setattr(paddle_ground2, "TASK_ID", PaddleTennisEnv.task_id)
+    monkeypatch.setitem(protocols.RECIPE_PROTOCOLS, "PaddleTennis", "paddle-npoint@v4")
+    monkeypatch.setattr(protocols, "_CACHE", {})
+    for name in ("npoint", "shaped"):
+        old = f"paddle-{name}@v4"
+        current = protocols._LITERAL[f"paddle-{name}@v5"]()
+        monkeypatch.delitem(protocols._LITERAL, f"paddle-{name}@v5")
+        monkeypatch.setitem(
+            protocols._LITERAL, old, lambda p=current, id=old: replace(p, id=id)
+        )
+        monkeypatch.setitem(paddle_ground2.FINGERPRINTS, old, current.fingerprint)
