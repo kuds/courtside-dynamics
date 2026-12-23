@@ -225,8 +225,7 @@ pip-installed sessions can bootstrap a config without cloning the repo.
 - [`notebooks/rescore_runs.ipynb`](notebooks/rescore_runs.ipynb) re-scores a
   Drive runs folder's best models and checkpoints under an evaluation
   protocol on CPU (by default compatible PaddleTennis runs under
-  `paddle-npoint@v4`, which its pinned revision still has), into a scores
-  folder beside `training_runs/`, with
+  `paddle-npoint@v5`), into a scores folder beside `training_runs/`, with
   per-checkpoint curves and a verdict for each verified series.
   Partial samples and unbound archives can supply previews only.
 
