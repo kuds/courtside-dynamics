@@ -54,10 +54,10 @@ def bounce():
     "x,command,gain,expected_x",
     [
         (-4.0, 0.5, 0.5, -2.45),  # Forward target crosses the home pivot.
-        (-5.0, -0.4, 0.5, -4.29),  # Negative normalized action moves forward.
+        (-5.0, -0.4, 0.5, -4.51),  # Negative normalized action moves forward.
         (-2.0, 0.5, 0.5, -1.45),
         (-2.0, 1.0, 0.0, -2.0),
-        (-6.6, 0.5, 0.01, -6.4),  # Overshoot of the lower target limit.
+        (-7.7, 0.5, 0.01, -7.5),  # Overshoot of the lower target limit.
     ],
 )
 def test_world_travel_in_asymmetric_workspace(bounce, x, command, gain, expected_x):

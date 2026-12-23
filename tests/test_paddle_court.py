@@ -21,6 +21,10 @@ from courtside_dynamics.envs import WallBallEnv
 from courtside_dynamics.envs._paddle import PaddleInterface
 from courtside_dynamics.envs._paddle_court import (
     PADDLE_COURT,
+    PADDLE_HOME_X,
+    PADDLE_LOCAL_X_RANGE,
+    PADDLE_LOCAL_Y_SPAN,
+    PADDLE_LOCAL_Z,
     PaddleCourtScene,
     PaddleCourtServe,
 )
@@ -204,6 +208,30 @@ class TestPaddleCourtPrototype:
         for joint in ("player_a_slide_x", "player_b_slide_x"):
             dofadr = int(scene.model.joint(joint).dofadr[0])
             assert float(scene.model.dof_damping[dofadr]) == 8.0
+
+    @pytest.mark.parametrize("side", list(CourtSide))
+    def test_python_workspace_matches_the_compiled_court(self, side):
+        """The scripted players read these constants, the paddles the XML."""
+        model = PaddleCourtScene().model
+        player = f"player_{side.label}"
+        z_base, z_low, z_high = PADDLE_LOCAL_Z
+        base = np.array([-PADDLE_HOME_X, 0.0, z_base])
+        # Slide limits around the base.
+        limits = np.array(
+            [
+                [x + PADDLE_HOME_X for x in PADDLE_LOCAL_X_RANGE],
+                [-PADDLE_LOCAL_Y_SPAN, PADDLE_LOCAL_Y_SPAN],
+                [z_low, z_high],
+            ]
+        )
+        if side is CourtSide.B:  # Side A turned by 180 degrees.
+            base[:2] *= -1
+            limits[:2] = -limits[:2, ::-1]
+        np.testing.assert_allclose(model.body(f"{player}_paddle_base").pos, base)
+        joints = [model.joint(f"{player}_slide_{axis}") for axis in "xyz"]
+        motors = [model.actuator(f"{player}_target_{axis}") for axis in "xyz"]
+        np.testing.assert_allclose([joint.range for joint in joints], limits)
+        np.testing.assert_allclose([motor.ctrlrange for motor in motors], limits)
 
     @pytest.mark.parametrize(
         "names",
@@ -428,7 +456,11 @@ class TestP3Harness:
 def test_probe_and_live_court_share_physical_channels_and_controls(side):
     """Both sides keep their own XML limits and the same local calibration."""
     from courtside_dynamics.envs import PaddleTennisEnv
-    from courtside_dynamics.envs._paddle_court import PADDLE_COURT_OBSERVATION_NAMES
+    from courtside_dynamics.envs._paddle_court import (
+        FORWARD_LIMIT,
+        LEAD_S,
+        PADDLE_COURT_OBSERVATION_NAMES,
+    )
 
     scene = PaddleCourtScene()
     with PaddleTennisEnv() as env:
@@ -443,8 +475,10 @@ def test_probe_and_live_court_share_physical_channels_and_controls(side):
             measured = scene.apply_action(side, action)
             np.testing.assert_array_equal(env.data.ctrl[offset : offset + 3], measured)
             expected = np.array([
-                sign * (4.7 if value < 0 else 1.6), sign * 3.0, 0.9 if value < 0 else 2.0
+                sign * (5.8 if value < 0 else 1.6), sign * 3.0, 0.9 if value < 0 else 2.0
             ]) * value
+            # The paddle stands at home, so forward targets reach the limit.
+            expected[0] = sign * min(sign * expected[0], FORWARD_LIMIT * LEAD_S)
             np.testing.assert_allclose(measured, expected, atol=1e-14, rtol=0)
 
         for _ in range(8):

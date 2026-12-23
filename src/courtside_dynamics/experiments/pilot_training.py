@@ -17,7 +17,7 @@ from gymnasium import Wrapper
 from stable_baselines3.common.callbacks import BaseCallback
 
 from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-from courtside_dynamics.experiments import pilot_analysis, records
+from courtside_dynamics.experiments import paddle_ground2, pilot_analysis, records
 from courtside_dynamics.experiments.harness import run_artifacts
 from courtside_dynamics.experiments.pilot_analysis import (
     BENCHMARK,
@@ -163,7 +163,13 @@ def job_profile(cfg: TrainConfig) -> dict[str, Any]:
 
 
 def ppo_registration() -> dict[str, Any]:
-    """Pin the corrected task, protocol, software and host for CPU PPO."""
+    """Pin the corrected task, protocol, software and host for CPU PPO.
+
+    Every study that trains or replays these policies calls this before
+    its first episode, so all of them stop here once the task moves on.
+    """
+    if problem := paddle_ground2.task_problem():
+        raise ValueError(problem)
     cfg = build_job(JOBS[1], Path("."))
     profile = job_profile(cfg)
     protocol = from_train_config(cfg, id="pilot")
@@ -174,7 +180,7 @@ def ppo_registration() -> dict[str, Any]:
     }:
         raise ValueError("pilot requires paddle-npoint@v4 with pinned CPU numerics")
     if (
-        profile["env"].get("task_id") != "paddle-tennis-ground/2"
+        profile["env"].get("task_id") != paddle_ground2.TASK_ID
         or profile["env"].get("observation_id") != "paddle-world-spin/2"
         or protocol.env_kwargs["points_per_episode"] is not None
         or protocol.env_kwargs["episode_len"] != HORIZON

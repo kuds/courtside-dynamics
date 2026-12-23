@@ -15,6 +15,7 @@ and hard to notice from a training curve alone:
 from __future__ import annotations
 
 import csv
+import dataclasses
 import hashlib
 import importlib
 import json
@@ -802,6 +803,72 @@ def test_train_warm_starts_policy_only_and_records_provenance(tmp_path):
         assert initialization["source_artifacts"][filename]["sha256"] == expected
 
 
+def test_train_warm_starts_from_a_named_snapshot(tmp_path):
+    """The snapshot's own policy, statistics and hashes, not the best save's."""
+    from stable_baselines3 import PPO
+
+    def config(name, **changes):
+        settings = {
+            "env_fn": lambda: BallBalanceEnv(episode_len=12),
+            "algo": "PPO",
+            "total_timesteps": 64,
+            "log_dir": str(tmp_path / name),
+            "n_envs": 1,
+            "seed": 13,
+            "eval_freq": 16,
+            "n_eval_episodes": 1,
+            "checkpoint_freq": 0,
+            "record_video": False,
+            "normalize_obs": True,
+            "snapshot_evals": True,
+            "early_stop_patience": None,
+            "model_kwargs": {"n_steps": 16, "batch_size": 8, "n_epochs": 1},
+        }
+        return TrainConfig(**{**settings, **changes})
+
+    train(config("source"))
+    source = tmp_path / "source"
+    model = source / "snapshots" / "snapshot_32_steps.zip"
+    normalizer = source / "snapshots" / "snapshot_vecnormalize_32_steps.pkl"
+    digests = {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in (model, normalizer, source / "config.json")
+    }
+    capture = _CaptureWarmStart()
+    train(
+        config(
+            "target",
+            warm_start=WarmStartConfig(
+                source, snapshot_step=32, expected_artifact_sha256=digests
+            ),
+            extra_callbacks=(capture,),
+        )
+    )
+    expected = PPO.load(model, device="cpu").policy.state_dict()
+    final = PPO.load(source / "model" / "final_model.zip", device="cpu").policy
+    assert capture.policy_state is not None
+    for name, value in expected.items():
+        assert torch.equal(capture.policy_state[name], value), name
+    assert not torch.equal(final.state_dict()["action_net.weight"], expected["action_net.weight"])
+    assert (capture.optimizer_state_count, capture.start_timestep) == (0, 0)
+
+    recorded = json.loads((tmp_path / "target" / "config.json").read_text())
+    assert recorded["train_config"]["warm_start"]["snapshot_step"] == 32
+    initialization = recorded["initialization"]
+    assert initialization["snapshot_step"] == 32
+    assert initialization["source"]["model_num_timesteps"] == 32
+    assert initialization["source"]["checkpoint_verified"] is True
+    assert {
+        name: entry["sha256"]
+        for name, entry in initialization["source_artifacts"].items()
+    } == digests
+    assert initialization["source_artifacts"][model.name]["path"] == str(model)
+
+    with pytest.raises(ValueError, match="warm-start source.*snapshot_33_steps.zip"):
+        train(config("missing", warm_start=WarmStartConfig(source, snapshot_step=33)))
+    assert not (tmp_path / "missing").exists()
+
+
 def _make_sac_warm_start_source(
     tmp_path, *, log_ent_coef=-6.5, model_kwargs=None
 ):
@@ -1114,6 +1181,18 @@ def test_warm_start_enforces_expected_artifact_sha256(tmp_path):
         )
 
 
+def test_config_json_records_every_warm_start_field(tmp_path):
+    cfg = TrainConfig(
+        env_fn=lambda: BallBalanceEnv(episode_len=8),
+        log_dir=str(tmp_path),
+        warm_start=WarmStartConfig(tmp_path / "source"),
+    )
+    write_run_config(cfg, str(tmp_path))
+    config = json.loads((tmp_path / "config.json").read_text())
+    names = {field.name for field in dataclasses.fields(WarmStartConfig)}
+    assert set(config["train_config"]["warm_start"]) == names
+
+
 def test_warm_start_config_validates_new_fields(tmp_path):
     with pytest.raises(TypeError, match="allow_legacy"):
         WarmStartConfig("some_dir", allow_legacy="false")  # type: ignore[arg-type]
@@ -1122,6 +1201,15 @@ def test_warm_start_config_validates_new_fields(tmp_path):
     with pytest.raises(ValueError, match="unknown artifact"):
         WarmStartConfig(
             "some_dir", expected_artifact_sha256={"final_model.zip": "a" * 64}
+        )
+    for bad_step in (0, -8, True, 8.0, "8"):
+        with pytest.raises(ValueError, match="snapshot_step"):
+            WarmStartConfig("some_dir", snapshot_step=bad_step)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="unknown artifact"):
+        WarmStartConfig(
+            "some_dir",
+            snapshot_step=8,
+            expected_artifact_sha256={"best_model.zip": "a" * 64},
         )
     for bad in ("abc123", "A" * 64, "xyz" * 8, "a" * 65):
         with pytest.raises(ValueError, match="lowercase hex"):
@@ -3826,6 +3914,143 @@ def _eval_info_series(log_dir, metric) -> list[tuple[int, float]]:
     ]
 
 
+def test_action_noise_floor_holds_through_a_training_run(tmp_path):
+    """The option reaches the trainer: it is recorded, the real noise is
+    logged after every update, and the saved policy is on the floor."""
+    from stable_baselines3 import PPO
+
+    log_dir = tmp_path / "run"
+    train(
+        TrainConfig(
+            env_fn=lambda: BallBalanceEnv(episode_len=12),
+            algo="PPO",
+            log_dir=str(log_dir),
+            seed=0,
+            n_envs=1,
+            total_timesteps=128,
+            eval_freq=64,
+            n_eval_episodes=1,
+            checkpoint_freq=0,
+            early_stop_patience=None,
+            record_video=False,
+            action_noise_floor=0.7,
+            model_kwargs={
+                "n_steps": 32,
+                "batch_size": 32,
+                "n_epochs": 1,
+                "use_sde": True,
+                "policy_kwargs": {"log_std_init": -3.0},
+            },
+        )
+    )
+    config = json.loads((log_dir / "config.json").read_text())
+    assert config["train_config"]["action_noise_floor"] == 0.7
+    with open(log_dir / "metrics" / "progress.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
+    logged = [float(r["train/action_std"]) for r in rows if r.get("train/action_std")]
+    assert len(logged) >= 3
+    assert min(logged) == pytest.approx(0.7, rel=1e-4)
+    assert (logged[0], logged[-1]) == pytest.approx((0.7, 0.7), rel=1e-4)
+    final = PPO.load(log_dir / "model" / "final_model.zip", device="cpu")
+    # Raised from exp(-3) = 0.05 per weight, the last update included.
+    assert float(final.policy.log_std.detach().exp().mean()) > 0.1
+    summary = (log_dir / "stage_summary.txt").read_text()
+    assert "Real action noise ended at 0.7" in summary
+
+
+def test_action_bound_cost_reaches_the_update_of_a_training_run(tmp_path):
+    """The option is recorded and logged, and it changes what is learned."""
+
+    def run(name, weight, ramp=0):
+        log_dir = tmp_path / name
+        model = train(
+            TrainConfig(
+                env_fn=lambda: BallBalanceEnv(episode_len=12),
+                algo="PPO",
+                log_dir=str(log_dir),
+                seed=0,
+                n_envs=1,
+                total_timesteps=128,
+                eval_freq=64,
+                n_eval_episodes=1,
+                checkpoint_freq=0,
+                early_stop_patience=None,
+                record_video=False,
+                action_bound_cost=weight,
+                action_bound_ramp_steps=ramp,
+                # Wide first weights put the first outputs past the limits.
+                extra_callbacks=[_WideActions()],
+                model_kwargs={"n_steps": 32, "batch_size": 32, "n_epochs": 1},
+            )
+        )
+        config = json.loads((log_dir / "config.json").read_text())
+        assert config["train_config"]["action_bound_cost"] == weight
+        assert config["train_config"]["action_bound_ramp_steps"] == ramp
+        with open(log_dir / "metrics" / "progress.csv", newline="") as f:
+            rows = [r.get("train/action_bound_cost") for r in csv.DictReader(f)]
+        return model.policy.state_dict(), [float(value) for value in rows if value]
+
+    off, unlogged = run("off", None)
+    zero, logged = run("zero", 0)
+    charged, _ = run("charged", 5.0)
+    assert unlogged == []
+    assert len(logged) == 4 and min(logged) > 0.1  # every update, the last too
+    assert all(torch.equal(off[name], zero[name]) for name in off)
+    assert not torch.equal(off["action_net.weight"], charged["action_net.weight"])
+    ramped, _ = run("ramped", 5.0, ramp=64)
+    assert not torch.equal(ramped["action_net.weight"], charged["action_net.weight"])
+
+
+def test_an_interrupted_run_returns_a_model_without_the_cost(tmp_path):
+    """SB3 ends no callback then, and the model could be trained on."""
+
+    class Stop(BaseCallback):
+        def _on_training_start(self) -> None:
+            step, calls = self.model.policy.optimizer.step, []
+
+            def interrupted(*args, **kwargs):
+                calls.append(None)
+                if len(calls) == 3:
+                    raise KeyboardInterrupt
+                return step(*args, **kwargs)
+
+            self.model.policy.optimizer.step = interrupted
+
+        def _on_step(self) -> bool:
+            return True
+
+    model = train(
+        TrainConfig(
+            env_fn=lambda: BallBalanceEnv(episode_len=12),
+            algo="PPO",
+            log_dir=str(tmp_path / "run"),
+            seed=0,
+            n_envs=1,
+            total_timesteps=128,
+            eval_freq=64,
+            n_eval_episodes=1,
+            checkpoint_freq=0,
+            early_stop_patience=None,
+            record_video=False,
+            action_bound_cost=1.0,
+            extra_callbacks=(Stop(),),
+            model_kwargs={"n_steps": 32, "batch_size": 16, "n_epochs": 1},
+        )
+    )
+    record = json.loads((tmp_path / "run" / "run_record.json").read_text())
+    assert record["status"] == "interrupted"
+    assert not model.policy.action_net._forward_hooks
+
+
+class _WideActions(BaseCallback):
+    def _on_training_start(self) -> None:
+        with torch.no_grad():
+            self.model.policy.action_net.weight.mul_(1_000.0)
+
+    def _on_step(self) -> bool:
+        return True
+
+
 def test_policy_update_floor_counts_whole_rollouts(tmp_path):
     from courtside_dynamics.training.train import _policy_update_floor_evals
 
@@ -5456,13 +5681,13 @@ def test_config_json_records_algorithm_and_comparability_key(
 @pytest.mark.parametrize(
     ("recipe", "eval_env", "expected"),
     [
-        ("PaddleTennis", None, "paddle-npoint@v4"),
+        ("PaddleTennis", None, "paddle-npoint@v5"),
         # An [eval_env] table restoring the escrows evaluates under the
         # shaped control protocol, and the record says so.
         (
             "PaddleTennis",
             {"contact_shaping": 0.25, "reach_shaping": 0.25},
-            "paddle-shaped@v4",
+            "paddle-shaped@v5",
         ),
         ("PaddleTennis", {"episode_len": 300}, None),
         ("BallBalance", None, "ball-balance-inloop@v2"),
@@ -5490,12 +5715,12 @@ def test_config_json_records_the_in_loop_evaluation_protocol(
     protocol = recorded["comparability_key"]["eval_protocol"]
     fingerprint = protocol_for_run(tmp_path).fingerprint
     if expected is None:
-        # Another episode length: @v4 is nearest, its env kwargs differ.
+        # Another episode length: @v5 is nearest, its env kwargs differ.
         assert protocol == {
             "id": None,
             "fingerprint": fingerprint,
             "device": "cpu",
-            "nearest": "paddle-npoint@v4",
+            "nearest": "paddle-npoint@v5",
             "differs": ["env_kwargs"],
         }
     else:

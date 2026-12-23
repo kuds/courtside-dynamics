@@ -10,6 +10,11 @@ rotation — positions/velocities/angular velocities mirrored via
 :func:`~courtside_dynamics.envs._serve.mirror_for_side`, actions
 mirrored on their x/y components before reaching side B's world-frame
 paddle interface. One policy can therefore play either side.
+
+Control contract: an action sets the position the paddle goes to. For
+both players the paddle moves forward at no more than
+:data:`FORWARD_LIMIT`, however far ahead the target is. Physics runs at
+0.5 ms, and contact events are read every 2 ms.
 """
 from __future__ import annotations
 
@@ -20,7 +25,7 @@ import numpy as np
 
 from courtside_dynamics.assets import asset_path
 from courtside_dynamics.envs import _linalg
-from courtside_dynamics.envs._base import ball_world_spin
+from courtside_dynamics.envs._base import ball_world_spin, invert_piecewise_target
 from courtside_dynamics.envs._paddle import PaddleInterface
 from courtside_dynamics.envs._serve import (
     mirror_for_side,
@@ -45,6 +50,26 @@ NET_HEIGHT = 0.914
 PADDLE_HOME_X = 1.7  # magnitude; side A at -1.7, side B mirrored
 SERVE_CLEARANCE = 0.45
 SERVE_REDRAWS = 10
+
+#: Physics steps (0.5 ms, see paddle_court.xml) in one 10 ms control step,
+#: and between two readings of the contact events.
+FRAME_SKIP = 20
+STEPS_PER_READING = 4
+
+#: Side-local paddle constants (paddle_court.xml): the x mapping span, and
+#: the z slide's local range around base height 1.2.
+PADDLE_LOCAL_X_RANGE = (-7.5, -0.1)
+PADDLE_LOCAL_Y_SPAN = 3.0
+PADDLE_LOCAL_Z = (1.2, -0.9, 2.0)  # base height, low, high
+
+#: The fastest a paddle moves toward the net, in m/s. At this speed the
+#: fixed face lands nearly every serve. Without the limit, holding forward
+#: swings at 12 m/s and lands none (docs/design_paddle_tennis_ground3.md).
+FORWARD_LIMIT = 4.75
+#: A paddle that chases a target this many seconds ahead of itself settles
+#: at the matching speed: (kv 18 + damping 8) / kp 300, plus half a control
+#: step, because the target only moves once per step.
+LEAD_S = (18 + 8) / 300 + 0.005
 
 #: Candidate side-relative observation layout, to be frozen by the env
 #: definition after the probes (design doc §3 extends the wall-ball
@@ -113,6 +138,19 @@ def court_physical_observation(
     return np.concatenate([mirror_for_side(vector, side) for vector in world])
 
 
+def limit_forward(action_x: float, paddle_x: float) -> float:
+    """The x action whose target is at most one lead ahead of the paddle.
+
+    ``paddle_x`` is side-local. A target behind the paddle, or closer than
+    the lead, is unchanged, so moving back and small steps stay as they are.
+    """
+    low, high = PADDLE_LOCAL_X_RANGE
+    home = -PADDLE_HOME_X
+    target = home + action_x * (high - home if action_x >= 0.0 else home - low)
+    farthest = paddle_x + FORWARD_LIMIT * LEAD_S
+    return invert_piecewise_target(min(target, farthest), low, home, high)
+
+
 def apply_court_action(
     data: mujoco.MjData,
     paddles: dict[CourtSide, PaddleInterface],
@@ -120,8 +158,11 @@ def apply_court_action(
     local_action: np.ndarray,
 ) -> np.ndarray:
     """Write one side's local action without mutating the policy's input."""
-    world_action = mirror_for_side(np.array(local_action, dtype=np.float64), side)
-    return paddles[side].apply(data, world_action)
+    action = np.array(local_action, dtype=np.float64)
+    world_x = paddles[side].world_x(data)
+    paddle_x = world_x if side is CourtSide.A else -world_x
+    action[0] = limit_forward(float(action[0]), paddle_x)
+    return paddles[side].apply(data, mirror_for_side(action, side))
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,18 +387,16 @@ class PaddleCourtScene:
         self.sampler.reset(self.data, ball_side=serving_side)
         return position, velocity
 
-    def step_control_frame(
-        self, control_step: int, *, frame_skip: int = 5
-    ):
-        """Advance one control frame, sampling events per substep.
+    def step_control_frame(self, control_step: int):
+        """Advance one control frame, sampling events at each reading.
 
         Returns the sampled :class:`TennisStepEventBatch`; callers feed
         it to ``self.rules.advance(batch.events, ...)``.
         """
         self.sampler.begin_control_step(control_step)
-        for substep in range(frame_skip):
-            mujoco.mj_step(self.model, self.data)
-            self.sampler.sample_substep(self.data, control_substep=substep)
+        for reading in range(FRAME_SKIP // STEPS_PER_READING):
+            mujoco.mj_step(self.model, self.data, STEPS_PER_READING)
+            self.sampler.sample_substep(self.data, control_substep=reading)
         return self.sampler.end_control_step()
 
 #: The P1-frozen scripted controller (probe doc §3): commit gap,
@@ -366,12 +405,6 @@ class PaddleCourtScene:
 LEAD_CHARGE_GAP = 0.8
 LEAD_CHARGE_SWING = 0.4
 LEAD_CHARGE_STRIKE = -0.12
-
-#: Side-local paddle constants (paddle_court.xml): home pivot, the x
-#: mapping span, and the z slide's local range around base height 1.2.
-PADDLE_LOCAL_X_RANGE = (-6.4, -0.1)
-PADDLE_LOCAL_Y_SPAN = 3.0
-PADDLE_LOCAL_Z = (1.2, -0.9, 2.0)  # base height, low, high
 
 _GRAVITY_MPS2 = 9.81
 
@@ -384,6 +417,7 @@ def lead_charge_local_action(
     gap: float = LEAD_CHARGE_GAP,
     swing: float = LEAD_CHARGE_SWING,
     strike: float = LEAD_CHARGE_STRIKE,
+    x_range: tuple[float, float] = PADDLE_LOCAL_X_RANGE,
 ) -> np.ndarray:
     """The frozen P1 controller, in the side-local frame.
 
@@ -403,10 +437,8 @@ def lead_charge_local_action(
     :func:`ground_lead_charge_local_action`. Kept frozen verbatim for
     the volley-era artifacts and the P3 instruments.
     """
-    from courtside_dynamics.envs._base import invert_piecewise_target
-
     home_x = -PADDLE_HOME_X
-    x_low, x_high = PADDLE_LOCAL_X_RANGE
+    x_low, x_high = x_range
     z_base, z_low, z_high = PADDLE_LOCAL_Z
 
     ball_x, ball_y, ball_z = ball_position
@@ -466,6 +498,8 @@ def scripted_lead_charge_opponent(observation: np.ndarray) -> np.ndarray:
 OBS_BOUNCE_COUNT_INDEX = 33
 #: Index of the own-relative ``ball_side_is_own`` flag, same layout.
 OBS_BALL_SIDE_INDEX = 30
+#: Index of the own-relative ``expected_returner_is_own`` flag, same layout.
+OBS_RETURNER_INDEX = 29
 
 
 #: How far behind the predicted landing point the ground oracle waits
@@ -475,9 +509,9 @@ GROUND_WAIT_MARGIN = 0.9
 _BALL_BOUNCE_HEIGHT = 0.07
 
 
-#: The ground stroke's calibrated swing-through: soft, because a
-#: 6.5 m court must catch the return (the frozen 0.4 slam lands mean
-#: 11.0 m from the net -- every stroke long).
+#: The ground stroke's swing-through before the forward limit: soft,
+#: because a 6.5 m court must catch the return (at 0.4 every stroke was
+#: long). :func:`scripted_ground_opponent` sends full forward instead.
 GROUND_SWING = 0.1
 
 
@@ -492,6 +526,7 @@ def ground_lead_charge_local_action(
     gap: float = LEAD_CHARGE_GAP,
     swing: float = GROUND_SWING,
     strike: float = LEAD_CHARGE_STRIKE,
+    x_range: tuple[float, float] = PADDLE_LOCAL_X_RANGE,
 ) -> np.ndarray:
     """The ground-rules era's oracle: wait behind the bounce, then charge.
 
@@ -525,13 +560,11 @@ def ground_lead_charge_local_action(
     the fixed +10-degree face supplies the loft (the P0-P2 measured
     strike-height control channel).
     """
-    from courtside_dynamics.envs._base import invert_piecewise_target
-
     incoming = float(ball_velocity[0]) < -0.1
     if not incoming and ball_on_own_side >= 0.5:
         # Own soft return still outbound: hold ground, face low --
         # never chase it toward the net.
-        x_low, x_high = PADDLE_LOCAL_X_RANGE
+        x_low, x_high = x_range
         z_base, z_low, z_high = PADDLE_LOCAL_Z
         action_x = invert_piecewise_target(
             float(np.clip(float(paddle_position[0]), x_low, x_high)),
@@ -544,7 +577,7 @@ def ground_lead_charge_local_action(
         )
         return np.array([action_x, 0.0, action_z], dtype=np.float64)
     if incoming and bounce_count < 1.0:
-        x_low, x_high = PADDLE_LOCAL_X_RANGE
+        x_low, x_high = x_range
         z_base, z_low, z_high = PADDLE_LOCAL_Z
         ball_x, ball_y, ball_z = (float(v) for v in ball_position[:3])
         vx, vy, vz = (float(v) for v in ball_velocity[:3])
@@ -587,47 +620,73 @@ def ground_lead_charge_local_action(
         gap=gap,
         swing=swing,
         strike=strike,
+        x_range=x_range,
+    )
+
+
+def _ground_action(observation: np.ndarray) -> np.ndarray:
+    """:func:`ground_lead_charge_local_action` over the full observation."""
+    return ground_lead_charge_local_action(
+        observation[0:3],
+        observation[3:6],
+        observation[9:12],
+        bounce_count=float(observation[OBS_BOUNCE_COUNT_INDEX]),
+        ball_on_own_side=float(observation[OBS_BALL_SIDE_INDEX]),
+    )
+
+
+def _must_hit(observation: np.ndarray) -> bool:
+    """The ball has bounced on this side and is this player's to return."""
+    return bool(
+        observation[OBS_BOUNCE_COUNT_INDEX] >= 1.0
+        and observation[OBS_RETURNER_INDEX] > 0.0
+        and observation[OBS_BALL_SIDE_INDEX] > 0.0
+        and observation[3] < -0.1  # the ball's side-local x velocity
     )
 
 
 def scripted_ground_opponent(observation: np.ndarray) -> np.ndarray:
-    """The bounce-waiting oracle over the full env observation.
+    """The standard scripted player, over the full 48-value observation.
 
-    Unlike :func:`scripted_lead_charge_opponent` (which reads only the
-    24-value physical block and stays usable on the prototype scene),
-    this opponent also needs the rules ``bounce_count`` from the env's
-    rally block, so it requires the full 48-value observation.
+    It waits behind the bounce like :func:`ground_lead_charge_local_action`
+    and then sends full forward until it hits the ball. The forward limit
+    sets the speed of the stroke. The softer stroke that this player used
+    before the limit does not reach that speed, and its rallies collapse.
     """
-    return ground_lead_charge_local_action(
-        observation[0:3],
-        observation[3:6],
-        observation[9:12],
-        bounce_count=float(observation[OBS_BOUNCE_COUNT_INDEX]),
-        ball_on_own_side=float(observation[OBS_BALL_SIDE_INDEX]),
-    )
+    action = _ground_action(observation)
+    if _must_hit(observation):
+        action[0] = 1.0
+    return action
 
 
-def scripted_hard_slam_witness(observation: np.ndarray) -> np.ndarray:
-    """S1 touch-then-out witness: the ground oracle at the frozen swing.
+def scripted_block_witness(observation: np.ndarray) -> np.ndarray:
+    """Reaches the ball like the scripted player, but never swings.
 
-    ``swing=0.4`` is the bring-up calibration grid's hard stroke —
-    0/12 confirmed returns across the swing x strike grid at
-    swing >= 0.3, misses landing mean 11.0 m from the net (~4.5 m past
-    the 6.5 m baseline). Reaching the ball reliably while (almost)
-    never landing a return makes it the contact-shaping probe's
-    "hit then miss" prototype
-    (docs/design_paddle_tennis_contact_shaping.md §3); its actual
-    touch/miss rates on the probe block are the S1 precondition, not
-    an assumption.
+    From the bounce on it holds its depth, so the ball bounces off a paddle
+    at rest and hardly any return lands. It is the "hits, then misses"
+    player of the contact-shaping probe and of the tests. A hard swing did
+    that before the forward limit. Now holding forward rallies.
     """
-    return ground_lead_charge_local_action(
-        observation[0:3],
-        observation[3:6],
-        observation[9:12],
-        bounce_count=float(observation[OBS_BOUNCE_COUNT_INDEX]),
-        ball_on_own_side=float(observation[OBS_BALL_SIDE_INDEX]),
-        swing=0.4,
-    )
+    action = _ground_action(observation)
+    if _must_hit(observation):
+        low, high = PADDLE_LOCAL_X_RANGE
+        action[0] = invert_piecewise_target(
+            float(observation[9]), low, -PADDLE_HOME_X, high
+        )
+    return action
+
+
+def scripted_lob_witness(observation: np.ndarray) -> np.ndarray:
+    """Hits the ball out: the standard stroke, but rising into the ball.
+
+    Forward speed alone no longer sends a ball out. Raising the paddle as
+    the ball arrives does, on about four of five hits. The tests use it for
+    points that end beyond the far baseline.
+    """
+    action = scripted_ground_opponent(observation)
+    if _must_hit(observation) and observation[0] - observation[9] < 0.65:
+        action[2] = 1.0
+    return action
 
 
 def scripted_statue_witness(_observation: np.ndarray) -> np.ndarray:
@@ -640,13 +699,13 @@ def scripted_statue_witness(_observation: np.ndarray) -> np.ndarray:
 
 def scripted_reach_camper_witness(_observation: np.ndarray) -> np.ndarray:
     """The reach-shaping anti-farming witness: parked at the serve
-    landing depth (side-local x ≈ −4.55, action −0.61 on the frozen
+    landing depth (side-local x ≈ −4.55, action −0.491 on the
     piecewise x map) and ~1 m off the ball line (y action 0.33), so
     qualifying bounces pay proximity while the ball never reaches the
     paddle face. Calibrated at RS1 bring-up (payments in 94% of
     episodes, zero hits on the 5500 block); a serve-config change
     invalidates this constant — recalibrate, in one place, here."""
-    return np.array([-0.61, 0.33, 0.0])
+    return np.array([-0.491, 0.33, 0.0])
 
 
 def net_patting_local_action(
@@ -675,8 +734,6 @@ def net_patting_local_action(
     documented by the GPU run itself. Not a frozen reference
     controller: an exploit-style witness.
     """
-    from courtside_dynamics.envs._base import invert_piecewise_target
-
     x_low, x_high = PADDLE_LOCAL_X_RANGE
     z_base, z_low, z_high = PADDLE_LOCAL_Z
 

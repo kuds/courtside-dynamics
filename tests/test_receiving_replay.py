@@ -6,8 +6,8 @@ from dataclasses import replace
 import pytest
 
 from courtside_dynamics.envs._paddle_court import (
+    _ground_action,
     scripted_ground_opponent,
-    scripted_hard_slam_witness,
     scripted_lead_charge_opponent,
 )
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
@@ -16,10 +16,14 @@ from courtside_dynamics.experiments import swing_replay as replay
 from courtside_dynamics.experiments.swing_control import scale_forward
 from courtside_dynamics.training.paddle_diagnosis import point_record, run_episode
 
+#: The scripted player without its full-forward swing. Shortening a full
+#: swing changes nothing, because the forward limit decides its speed.
+soft_stroke = _ground_action
+
 
 def test_receiving_gate_tracks_relaunches_and_preserves_original_play():
-    policy = scripted_hard_slam_witness
-    with PaddleTennisEnv(points_per_episode=None, episode_len=660) as env:
+    policy = soft_stroke
+    with PaddleTennisEnv(points_per_episode=None, episode_len=800) as env:
         pair = replay.receiving_pair(env, policy, 1000, "a")
         original, receiving = pair["original"], pair["receiving"]
         assert original["changed_steps"] == 0
@@ -51,11 +55,10 @@ def test_receiving_gate_tracks_relaunches_and_preserves_original_play():
 
 
 def test_changes_and_confirmations_follow_diverging_point_boundaries():
-    with PaddleTennisEnv(points_per_episode=None, episode_len=800) as env:
-        pair = replay.receiving_pair(env, scripted_ground_opponent, 1000, "b")
+    with PaddleTennisEnv(points_per_episode=None, episode_len=1000) as env:
+        pair = replay.receiving_pair(env, soft_stroke, 1000, "b")
     original, receiving = pair["original"], pair["receiving"]
-    assert len(original["points"]) == 1
-    assert original["valid_return_count_a"] > 1
+    assert [p["returns_a"] for p in original["points"]] == [1, 1, 0]
     assert [p["returns_a"] for p in receiving["points"]] == [0, 1, 0, 0]
     assert [bool(p["changed_steps"]) for p in receiving["points"]] == [
         True,

@@ -35,13 +35,75 @@ policies. Rebuild normalization statistics on the new task.
   faults and shaping once, even on a simultaneous unsafe stop. Point
   and episode contact peaks now have distinct scopes. Reharvest drills
   to exclude serves by the policy and invalid or overlapping launches.
+- **PaddleTennis version 3.** The task is `paddle-tennis-ground/3` now. The
+  ball keeps about 0.61 of its speed at every bounce, whatever the timing.
+  Both paddles can go back to 7.5 m from the net instead of 6.4 m, and they
+  move forward at no more than 4.75 m/s. The physics step is 0.5 ms with the
+  `implicitfast` integrator, 20 steps per action, and contact events are
+  still read every 2 ms. The observation is unchanged.
+  - Policies, normalization statistics, demonstrations and drill libraries
+    of `paddle-tennis-ground/2` are retired, and loading them is refused.
+    Start fresh ones, or use commit `a614266`.
+  - `paddle-npoint@v5` and `paddle-shaped@v5` replace the v4 protocols.
+    Scores do not compare across the versions.
+  - The scripted opponent sends full forward from the bounce to the hit. The
+    test player that hit too hard is replaced by one that blocks without
+    swinging and one that hits lobs.
+  - Re-recorded on purpose: the 14 PaddleTennis cases of both sets in
+    `tests/golden/env_digests.json`. The other cases there and the recipe
+    snapshot are unchanged. The known drift of the `ubuntu-latest` check
+    in CI is a new list of three cases.
+  - [The control test](docs/paddle_control_test.md) chose the forward limit,
+    and [the plan](docs/design_paddle_tennis_ground3.md) has the reasons for
+    the rest.
 - **PaddleTennis observations.** Inputs 6–8 now express ball spin in the
-  player's court frame. Start fresh policies, normalization statistics,
-  demonstrations and drill libraries for `paddle-tennis-ground/2` and
-  `paddle-world-spin/2`. Use `paddle-npoint@v4` for selection and
-  `paddle-shaped@v4` for the shaped control. The new initial-server
+  player's court frame, with the observation version `paddle-world-spin/2`.
+  This came with `paddle-tennis-ground/2` and its v4 protocols, which
+  version 3 replaces. The new initial-server
   field distinguishes the paired schedule from the final point's server.
   See the [migration notes](docs/paddle_tennis_world_spin.md).
+- **PaddleTennis reach reward option.** `reach_mode = "approach"` pays
+  the paddle for closing in on the ball after its bounce and refunds
+  nothing. The default, `"bounce"`, is the existing reward, so adding the
+  option changed no default run or stream digest. The recipe resets it for
+  evaluation, which the recipe snapshot now records.
+  Run plans, demo libraries and probe overrides read a missing value as
+  `"bounce"`. In a [three-seed comparison](docs/paddle_reach_reward.md) it
+  got PPO to far more serves with tuned settings, but not reliably with the
+  shipped ones.
+- **PaddleTennis net-crossing reward option.** `crossing_shaping` pays
+  side A once for each shot that gets over the net: the full amount when it
+  lands in, falling to nothing `crossing_shaping_radius` metres past the
+  lines. It is off by default. When on, it adds `rew_crossing` to the step
+  info. Adding it changed no default run or stream digest.
+  The recipe resets both options for evaluation, which the recipe snapshot
+  now records. It did not get more shots in over
+  [three seeds](docs/paddle_shot_reward.md).
+- **PPO noise floor.** `action_noise_floor` holds each action's real noise
+  at or above a value and logs it as `train/action_std`. It is off by
+  default, and the recipe snapshot now records it for every recipe. With
+  state-dependent exploration, SB3's `train/std` is several times smaller
+  than the real noise and can move the other way. The run summary's
+  `log std` flag now says so. Together with a lower starting noise it did
+  not get more shots in over [three seeds](docs/paddle_shot_reward.md). It
+  has not been compared by itself.
+- **PPO command-limit cost.** `action_bound_cost` adds a loss for policy
+  outputs beyond the action limits and logs it as
+  `train/action_bound_cost`. `action_bound_ramp_steps` raises its weight
+  gradually, for a run that continues a policy trained without it. Both are
+  off by default, and the recipe snapshot now records them for every
+  recipe. See
+  [the test on two stuck PaddleTennis seeds](docs/paddle_bound_cost.md),
+  where no weight passed. The largest got one seed to land its first shot on
+  at least 20% of received points in all three runs, and the other in one of
+  three.
+- **PaddleTennis diagnosis.** Reports now show how often the opponent failed
+  after the policy's first shot landed in, beside the second-hit rate. The
+  policy gets no second ball on those points.
+- **Warm start from a snapshot.** `WarmStartConfig(snapshot_step=N)` starts
+  from the policy that the source run saved at step N under `snapshots/`,
+  instead of its best one. The config and the run record name the files
+  that were used.
 - **Training reports.** Evaluation rows reach the progress log and
   TensorBoard at their measured step, including the final partial rollout.
   SAC and PPO report the update count of each evaluated policy and their

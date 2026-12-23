@@ -22,7 +22,7 @@ every criterion is an exact per-seed identity — no statistics:
   pay path) and the statue in >= 1 episode of the block;
 - ground oracle: keeps >= 90% of what it is paid (it takes nearly
   every opportunity), and every kept advance rides on a real hit;
-- hard-slam: keeps >= 50% of what it is paid (touch-then-out still
+- block: keeps >= 50% of what it is paid (touch-then-miss still
   banks the reach advance — reach pays positioning, not aim);
 - volley-patting: whatever it is paid nets to its kept sum exactly
   (pre-bounce faults create no live bounce, so pay only ever follows
@@ -44,8 +44,8 @@ from collections.abc import Callable
 import numpy as np
 
 from courtside_dynamics.envs._paddle_court import (
+    scripted_block_witness,
     scripted_ground_opponent,
-    scripted_hard_slam_witness,
     scripted_net_patting_opponent,
     scripted_reach_camper_witness,
     scripted_statue_witness,
@@ -176,7 +176,7 @@ def main() -> None:
         ("statue", scripted_statue_witness, False),
         ("camper", scripted_reach_camper_witness, False),
         ("ground_oracle", scripted_ground_opponent, False),
-        ("hard_slam", scripted_hard_slam_witness, False),
+        ("block", scripted_block_witness, False),
         ("volley_patting", scripted_net_patting_opponent, False),
         ("oracle_stacked", scripted_ground_opponent, True),
     ]
@@ -202,9 +202,9 @@ def main() -> None:
             failures.append(
                 f"ground_oracle: kept {totals.kept:.3f} < 90% of paid {totals.paid:.3f}"
             )
-        if name == "hard_slam" and totals.kept < 0.5 * totals.paid:
+        if name == "block" and totals.kept < 0.5 * totals.paid:
             failures.append(
-                f"hard_slam: kept {totals.kept:.3f} < 50% of paid {totals.paid:.3f}"
+                f"block: kept {totals.kept:.3f} < 50% of paid {totals.paid:.3f}"
             )
 
     print("RS1 reach-shaping witnesses "

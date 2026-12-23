@@ -2,6 +2,9 @@
  "entries": {
   "BallBalance|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -81,6 +84,9 @@
   },
   "BallBalance|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -160,6 +166,9 @@
   },
   "BallBalance|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -251,6 +260,9 @@
   },
   "BallBalance|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -342,6 +354,9 @@
   },
   "BallBalance|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -421,6 +436,9 @@
   },
   "BallBalance|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -500,6 +518,9 @@
   },
   "BallBounce|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -614,6 +635,9 @@
   },
   "BallBounce|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -728,6 +752,9 @@
   },
   "BallBounce|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -854,6 +881,9 @@
   },
   "BallBounce|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -980,6 +1010,9 @@
   },
   "BallBounce|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -1094,6 +1127,9 @@
   },
   "BallBounce|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -1208,6 +1244,9 @@
   },
   "HumanoidTennisCoopSmoke|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -1474,6 +1513,9 @@
   },
   "HumanoidTennisCoopSmoke|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -1740,6 +1782,9 @@
   },
   "HumanoidTennisCoopSmoke|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -2021,6 +2066,9 @@
   },
   "HumanoidTennisCoopSmoke|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -2302,6 +2350,9 @@
   },
   "HumanoidTennisCoopSmoke|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -2568,6 +2619,9 @@
   },
   "HumanoidTennisCoopSmoke|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -2834,6 +2888,9 @@
   },
   "HumanoidTennisStage0Intercept|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -3126,6 +3183,9 @@
   },
   "HumanoidTennisStage0Intercept|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -3418,6 +3478,9 @@
   },
   "HumanoidTennisStage0Intercept|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -3725,6 +3788,9 @@
   },
   "HumanoidTennisStage0Intercept|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -4032,6 +4098,9 @@
   },
   "HumanoidTennisStage0Intercept|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -4324,6 +4393,9 @@
   },
   "HumanoidTennisStage0Intercept|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -4616,6 +4688,9 @@
   },
   "HumanoidTennisStage1AnchoredReturn|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -4926,6 +5001,9 @@
   },
   "HumanoidTennisStage1AnchoredReturn|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -5236,6 +5314,9 @@
   },
   "HumanoidTennisStage1AnchoredReturn|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -5561,6 +5642,9 @@
   },
   "HumanoidTennisStage1AnchoredReturn|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -5886,6 +5970,9 @@
   },
   "HumanoidTennisStage1AnchoredReturn|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -6196,6 +6283,9 @@
   },
   "HumanoidTennisStage1AnchoredReturn|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -6506,6 +6596,9 @@
   },
   "HumanoidTennisStage2RandomizedReturn|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -6816,6 +6909,9 @@
   },
   "HumanoidTennisStage2RandomizedReturn|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -7126,6 +7222,9 @@
   },
   "HumanoidTennisStage2RandomizedReturn|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -7451,6 +7550,9 @@
   },
   "HumanoidTennisStage2RandomizedReturn|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -7776,6 +7878,9 @@
   },
   "HumanoidTennisStage2RandomizedReturn|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -8086,6 +8191,9 @@
   },
   "HumanoidTennisStage2RandomizedReturn|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "stage_success_ep_mean",
@@ -8396,6 +8504,9 @@
   },
   "PaddleTennis|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -8479,10 +8590,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -8654,6 +8768,9 @@
   },
   "PaddleTennis|DEMOSAC|quick_test=False|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -8737,10 +8854,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -8917,6 +9037,9 @@
   },
   "PaddleTennis|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -9000,10 +9123,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -9175,6 +9301,9 @@
   },
   "PaddleTennis|DEMOSAC|quick_test=True|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -9258,10 +9387,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -9438,6 +9570,9 @@
   },
   "PaddleTennis|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -9521,10 +9656,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -9704,6 +9842,9 @@
   },
   "PaddleTennis|PPO|quick_test=False|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -9787,10 +9928,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -9975,6 +10119,9 @@
   },
   "PaddleTennis|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -10058,10 +10205,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -10241,6 +10391,9 @@
   },
   "PaddleTennis|PPO|quick_test=True|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -10324,10 +10477,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -10512,6 +10668,9 @@
   },
   "PaddleTennis|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -10595,10 +10754,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -10770,6 +10932,9 @@
   },
   "PaddleTennis|SAC|quick_test=False|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -10853,10 +11018,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -11033,6 +11201,9 @@
   },
   "PaddleTennis|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -11116,10 +11287,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -11291,6 +11465,9 @@
   },
   "PaddleTennis|SAC|quick_test=True|seed=0": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": {
@@ -11374,10 +11551,13 @@
      "env_cls": "courtside_dynamics.envs.paddle_tennis.PaddleTennisEnv",
      "kwargs": {
       "contact_shaping": 0.0,
+      "crossing_shaping": 0.0,
+      "crossing_shaping_radius": 12.0,
       "drill_fraction": 0.0,
       "drill_library": null,
       "hold_shaping": 0.0,
       "points_per_episode": null,
+      "reach_mode": "bounce",
       "reach_shaping": 0.0,
       "render_mode": "rgb_array"
      }
@@ -11554,6 +11734,9 @@
   },
   "WallBallBaseline|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -11705,6 +11888,9 @@
   },
   "WallBallBaseline|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -11856,6 +12042,9 @@
   },
   "WallBallBaseline|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -12019,6 +12208,9 @@
   },
   "WallBallBaseline|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -12182,6 +12374,9 @@
   },
   "WallBallBaseline|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -12333,6 +12528,9 @@
   },
   "WallBallBaseline|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -12484,6 +12682,9 @@
   },
   "WallBallBootstrap|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -12657,6 +12858,9 @@
   },
   "WallBallBootstrap|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -12830,6 +13034,9 @@
   },
   "WallBallBootstrap|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -13010,6 +13217,9 @@
   },
   "WallBallBootstrap|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -13190,6 +13400,9 @@
   },
   "WallBallBootstrap|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -13363,6 +13576,9 @@
   },
   "WallBallBootstrap|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -13536,6 +13752,9 @@
   },
   "WallBallDepthCurriculumAligned|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -13765,6 +13984,9 @@
   },
   "WallBallDepthCurriculumAligned|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -14000,6 +14222,9 @@
   },
   "WallBallDepthCurriculumAligned|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -14229,6 +14454,9 @@
   },
   "WallBallDepthCurriculumAligned|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -14458,6 +14686,9 @@
   },
   "WallBallDepthCurriculum|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -14687,6 +14918,9 @@
   },
   "WallBallDepthCurriculum|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -14922,6 +15156,9 @@
   },
   "WallBallDepthCurriculum|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -15151,6 +15388,9 @@
   },
   "WallBallDepthCurriculum|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -15380,6 +15620,9 @@
   },
   "WallBallGoalRally|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -15554,6 +15797,9 @@
   },
   "WallBallGoalRally|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -15728,6 +15974,9 @@
   },
   "WallBallGoalRally|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -15913,6 +16162,9 @@
   },
   "WallBallGoalRally|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -16098,6 +16350,9 @@
   },
   "WallBallGoalRally|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -16272,6 +16527,9 @@
   },
   "WallBallGoalRally|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -16446,6 +16704,9 @@
   },
   "WallBallTrueBaseline|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -16623,6 +16884,9 @@
   },
   "WallBallTrueBaseline|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -16800,6 +17064,9 @@
   },
   "WallBallTrueBaseline|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -16988,6 +17255,9 @@
   },
   "WallBallTrueBaseline|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -17176,6 +17446,9 @@
   },
   "WallBallTrueBaseline|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -17353,6 +17626,9 @@
   },
   "WallBallTrueBaseline|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": [
      "bounce_count_ep_mean",
@@ -17530,6 +17806,9 @@
   },
   "WallBallVolley|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -17642,6 +17921,9 @@
   },
   "WallBallVolley|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -17754,6 +18036,9 @@
   },
   "WallBallVolley|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -17878,6 +18163,9 @@
   },
   "WallBallVolley|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -18002,6 +18290,9 @@
   },
   "WallBallVolley|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -18114,6 +18405,9 @@
   },
   "WallBallVolley|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -18226,6 +18520,9 @@
   },
   "WallBall|DEMOSAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -18326,6 +18623,9 @@
   },
   "WallBall|DEMOSAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "DEMOSAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -18426,6 +18726,9 @@
   },
   "WallBall|PPO|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -18538,6 +18841,9 @@
   },
   "WallBall|PPO|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "PPO",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -18650,6 +18956,9 @@
   },
   "WallBall|SAC|quick_test=False": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,
@@ -18750,6 +19059,9 @@
   },
   "WallBall|SAC|quick_test=True": {
    "train_config": {
+    "action_bound_cost": null,
+    "action_bound_ramp_steps": 0,
+    "action_noise_floor": null,
     "algo": "SAC",
     "best_metric_keys": null,
     "best_metric_min_delta": 0.0,

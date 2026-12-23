@@ -84,6 +84,69 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Replace the task by `paddle-tennis-ground/3` with a forward limit · Implemented 2026-12-23
+
+**Decision.** PaddleTennis changes in place, for both players:
+
+- the ball keeps about 0.61 of its speed at every bounce;
+- the physics step is 0.5 ms with `implicitfast`, 20 steps per action.
+  Contact events are still read every 2 ms;
+- the paddles can go back to 7.5 m from the net instead of 6.4 m;
+- a paddle moves forward at no more than 4.75 m/s. The commands are still
+  positions.
+
+**Reason.** Full forward used to swing far too hard, and the ball bounced
+differently depending on where the contact fell inside a physics step
+([plan](design_paddle_tennis_ground3.md)).
+
+**Evidence.** The rule of the [control test](paddle_control_test.md#results)
+was fixed before its 24 PPO runs. With the limit seven of eight runs learned
+to land first shots, against two with the old control and four with a speed
+command. The final task plays the same 1,500-step episodes as the trial with
+the limit, bit for bit. It passes all ten
+[pass marks](paddle_control_test.md#before-the-test-the-pass-marks), nine of
+them with exactly the trial's numbers. The tenth is the simulation speed,
+published as 0.94 of the old task's for the trial. `tools/paddle_task_marks.py`
+no longer measures it, because that needs the old task. So the final task was
+timed beside the old one at commit `3adaa85`, on a busy machine. Blocks of
+700 steps were too noisy to decide: the median was 0.898, and half of the
+ratios lay outside 0.77 to 1.18. Alternating every 20 steps gave 0.96 (95%
+interval 0.93 to 1.03). The mark is 0.9.
+
+**What it retires.** Policies, normalization statistics, demonstrations and
+drill libraries of `paddle-tennis-ground/2` and of the three trials are
+refused. `paddle-npoint@v5` and `paddle-shaped@v5` replace the v4 protocols.
+The commands of the closed studies that play or train the old task refuse to
+run, but their published tables can still be recounted. Commit `a614266`
+has the old task. It is the one for the tag `paddle-tennis-ground-2-final`,
+which was not on GitHub yet when this was written. Commit `3adaa85` has the
+trial controls.
+
+**What stays.** The observation has the same 48 values, names and units, so
+its version stays `paddle-world-spin/2`. The
+[ladder design](design_env_ladder_and_structure_20261016.md) keeps old
+versions registered. This change does not, because that needs two copies of
+the court, the scripted player and the reference results.
+
+**What else moved.** The 14 PaddleTennis cases of both golden sets are
+re-recorded, and the PaddleTennis job of the trainer comparison gives other
+values. The golden cases of the other four tasks, the recipe snapshot and the
+three BallBalance trainer jobs match `3adaa85`.
+
+**What to know when working on it**
+
+- The entries below this one measured the older versions. Their ideas about
+  shorter forward swings do not carry over, because the limit now sets the
+  speed of the stroke.
+- Scores do not compare across versions. The scripted player makes a second
+  hit on 84% of the points it receives.
+- The scripted player sends full forward from the bounce to the hit, so it no
+  longer stands for a bad policy when it swings hard. Two test players do:
+  one blocks without swinging, and one hits lobs that go out.
+- With `volley_rule="legal"`, the scripted opponent now uses the longer
+  court. In the trials it still aimed for the old one. That is the only
+  measured difference from the trial with the limit.
+
 ### Test paddle withdrawal after receiving contact
 
 On 240 fresh episode pairs, using 25% forward travel only when receiving
@@ -1212,14 +1275,15 @@ The streams reach the OS libm in three ways:
 - the scripted policies.
 
 The BLAS fix of 2026-10-18 removed the CPU-kernel dependence, not this
-OS dependence. The exact libm call that moves has not been isolated.
+OS dependence. The exact libm call that moves had not been isolated then
+(see the update below).
 
 **Decision.** Pin every gating job to `ubuntu-24.04` and do not
 re-record. Re-recording would bless 26.04's bits and break 24.04 and
 every earlier host. A non-gating `golden-canary` job (with
 `continue-on-error`) runs the CI set on the floating `ubuntu-latest`
-against that image's known drift. It passes while exactly the 7 cases
-above move, and fails when the set changes: a further OS move, or a
+against that image's known drift. It passes while exactly the known cases
+move, and fails when the set changes: a further OS move, or a
 recovery. Update its list here and in `ci.yml` when that happens. Also:
 - `digests.version_info()` records `libc`. A mismatch names a libc
   difference only when both sides know their libc. Older entries lack
@@ -1232,11 +1296,28 @@ recovery. Update its list here and in `ci.yml` when that happens. Also:
 - The render smoke step runs whenever the job was not cancelled. It was
   skipped behind the golden failures.
 
+**Update 2026-12-23: the call is `np.hypot`, and the list has three cases now.**
+- *Cause.* Ubuntu 26.04 also has packages built for x86-64-v3. With that
+  build of glibc 2.43 (2.43-2ubuntu2.8), the old goldens fail in the same 7
+  cases with the same 12 digests as the canary of 2026-12-21. With the
+  standard build all 22 match. So it is the build that moves the bits, not
+  the glibc version.
+- *Where.* The reward and info code of PaddleTennis calls `np.hypot` in three
+  places. With `sqrt(x*x + y*y)` instead, all 14 PaddleTennis digests are the
+  same on glibc 2.39 and on that build.
+- *New list.* `paddle-tennis-ground/3` has new goldens. On that build
+  `recipe/zero` moves, and the info alone moves in `recipe/camper` and
+  `one_point/oracle`. This was measured here with the unpacked library. The
+  canary's next run has to confirm it.
+
 **Still open:**
 - **Colab's digests have never been recorded** (M1's "Colab vs local"
   clause). Colab's image ships its own glibc, and every August run
   trained there, so record them before leaning on "bit-identical since
   August".
+- **Replacing the three `np.hypot` calls** changes last bits of the task, so
+  it was left out of `paddle-tennis-ground/3`. It would be a declared change
+  of the PaddleTennis goldens.
 - **Lifting the pin** needs one of two things: a libm-independent
   stream path, as was done for BLAS, or one lock per platform, the
   ladder design's fallback.

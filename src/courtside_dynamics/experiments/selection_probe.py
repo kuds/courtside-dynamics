@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from courtside_dynamics.experiments import harness, pilot_training, records, snapshots
+from courtside_dynamics.experiments.paddle_ground2 import FINGERPRINTS
 from courtside_dynamics.experiments.pilot_analysis import BUDGET, EVAL_FREQ
-from courtside_dynamics.experiments.protocols import get_protocol, protocol_for_run
+from courtside_dynamics.experiments.protocols import protocol_for_run
 from courtside_dynamics.experiments.select import selection_score
 
 CREDIT_A = "episode_valid_return_count_a_ep_mean"
@@ -28,7 +29,7 @@ def confirm(directory: Path, step: int) -> dict[str, float]:
     """Run only the 30 original paired confirmation feeds, regardless of ranking."""
     saved = checkpoint(directory, step)
     protocol = protocol_for_run(directory)
-    if protocol.fingerprint != get_protocol("paddle-npoint@v4").fingerprint:
+    if protocol.fingerprint != FINGERPRINTS["paddle-npoint@v4"]:
         raise ValueError("expected the standard PaddleTennis v4 evaluation protocol")
     metrics = harness.evaluate(saved.model, saved.normalizer, protocol, block="confirm")
     values = selection_score(metrics, METRICS, label=f"confirmation at {step}")

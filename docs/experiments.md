@@ -284,7 +284,8 @@ first snapshot, no index at all, which the block reports as a
 harness refuses to score them, never skipping them silently. A snapshot
 that failed to save is a gap the rescore names, not a problem (below). The manifest hashes every file.
 Saving reads the model only: the trainer digest's training components
-are unchanged. A PaddleTennis SAC snapshot is about 3.5 MB.
+are unchanged. A PaddleTennis SAC snapshot is about 3.5 MB. A new run can
+start from one with `WarmStartConfig(source_run_dir, snapshot_step=N)`.
 
 ### Training and evaluation seeds
 
@@ -347,11 +348,12 @@ which is not its in-loop evaluation.
 
 | Protocol | What it is |
 |---|---|
-| `paddle-npoint@v4` | The PaddleTennis recipe uses corrected spin and 30 paired 1,500-step episodes with alternating serves on the run's block, selected on the k≥2 headline (`episode_rally_returns_a_ep_mean`), `success_rate` and reward (deltas 1/60, 1/60, 0.25), confirmed on the block 100,000 on. The eval env has `contact_shaping`, `reach_shaping` and `hold_shaping` at 0, so the reward is task reward only |
-| `paddle-shaped@v4` | The same task and evaluation with contact and reach shaping enabled |
+| `paddle-npoint@v5` | The PaddleTennis recipe on `paddle-tennis-ground/3`: 30 paired 1,500-step episodes with alternating serves on the run's block, selected on the k≥2 headline (`episode_rally_returns_a_ep_mean`), `success_rate` and reward (deltas 1/60, 1/60, 0.25), confirmed on the block 100,000 on. The eval env has `contact_shaping`, `reach_shaping` and `hold_shaping` at 0, so the reward is task reward only |
+| `paddle-shaped@v5` | The same task and evaluation with contact and reach shaping enabled |
 | `<recipe>-inloop@v2` | Every other ungated recipe's in-loop info-dict evaluator, derived from the recipe and pinned to its registration fingerprint (a recipe change makes it refuse to load: declare the old version literally, never re-pin) |
 
-Both v4 protocols use the corrected spin observations. Given the same policy
+The v4 protocols scored `paddle-tennis-ground/2` and are no longer
+registered. Use commit `a614266` for them. Given the same policy
 and seeds, toggling shaping leaves the actions, k≥2 headline and success rate
 unchanged. The reward tie-break can change. The [spin migration
 guide](paddle_tennis_world_spin.md) explains how to work with earlier runs.
@@ -367,11 +369,11 @@ selection protocol, the one `--protocol inloop` rebuilds from
 `config.json`, on the device the in-loop evaluation runs the policy on
 (the model's: SB3's `"auto"` is CUDA on a GPU runtime), and the id of
 the registered protocol of the run's recipe with that fingerprint. A
-stock PaddleTennis run on CPU records `paddle-npoint@v4`; one whose
-`[eval_env]` table restores the escrows records `paddle-shaped@v4`. A
+stock PaddleTennis run on CPU records `paddle-npoint@v5`; one whose
+`[eval_env]` table restores the escrows records `paddle-shaped@v5`. A
 run that evaluates on CUDA (a Colab GPU SAC run) is no registered
 protocol's, since each pins CPU: it records `id: null` with its CUDA
-fingerprint, `"nearest": "paddle-npoint@v4"` and `"differs":
+fingerprint, `"nearest": "paddle-npoint@v5"` and `"differs":
 ["device"]`, and its comparable number is a CPU re-score under
 `nearest`. A CPU protocol also pins the CPU numerics: the package
 sets `MKL_CBWR=COMPATIBLE` at import, so torch's MKL gives the same
@@ -388,17 +390,17 @@ run records both as `null`, with `"reason": "performance_gate"`.
 `eval_protocol` is `null` for a run without an info-dict evaluator and
 for runs recorded before 2026-10-17. A run file's `[env]` contact,
 reach or hold shaping stays out of a PaddleTennis evaluation (the
-recipe's @v4 overrides sit above `[env]`); an `[eval_env]` table, which
+recipe's @v5 overrides sit above `[env]`); an `[eval_env]` table, which
 sits above them, restores it, and the run then records the protocol it
 evaluates under.
 
 **Re-scoring.**
 
 ```bash
-python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v4 <run_dir> ...
+python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v5 <run_dir> ...
 python -m courtside_dynamics.experiments.rescore --protocol inloop --which snapshots <run_dir>
-python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v4 --out <dir> <run_dir> ...
-python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v4 \
+python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v5 --out <dir> <run_dir> ...
+python -m courtside_dynamics.experiments.rescore --protocol paddle-npoint@v5 \
     --which best,checkpoints --steps 100000,1000000,2000000 <run_dir>
 ```
 
@@ -544,11 +546,11 @@ This example uses the RS1 one-point, reach-only settings on free seeds.
 
 ```bash
 python -m courtside_dynamics.experiments.probe --recipe PaddleTennis --policy oracle \
-  --protocol paddle-shaped@v4 --env points_per_episode=1 --env contact_shaping=0.0 \
+  --protocol paddle-shaped@v5 --env points_per_episode=1 --env contact_shaping=0.0 \
   --episodes 100 --seed-start 6500
 ```
 
-The same witness under `--protocol paddle-npoint@v4` scores the bare
+The same witness under `--protocol paddle-npoint@v5` scores the bare
 task. The lever "audit mode" (a reward term logged but not paid)
 arrives with the levers (design L6).
 

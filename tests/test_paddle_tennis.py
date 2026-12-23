@@ -12,6 +12,7 @@ tables.
 from __future__ import annotations
 
 import inspect
+import math
 import pickle
 
 import mujoco
@@ -23,8 +24,10 @@ from courtside_dynamics.envs import PaddleCourtServe, PaddleTennisEnv
 from courtside_dynamics.envs._paddle_court import (
     OBS_BALL_SIDE_INDEX,
     OBS_BOUNCE_COUNT_INDEX,
+    scripted_block_witness,
     scripted_ground_opponent,
     scripted_lead_charge_opponent,
+    scripted_lob_witness,
 )
 from courtside_dynamics.envs.paddle_tennis import (
     _TERM_GROUPS,
@@ -171,7 +174,7 @@ def test_live_rally_distinguishes_opposite_world_spin_and_bounce():
             )
             after, _, term, trunc, info = env.step(np.zeros(3))
             assert info["event_first_bounce"] and not (term or trunc)
-            assert after[3] == pytest.approx(direction * 0.370, abs=0.001)
+            assert after[3] == pytest.approx(direction * 0.257, abs=0.001)
     assert np.flatnonzero(observations[0] != observations[1]).tolist() == [7]
 
 
@@ -195,14 +198,14 @@ def test_scripted_trace_reports_world_spin_after_multiple_contacts():
         )
         d = env._ball_dofadr + 3
         assert np.linalg.norm(env.data.qvel[d : d + 3] - world[:3]) == pytest.approx(
-            17.055, abs=0.01
+            3.331, abs=0.01
         )
 
 
 def test_initial_serve_remains_balanced_across_continuous_relaunches():
     from courtside_dynamics.experiments.protocols import get_protocol
 
-    protocol = get_protocol("paddle-npoint@v4")
+    protocol = get_protocol("paddle-npoint@v5")
     assert "initial_serve_side_is_policy" in protocol.terminal_info_keys
     assert protocol.paired and protocol.n_episodes == 30
     starts = []
@@ -928,7 +931,7 @@ class TestEpisodePolicyCounters:
         try:
             # Burned bring-up episodes that cross absorbed boundaries
             # (measured: 1 and 2 completed points before the cap).
-            for seed, side in ((_SMOKE_SEEDS[2], "b"), (1003, "a")):
+            for seed, side in ((_SMOKE_SEEDS[0], "b"), (1011, "a")):
                 info, max_point_hits = self._recount(
                     env, seed, options={"serve_side": side}
                 )
@@ -938,7 +941,7 @@ class TestEpisodePolicyCounters:
                 # misses every earlier point's hits.
                 assert info["episode_legal_hit_count_a"] > info["legal_hit_count_a"]
                 assert info["episode_rally_returns_a"] > 0  # k>=2 exercised
-                assert 0.0 < info["episode_mean_contact_depth_a"] < 6.5
+                assert 0.0 < info["episode_mean_contact_depth_a"] < 7.5
         finally:
             env.close()
 
@@ -1444,7 +1447,7 @@ class TestContactShaping:
             results[name] = (shaped, unshaped)
         checks = evaluate_criteria(results)
         # The exact identities and the exploit checks must hold even on
-        # smoke seeds; the hard-slam preconditions are block-specific
+        # smoke seeds; the block witness's preconditions are block-specific
         # measurements and may legitimately differ off-block.
         for check_name, passed, detail in checks:
             if check_name.startswith("precondition"):
@@ -1737,6 +1740,538 @@ class TestReachShaping:
         for radius in (0.0, -1.0, float("nan")):
             with pytest.raises(ValueError):
                 PaddleTennisEnv(reach_shaping=0.25, reach_shaping_radius=radius)
+
+
+class TestApproachReach:
+    """``reach_mode="approach"`` (docs/paddle_reach_reward.md): from side
+    A's live first bounce, pay each new closest 3D approach to the ball,
+    pay the rest at the legal hit, refund nothing. The default mode and
+    its recorded identity do not move."""
+
+    @staticmethod
+    def _balls(env, policy, seed, mirror=None, options=None):
+        """Play one episode; return ``(paid, hit)`` per incoming ball.
+
+        Recomputes every step's pay from the positions, independently of
+        the env's own running total, and checks the reward against it.
+        """
+        obs, _ = env.reset(seed=seed, options=options)
+        if mirror is not None:
+            mirror.reset(seed=seed, options=options)
+        balls: list[tuple[float, bool]] = []
+        paid: float | None = None
+        while True:
+            action = policy(obs)
+            obs, reward, term, trunc, info = env.step(action)
+            transition = env._last_transition
+            assert transition is not None
+            if CourtSide.A in transition.first_bounces:
+                assert paid is None
+                paid = 0.0
+            expected = 0.0
+            if paid is not None:
+                if info["event_valid_racket_hit_a"]:
+                    expected = 0.25 - paid
+                    balls.append((paid + expected, True))
+                    paid = None
+                elif transition.after.terminated:
+                    balls.append((paid, False))
+                    paid = None
+                else:
+                    distance = np.linalg.norm(
+                        env._ball_position() - env._paddle_position(CourtSide.A)
+                    )
+                    expected = max(0.0, 0.25 * max(0.0, 1.0 - distance / 3.0) - paid)
+                    paid += expected
+            assert info["rew_reach"] == pytest.approx(expected, abs=1e-12)
+            assert info["rew_reach_clawback"] == 0.0
+            if mirror is not None:
+                mirror_obs, mirror_reward, mterm, mtrunc, _ = mirror.step(action)
+                np.testing.assert_array_equal(obs, mirror_obs)
+                assert (term, trunc) == (mterm, mtrunc)
+                assert reward - mirror_reward == pytest.approx(expected, abs=1e-12)
+            if term or trunc:
+                if paid is not None:
+                    balls.append((paid, False))
+                return balls
+
+    @pytest.mark.parametrize("points", [1, None])
+    def test_pay_matches_an_independent_recount(self, points):
+        env = PaddleTennisEnv(
+            points_per_episode=points, reach_shaping=0.25, reach_mode="approach"
+        )
+        plain = PaddleTennisEnv(points_per_episode=points)
+        try:
+            balls = []
+            for index, seed in enumerate(_SMOKE_SEEDS):
+                balls += self._balls(
+                    env,
+                    scripted_ground_opponent,
+                    seed,
+                    plain,
+                    options=_serve_options(index),
+                )
+            hits = [paid for paid, hit in balls if hit]
+            assert hits, "the oracle never hit"
+            assert hits == pytest.approx([0.25] * len(hits), abs=1e-12)
+            assert all(0.0 <= paid <= 0.25 for paid, hit in balls if not hit)
+        finally:
+            env.close()
+            plain.close()
+
+    def test_a_miss_keeps_part_pay_and_is_never_refunded(self):
+        """The camper stands near the landing and never swings: it keeps
+        its approach pay, always short of what one legal hit pays."""
+        from courtside_dynamics.envs._paddle_court import (
+            scripted_reach_camper_witness,
+        )
+
+        env = PaddleTennisEnv(
+            points_per_episode=None, reach_shaping=0.25, reach_mode="approach"
+        )
+        try:
+            balls = []
+            for index, seed in enumerate(_SMOKE_SEEDS):
+                balls += self._balls(
+                    env,
+                    scripted_reach_camper_witness,
+                    seed,
+                    options=_serve_options(index),
+                )
+            assert balls and not any(hit for _paid, hit in balls)
+            assert max(paid for paid, _hit in balls) > 0.0
+            assert all(paid < 0.25 for paid, _hit in balls)
+        finally:
+            env.close()
+
+    def test_height_counts(self):
+        """The bounce-spot reward reads only x and y; this one is 3D."""
+        env = PaddleTennisEnv(reach_shaping=0.25, reach_mode="approach")
+        try:
+            env.reset(seed=_SMOKE_SEEDS[0])
+            pays = []
+            for height in (0.5, 1.5):
+                env._approach_paid = 0.0
+                paddle = np.array([-4.0, 0.0, 0.5])
+                ball = np.array([-4.0, 0.0, 0.5 + height])
+                env._ball_position = lambda ball=ball: ball  # type: ignore[method-assign]
+                env._paddle_position = lambda _side, paddle=paddle: paddle  # type: ignore[method-assign]
+                pays.append(
+                    env._approach_payment(
+                        bounced=False, hit=False, bounce_after_hit=False, live=True
+                    )
+                )
+            assert pays == pytest.approx([0.25 * (1 - 0.5 / 3), 0.25 * 0.5])
+        finally:
+            env.close()
+
+    def test_order_within_a_step(self):
+        env = PaddleTennisEnv(
+            volley_rule="legal", reach_shaping=0.25, reach_mode="approach"
+        )
+        try:
+            env.reset(seed=_SMOKE_SEEDS[0])
+            # A bounce and the hit that takes it: the full pay, at once.
+            assert env._approach_paid is None
+            assert env._approach_payment(
+                bounced=True, hit=True, bounce_after_hit=False, live=True
+            ) == pytest.approx(0.25)
+            assert env._approach_paid is None
+            # A hit with no bounced ball (a legal volley) pays nothing.
+            assert (
+                env._approach_payment(
+                    bounced=False, hit=True, bounce_after_hit=False, live=True
+                )
+                == 0.0
+            )
+            # A bounce strictly after a volley opens a new ball.
+            env._approach_payment(
+                bounced=True, hit=True, bounce_after_hit=True, live=True
+            )
+            assert env._approach_paid is not None
+            # The step that ends the point without a hit pays nothing.
+            env._approach_paid = 0.0
+            assert (
+                env._approach_payment(
+                    bounced=False, hit=False, bounce_after_hit=False, live=False
+                )
+                == 0.0
+            )
+        finally:
+            env.close()
+
+    def test_a_hit_pays_in_full_when_it_falls_short_in_the_same_step(self):
+        """Bounce, legal hit and the ball back on A's court in one step:
+        the second court contact is no new ball, so the hit still pays."""
+        from courtside_dynamics.envs.tennis_rules import RallyEvent
+
+        env = PaddleTennisEnv(reach_shaping=0.25, reach_mode="approach")
+        try:
+            env.reset(seed=_SMOKE_SEEDS[0], options={"serve_side": "b"})
+            while True:
+                env.step(_zero_action())
+                rules = env._rules.snapshot()
+                if rules.feed_crossed_net and rules.ball_side is CourtSide.A:
+                    break
+            advance = env._rules.advance
+
+            def one_step(_events, **_kwargs):
+                start = rules.last_event_substep + 1
+                return advance(
+                    [
+                        RallyEvent(
+                            RallyEventKind.BALL_COURT_A,
+                            start,
+                            position=(-3.0, 0.0, 0.0),
+                            in_bounds=True,
+                        ),
+                        RallyEvent(
+                            RallyEventKind.BALL_RACKET_A,
+                            start + 2,
+                            position=(-3.0, 0.0, 0.3),
+                        ),
+                        RallyEvent(
+                            RallyEventKind.BALL_COURT_A,
+                            start + 4,
+                            position=(-2.5, 0.0, 0.0),
+                            in_bounds=True,
+                        ),
+                    ]
+                )
+
+            env._rules.advance = one_step  # type: ignore[method-assign]
+            *_, term, _trunc, info = env.step(_zero_action())
+            assert term
+            assert info["point_termination_reason_name"] == "failed_to_cross"
+            assert info["event_valid_racket_hit_a"]
+            assert info["rew_reach"] == pytest.approx(0.25)
+        finally:
+            env.close()
+
+    def test_every_ending_closes_the_ball(self):
+        """A point boundary, the horizon, the nonfinite guard and a
+        reset all forget the ball, so no pay leaks into the next one."""
+        env = PaddleTennisEnv(
+            points_per_episode=None, reach_shaping=0.25, reach_mode="approach"
+        )
+        try:
+            obs, _ = env.reset(seed=_SMOKE_SEEDS[0], options={"serve_side": "b"})
+            boundaries = 0
+            open_before_boundary = False
+            for _ in range(1500):
+                was_open = env._approach_paid is not None
+                played = env._points_played
+                obs, _r, term, trunc, _info = env.step(_zero_action())
+                if env._points_played > played:
+                    boundaries += 1
+                    open_before_boundary |= was_open
+                    assert env._approach_paid is None
+                if term or trunc:
+                    break
+            assert trunc and boundaries and open_before_boundary
+            assert env._approach_paid is None
+
+            env.reset(seed=_SMOKE_SEEDS[0])
+            env._approach_paid = 0.1
+            *_, term, _trunc, info = env.step(np.array([np.nan, 0.0, 0.0]))
+            assert term and info["rew_reach"] == info["rew_reach_clawback"] == 0.0
+            assert env._approach_paid is None
+
+            env._approach_paid = 0.1
+            env.reset(seed=_SMOKE_SEEDS[0])
+            assert env._approach_paid is None
+        finally:
+            env.close()
+
+    def test_zero_shaping_pays_nothing(self):
+        env = PaddleTennisEnv(reach_mode="approach")
+        try:
+            obs, _ = env.reset(seed=_SMOKE_SEEDS[0], options={"serve_side": "b"})
+            while True:
+                obs, _r, term, trunc, info = env.step(scripted_ground_opponent(obs))
+                assert info["rew_reach"] == info["rew_reach_clawback"] == 0.0
+                if term or trunc:
+                    break
+        finally:
+            env.close()
+
+    def test_only_a_changed_mode_is_recorded(self):
+        import pickle
+
+        default = PaddleTennisEnv()
+        approach = PaddleTennisEnv(reach_shaping=0.25, reach_mode="approach")
+        try:
+            assert default.reach_mode == "bounce"
+            assert "reach_mode" not in default._ezpickle_kwargs
+            assert approach._ezpickle_kwargs["reach_mode"] == "approach"
+            copy = pickle.loads(pickle.dumps(approach))
+            try:
+                assert (copy.reach_mode, copy.reach_shaping) == ("approach", 0.25)
+            finally:
+                copy.close()
+        finally:
+            default.close()
+            approach.close()
+        with pytest.raises(ValueError, match="reach_mode must be one of"):
+            PaddleTennisEnv(reach_mode="spot")
+
+    def test_a_run_file_changes_training_only(self, tmp_path):
+        """``[env] reach_mode`` reaches the training env; evaluation keeps
+        the registered protocol, and the recipe itself keeps "bounce"."""
+        from courtside_dynamics.experiments.protocols import (
+            from_train_config,
+            get_protocol,
+        )
+        from courtside_dynamics.recipes import RECIPES, build_train_config
+
+        assert "reach_mode" not in RECIPES["PaddleTennis"].env_kwargs
+        run_file = tmp_path / "run.toml"
+        run_file.write_text('[env]\nreach_mode = "approach"\n')
+        cfg = build_train_config(
+            "PaddleTennis",
+            algo="PPO",
+            log_dir=str(tmp_path / "run"),
+            seed=0,
+            config_file=run_file,
+        )
+        env = cfg.env_fn()
+        try:
+            assert (env.unwrapped.reach_mode, env.unwrapped.reach_shaping) == (
+                "approach",
+                0.25,
+            )
+        finally:
+            env.close()
+        assert (
+            from_train_config(cfg, id="x").fingerprint
+            == get_protocol("paddle-npoint@v5").fingerprint
+        )
+
+
+class TestCrossingReward:
+    """``crossing_shaping`` (docs/paddle_shot_reward.md): pay side A once
+    for a shot that gets over the net, graded by where it lands."""
+
+    @staticmethod
+    def _land(env, *events, seed=_SMOKE_SEEDS[0]):
+        """Side A hits a live bounced ball, then ``events`` in one step."""
+        from courtside_dynamics.envs.tennis_rules import RallyEvent
+
+        env.reset(seed=seed, options={"serve_side": "b"})
+        while True:
+            env.step(_zero_action())
+            rules = env._rules.snapshot()
+            if rules.feed_crossed_net and rules.ball_side is CourtSide.A:
+                break
+        advance = env._rules.advance
+        batch = [
+            (RallyEventKind.BALL_COURT_A, (-3.0, 0.0, 0.0), True),
+            (RallyEventKind.BALL_RACKET_A, (-3.0, 0.0, 0.3), None),
+            *events,
+        ]
+
+        def one_step(_events, **_kwargs):
+            start = rules.last_event_substep + 1
+            return advance(
+                [
+                    RallyEvent(
+                        kind,
+                        start + 2 * index,
+                        position=position,
+                        **({} if in_bounds is None else {"in_bounds": in_bounds}),
+                    )
+                    for index, (kind, position, in_bounds) in enumerate(batch)
+                ]
+            )
+
+        env._rules.advance = one_step  # type: ignore[method-assign]
+        return env.step(_zero_action())
+
+    @pytest.mark.parametrize(
+        ("landing", "in_bounds", "share"),
+        [
+            ((4.0, 1.0, 0.0), True, 1.0),
+            ((6.5 + 3.0, 0.0, 0.0), False, 1 - 3 / 12),
+            ((6.5 + 30.0, 0.0, 0.0), False, 0.0),
+        ],
+    )
+    def test_pay_falls_with_distance_past_the_lines(self, landing, in_bounds, share):
+        env = PaddleTennisEnv(crossing_shaping=0.5)
+        try:
+            assert env._rules.court.half_length == 6.5
+            *_, info = self._land(
+                env,
+                (RallyEventKind.NET_CROSSING_TO_B, (0.0, 0.0, 1.2), None),
+                (RallyEventKind.BALL_COURT_B, landing, in_bounds),
+            )
+            assert info["event_valid_racket_hit_a"]
+            assert info["rew_crossing"] == pytest.approx(0.5 * share)
+        finally:
+            env.close()
+
+    def test_a_corner_miss_is_measured_to_the_corner(self):
+        env = PaddleTennisEnv(crossing_shaping=0.5, crossing_shaping_radius=10.0)
+        try:
+            court = env._rules.court
+            *_, term, _trunc, info = self._land(
+                env,
+                (RallyEventKind.NET_CROSSING_TO_B, (0.0, 0.0, 1.2), None),
+                (
+                    RallyEventKind.BALL_COURT_B,
+                    (court.half_length + 3.0, -court.half_width - 4.0, 0.0),
+                    False,
+                ),
+            )
+            assert term
+            assert info["point_termination_reason_name"] == "out_of_bounds"
+            assert info["rew_crossing"] == pytest.approx(0.25)
+        finally:
+            env.close()
+
+    @pytest.mark.parametrize(
+        ("event", "ending"),
+        [
+            (
+                (RallyEventKind.BALL_COURT_A, (-2.0, 0.0, 0.0), True),
+                "failed_to_cross",
+            ),
+            (
+                (RallyEventKind.BALL_COURT_A, (-9.0, 0.0, 0.0), False),
+                "failed_to_cross",
+            ),
+            ((RallyEventKind.BALL_NET, (0.0, 0.0, 0.5), None), "ball_net"),
+        ],
+    )
+    def test_a_shot_that_does_not_cross_pays_nothing(self, event, ending):
+        env = PaddleTennisEnv(crossing_shaping=0.5)
+        try:
+            *_, term, _trunc, info = self._land(env, event)
+            assert term
+            assert info["event_valid_racket_hit_a"]
+            assert info["point_termination_reason_name"] == ending
+            assert info["rew_crossing"] == 0.0
+        finally:
+            env.close()
+
+    @pytest.mark.parametrize("policy_name", ["scripted", "lob"])
+    def test_reward_differs_from_the_default_by_the_recounted_pay(self, policy_name):
+        """Recount every step's pay from the rules record, against a twin
+        without the option: same motion, and only this term added."""
+        policy = {
+            "scripted": scripted_ground_opponent,
+            "lob": scripted_lob_witness,
+        }[policy_name]
+        paid = PaddleTennisEnv(points_per_episode=None, crossing_shaping=0.5)
+        plain = PaddleTennisEnv(points_per_episode=None)
+        landed_in = landed_out = 0
+        try:
+            for index, seed in enumerate(_SMOKE_SEEDS):
+                options = _serve_options(index)
+                obs, _ = paid.reset(seed=seed, options=options)
+                plain.reset(seed=seed, options=options)
+                shot = False  # A's shot is in the air
+                while True:
+                    action = policy(obs)
+                    obs, reward, term, trunc, info = paid.step(action)
+                    other, base, *ending, plain_info = plain.step(action)
+                    np.testing.assert_array_equal(obs, other)
+                    assert [term, trunc] == ending
+                    shot |= bool(info["event_valid_racket_hit_a"])
+                    expected = 0.0
+                    if shot and info["event_valid_return_a"]:
+                        expected, shot = 0.5, False
+                        landed_in += 1
+                    elif shot and info["point_termination_reason_name"] == (
+                        "out_of_bounds"
+                    ):
+                        x, y, _z = paid._last_transition.processed_events[-1].position
+                        assert x > 0.0
+                        beyond = math.hypot(
+                            max(0.0, x - 6.5),
+                            max(0.0, abs(y) - paid._rules.court.half_width),
+                        )
+                        expected = 0.5 * max(0.0, 1.0 - beyond / 12.0)
+                        landed_out += 1
+                    if paid._last_transition.after.terminated:
+                        shot = False
+                    assert info["rew_crossing"] == pytest.approx(expected, abs=1e-12)
+                    assert reward - base == pytest.approx(expected, abs=1e-12)
+                    assert reward == pytest.approx(
+                        sum(v for k, v in info.items() if k.startswith("rew_"))
+                    )
+                    assert set(info) - set(plain_info) == {"rew_crossing"}
+                    if term or trunc:
+                        break
+            assert landed_in if policy_name == "scripted" else landed_out
+        finally:
+            paid.close()
+            plain.close()
+
+    def test_a_crash_ending_pays_nothing_and_keeps_the_term(self):
+        env = PaddleTennisEnv(crossing_shaping=0.5)
+        try:
+            env.reset(seed=_SMOKE_SEEDS[0])
+            *_, term, _trunc, info = env.step(np.array([np.nan, 0.0, 0.0]))
+            assert term and info["rew_crossing"] == 0.0
+        finally:
+            env.close()
+
+    def test_only_changed_options_are_recorded_and_checked(self):
+        default = PaddleTennisEnv()
+        env = PaddleTennisEnv(crossing_shaping=0.5, crossing_shaping_radius=8.0)
+        try:
+            assert not [k for k in default._ezpickle_kwargs if "crossing" in k]
+            copy = pickle.loads(pickle.dumps(env))
+            try:
+                assert (copy.crossing_shaping, copy.crossing_shaping_radius) == (0.5, 8.0)
+            finally:
+                copy.close()
+        finally:
+            default.close()
+            env.close()
+        with pytest.raises(ValueError, match="crossing_shaping"):
+            PaddleTennisEnv(crossing_shaping=-0.1)
+        with pytest.raises(ValueError, match="crossing_shaping_radius"):
+            PaddleTennisEnv(crossing_shaping_radius=0.0)
+
+    def test_a_run_file_changes_training_only(self, tmp_path):
+        from courtside_dynamics.experiments.protocols import (
+            from_train_config,
+            get_protocol,
+        )
+        from courtside_dynamics.recipes import build_train_config
+
+        run_file = tmp_path / "run.toml"
+        text = "[env]\ncrossing_shaping = 0.5\ncrossing_shaping_radius = 8.0\n"
+        run_file.write_text(text)
+        cfg = build_train_config(
+            "PaddleTennis",
+            algo="PPO",
+            log_dir=str(tmp_path / "run"),
+            seed=0,
+            config_file=run_file,
+        )
+        env = cfg.env_fn()
+        try:
+            assert env.unwrapped.crossing_shaping == 0.5
+            assert env.unwrapped.crossing_shaping_radius == 8.0
+        finally:
+            env.close()
+        assert (
+            from_train_config(cfg, id="x").fingerprint
+            == get_protocol("paddle-npoint@v5").fingerprint
+        )
+        assert "rew_crossing" not in cfg.info_eval_keys
+        # Asked for in evaluation too, its term is reported there.
+        run_file.write_text(text + "[eval_env]\ncrossing_shaping = 0.5\n")
+        both = build_train_config(
+            "PaddleTennis",
+            algo="PPO",
+            log_dir=str(tmp_path / "both"),
+            seed=0,
+            config_file=run_file,
+        )
+        assert both.info_eval_keys == (*cfg.info_eval_keys, "rew_crossing")
 
 
 class TestHoldShaping:
@@ -2145,12 +2680,12 @@ class TestNPointEpisodes:
     def test_escrow_identity_across_point_boundaries(self):
         env = PaddleTennisEnv(points_per_episode=None, contact_shaping=0.25)
         try:
-            obs, _ = env.reset(seed=_SMOKE_SEEDS[1])
+            obs, _ = env.reset(seed=_SMOKE_SEEDS[0])
             paid = clawed = confirms = 0.0
             prev_points = 0
             boundary_clawbacks = 0
             while True:
-                obs, _r, term, trunc, info = env.step(scripted_ground_opponent(obs))
+                obs, _r, term, trunc, info = env.step(scripted_lob_witness(obs))
                 paid += info["rew_shaping"]
                 clawed += info["rew_shaping_clawback"]
                 confirms += float(bool(info["event_valid_return_a"]))
@@ -2160,6 +2695,7 @@ class TestNPointEpisodes:
                         boundary_clawbacks += 1
                 if term or trunc:
                     break
+            assert confirms >= 1
             assert paid + clawed == pytest.approx(0.25 * confirms)
             # The identity must actually be exercised ACROSS a
             # boundary: at least one mid-episode point end clawed a
@@ -2172,14 +2708,10 @@ class TestNPointEpisodes:
     def test_carryover_paddles_continuous_at_boundaries(self):
         """At each un-nudged boundary the policy paddle moves by at
         most one step of motion — never a re-park jump. The moving
-        hard-slam witness (not a statue, whose parked paddle cannot
+        block witness (not a statue, whose parked paddle cannot
         distinguish carryover from a re-park) is self-validated
         below: at least one checked boundary catches the paddle
         genuinely away from its reset pose."""
-        from courtside_dynamics.envs._paddle_court import (
-            scripted_hard_slam_witness,
-        )
-
         env = PaddleTennisEnv(points_per_episode=None)
         try:
             obs, _ = env.reset(seed=_SMOKE_SEEDS[1])
@@ -2188,7 +2720,7 @@ class TestNPointEpisodes:
             boundaries = displaced = 0
             while True:
                 before = env._paddle_position(CourtSide.A).copy()
-                obs, _r, term, trunc, info = env.step(scripted_hard_slam_witness(obs))
+                obs, _r, term, trunc, info = env.step(scripted_block_witness(obs))
                 after = env._paddle_position(CourtSide.A)
                 if info["points_played"] > prev_points:
                     prev_points = int(info["points_played"])
@@ -2267,7 +2799,7 @@ class TestNPointEpisodes:
             qpos[int(slide_x.qposadr[0])] = float(slide_x.range[0])
             env.set_state(qpos, env.data.qvel.copy())
             head = env._paddle_position(CourtSide.A)
-            assert head[0] == pytest.approx(-6.4)
+            assert head[0] == pytest.approx(-7.5)
             target = head + np.array([0.1, 0.0, 0.1])
             assert not env._clear_launch_envelope(target)
             env._nudge_paddle_clear(target)
@@ -2284,24 +2816,24 @@ class TestNPointEpisodes:
             env.close()
 
     def test_relaunch_reverifies_a_nudge_at_a_limit(self):
-        """The relaunch protocol end to end on a serve origin parked in
-        front of the paddle's deepest reach (zero jitter: every redraw
+        """The relaunch protocol end to end on a serve origin next to
+        the paddle's front limit (zero jitter: every redraw
         is blocked): the nudge fires once, the slides stay in range,
         and the launched ball starts clear of both heads."""
-        serve = PaddleCourtServe(start_distance_from_net=6.3, position_noise=(0, 0, 0))
+        serve = PaddleCourtServe(start_distance_from_net=0.2, position_noise=(0, 0, 0))
         env = PaddleTennisEnv(points_per_episode=None, serve_config=serve)
         try:
             env.reset(seed=_SMOKE_SEEDS[0])
             slide_x = env.model.joint("player_a_slide_x")
             qpos = env.data.qpos.copy()
-            qpos[int(slide_x.qposadr[0])] = float(slide_x.range[0])
+            qpos[int(slide_x.qposadr[0])] = float(slide_x.range[1])
             env.set_state(qpos, env.data.qvel.copy())
             env._serving_side = CourtSide.A
             env._launch_point(mid_episode=True)
             assert env._point_serve_nudged == 1
             assert self._slides_within_range(env)
             ball = env._ball_position()
-            np.testing.assert_allclose(ball, (-6.3, 0.0, serve.height))
+            np.testing.assert_allclose(ball, (-0.2, 0.0, serve.height))
             assert env._clear_launch_envelope(ball)
         finally:
             env.close()
@@ -2357,14 +2889,10 @@ class TestNPointEpisodes:
         finally:
             env.close()
 
-    def test_hard_slam_far_side_deaths_cause_no_spurious_faults(self):
+    def test_far_side_deaths_cause_no_spurious_faults(self):
         """NP1 relaunch-hazard witness: points ending with the ball
         beyond the far baseline must not open the next point with a
         reverse-crossing (illegal-hit-group) fault."""
-        from courtside_dynamics.envs._paddle_court import (
-            scripted_hard_slam_witness,
-        )
-
         env = PaddleTennisEnv(points_per_episode=None)
         try:
             obs, _ = env.reset(seed=_SMOKE_SEEDS[2])
@@ -2372,7 +2900,7 @@ class TestNPointEpisodes:
             prev_points = 0
             far_side_ends = 0
             while True:
-                obs, _r, term, trunc, info = env.step(scripted_hard_slam_witness(obs))
+                obs, _r, term, trunc, info = env.step(scripted_lob_witness(obs))
                 if info["points_played"] > prev_points:
                     prev_points = int(info["points_played"])
                     # Pre-boundary ball position: past the far (+x)
@@ -2450,7 +2978,7 @@ class TestNPointEpisodes:
         run-config loader's ``"none"`` sentinel is the fill-the-cap
         spelling — it must reach the training AND eval env
         constructors as Python ``None``. The ``[env]`` contact escrow
-        reaches training only: since ``paddle-npoint@v4`` the recipe's
+        reaches training only: since ``paddle-npoint@v5`` the recipe's
         ``eval_env_overrides`` zero the training aids above a run
         file's ``[env]`` table (design L3)."""
         from courtside_dynamics.recipes import build_train_config
@@ -2481,7 +3009,7 @@ class TestNPointEpisodes:
         """An ``[eval_env]`` table sits above the recipe's @v3
         overrides: restoring both escrows there reaches the evaluation
         env, and the run records the protocol it now selects under,
-        ``paddle-shaped@v4``."""
+        ``paddle-shaped@v5``."""
         from courtside_dynamics.experiments.protocols import eval_protocol_record
         from courtside_dynamics.recipes import build_train_config
 
@@ -2505,7 +3033,7 @@ class TestNPointEpisodes:
             env.close()
         record = eval_protocol_record(cfg)
         assert record is not None
-        assert record["id"] == "paddle-shaped@v4"
+        assert record["id"] == "paddle-shaped@v5"
 
 
 class TestCertificationHarness:
@@ -2954,9 +3482,10 @@ class TestK2Drill:
         self, drill_library_path
     ):
         """Arm (b): the launch observation equals the harvest-recorded
-        one on every component except ``episode_remaining_fraction``
-        (index 35), which reads the drilled episode's OWN clock — the
-        documented departure. The restored machine's harvested
+        one, apart from two known differences. After a step, the paddle
+        positions are those of the last 0.5 ms physics step's start, and
+        a launch computes them afresh. ``episode_remaining_fraction``
+        (index 35) reads the drilled episode's OWN clock. The restored machine's harvested
         crossing count must not leak into the episode counter."""
         env = PaddleTennisEnv(
             points_per_episode=None,
@@ -2968,12 +3497,15 @@ class TestK2Drill:
             obs, info = env.reset(seed=_SMOKE_SEEDS[0], options={"serve_side": "b"})
             assert info["drill_point"] == 1.0
             entry = env._drill_entries[int(info["drill_entry_index"])]
+            names = list(PADDLE_TENNIS_OBSERVATION_NAMES)
             deviation = np.abs(obs - entry["obs"])
             deviation[35] = 0.0
-            # §3a measured ≤ 8e-6 (max 7.903e-6) at scale on the registered library.
-            assert float(deviation.max()) <= 1e-4
+            stale = [i for i, name in enumerate(names) if "paddle_position" in name]
+            stale += [names.index(f"ball_minus_own_paddle_{axis}") for axis in "xyz"]
+            top_speed = 12.5  # of a paddle, in m/s
+            assert deviation[stale].max() <= env.model.opt.timestep * top_speed
+            assert np.delete(deviation, stale).max() <= 1e-9
             assert obs[35] == 1.0  # a fresh episode clock at reset
-            names = list(PADDLE_TENNIS_OBSERVATION_NAMES)
             assert obs[names.index("rally_phase_return_in_flight")] == 1.0
             assert obs[names.index("feed_crossed_net")] == 1.0
             assert obs[names.index("rally_count")] >= 1.0

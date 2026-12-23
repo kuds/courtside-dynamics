@@ -1255,12 +1255,12 @@ def _make_finished_attempt(attempt_dir: Path, status: str) -> Path:
                 "train_config": {"algo": "SAC", "normalize_obs": True},
                 "env": {
                     "class": "PaddleTennisEnv",
-                    "task_id": "paddle-tennis-ground/2",
+                    "task_id": "paddle-tennis-ground/3",
                     "observation_id": "paddle-world-spin/2",
                 },
                 "evaluation_env": {
                     "class": "PaddleTennisEnv",
-                    "task_id": "paddle-tennis-ground/2",
+                    "task_id": "paddle-tennis-ground/3",
                     "observation_id": "paddle-world-spin/2",
                     "constructor_kwargs": {},
                 }
@@ -1952,6 +1952,12 @@ def _tree_digest(root: Path) -> dict[str, str]:
     }
 
 
+_NOTEBOOK_PROTOCOL = (
+    'PROTOCOL_ID = "paddle-npoint@v4"',
+    'PROTOCOL_ID = "paddle-npoint@v5"',
+)
+
+
 def _exec_rescore_notebook(
     namespace: dict[str, Any],
     cells: tuple[str, ...] = _RESCORE_CELLS,
@@ -1967,7 +1973,9 @@ def _exec_rescore_notebook(
             source = f"\n{source}\n".replace("\nUSE_DRIVE = True\n", "\nUSE_DRIVE = False\n")
             # This fixture explicitly exercises unsealed August checkpoints.
             source = source.replace("ALLOW_LEGACY = False", "ALLOW_LEGACY = True")
-            for old, new in settings:
+            # The notebook's protocol belongs to its pinned REPO_REF. This
+            # package has the next one, which a later pin brings along.
+            for old, new in (_NOTEBOOK_PROTOCOL, *settings):
                 assert source.count(f"\n{old}\n") == 1, old
                 source = source.replace(f"\n{old}\n", f"\n{new}\n")
         if cell_id == "rs-protocol":
@@ -1976,7 +1984,7 @@ def _exec_rescore_notebook(
             source = source.replace(
                 line,
                 "PROTOCOL = get_protocol(PROTOCOL_ID).derive("
-                '"paddle-npoint-short@v4", env_overrides={"episode_len": 150}, '
+                '"paddle-npoint-short@v5", env_overrides={"episode_len": 150}, '
                 "n_episodes=2)\n",
             )
         exec(compile(source, f"{RESCORE_NOTEBOOK}:{cell_id}", "exec"), namespace)
@@ -2038,7 +2046,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     ns = _exec_rescore_notebook({}, settings=(("RUN_IDS = None", f"RUN_IDS = {ids!r}"),))
     out = capsys.readouterr().out
     protocol = ns["PROTOCOL"]
-    assert protocol.fingerprint == get_protocol("paddle-npoint@v4").derive(
+    assert protocol.fingerprint == get_protocol("paddle-npoint@v5").derive(
         "x@v1", env_overrides={"episode_len": 150}, n_episodes=2
     ).fingerprint
     assert ns["PICKED"] == ["20260810_211754", "20260815_180815", registered]
@@ -2047,10 +2055,10 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     assert "sha256 differs" in ns["REFUSED"]["20260810_211754"]
     assert "has no normalizer" in ns["REFUSED"]["20260815_180815"]
     assert "REFUSED" in out
-    out_root = Path("rescores/PaddleTennis/sac/paddle-npoint-short@v4")
+    out_root = Path("rescores/PaddleTennis/sac/paddle-npoint-short@v5")
     assert ns["OUT_ROOT"] == out_root
     scores = (
-        out_root / registered / "checkpoints" / "scores" / "paddle-npoint-short@v4.jsonl"
+        out_root / registered / "checkpoints" / "scores" / "paddle-npoint-short@v5.jsonl"
     )
     rows = read_scores(scores)
     best_step = json.loads(
@@ -2281,7 +2289,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
         / registered
         / "checkpoints"
         / "scores"
-        / "paddle-npoint-short@v4.jsonl"
+        / "paddle-npoint-short@v5.jsonl"
     )
     assert [(row["artifact"], row["step"]) for row in quick_rows] == [
         ("best", best_step),
@@ -2328,7 +2336,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
     # verdict without affecting the verified snapshot decision.
     for field, value in (
         ("confirm_metrics", None),
-        ("protocol_fingerprint", get_protocol("paddle-shaped@v4").fingerprint),
+        ("protocol_fingerprint", get_protocol("paddle-shaped@v5").fingerprint),
         ("seed_start", 777),
         ("metrics", {key: 0.0 for key in protocol.selection_keys}),
     ):
@@ -2408,7 +2416,7 @@ def test_rescore_notebook_scores_august_layout_runs_outside_their_folders(
             {},
             cells=("rs-settings", "rs-protocol"),
             settings=(
-                ('PROTOCOL_ID = "paddle-npoint@v4"', 'PROTOCOL_ID = "paddle-npoint@v9"'),
+                ('PROTOCOL_ID = "paddle-npoint@v5"', 'PROTOCOL_ID = "paddle-npoint@v9"'),
             ),
         )
     shutil.rmtree(runs / registered)

@@ -16,6 +16,12 @@ from courtside_dynamics.experiments.protocols import from_run_config
 from courtside_dynamics.recipes import make_env_fn, make_eval_env_fn
 from courtside_dynamics.seed_ledger import ReservedSeedError, validate_seed_range
 from courtside_dynamics.training.paddle_diagnosis import evaluation_kwargs
+from tests._helpers import reopen_paddle_ground2
+
+
+@pytest.fixture(autouse=True)
+def _reopened(monkeypatch):
+    reopen_paddle_ground2(monkeypatch)
 
 
 def test_matched_assignments_have_one_training_difference():

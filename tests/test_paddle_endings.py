@@ -9,7 +9,10 @@ import numpy as np
 import pytest
 
 from courtside_dynamics.envs import PaddleCourtServe, PaddleTennisEnv
-from courtside_dynamics.envs._paddle_court import scripted_ground_opponent
+from courtside_dynamics.envs._paddle_court import (
+    scripted_ground_opponent,
+    scripted_lob_witness,
+)
 from courtside_dynamics.envs.tennis_rules import CourtSide, RallyEventKind
 from tools import paddle_tennis_k2_demo_harvest as demo
 from tools import paddle_tennis_k2_harvest as harvest
@@ -41,10 +44,10 @@ def test_registered_limit_is_the_internal_horizon(name):
         gym.make(env_id, max_episode_steps=2, episode_len=1)
 
 
-@pytest.mark.parametrize("horizon", [347, 1501])
+@pytest.mark.parametrize("horizon", [477, 1501])
 def test_registered_and_direct_continuous_play_settle_at_the_same_step(horizon):
     config = dict(points_per_episode=None, reach_shaping=0.25, contact_shaping=0.25)
-    limit = {"max_episode_steps" if horizon == 347 else "episode_len": horizon}
+    limit = {"max_episode_steps" if horizon == 477 else "episode_len": horizon}
     with (
         PaddleTennisEnv(episode_len=horizon, **config) as direct,
         gym.make("CourtsideDynamics/PaddleTennis", **config, **limit) as registered,
@@ -67,8 +70,8 @@ def test_registered_and_direct_continuous_play_settle_at_the_same_step(horizon):
             == registered.unwrapped._pending_shaping
             == 0
         )
-        if horizon == 347:
-            assert total == -2
+        if horizon == 477:  # the third point's ball bounces on this step
+            assert total == -1
             assert info["rew_reach"] == -info["rew_reach_clawback"] > 0
 
 
@@ -87,14 +90,14 @@ def test_fault_coinciding_with_timeout_or_unsafe_substep(
         simulate = mujoco.mj_step
         substep = 0
 
-        def force_fault(model, data):
+        def force_fault(model, data, steps):
             nonlocal substep
             if substep == 0:
                 data.qpos[env._ball_qposadr : env._ball_qposadr + 3] = [-0.08, 0, 0.4]
             if fatal and substep == 1:
                 raise mujoco.FatalError("injected after the point fault")
             substep += 1
-            return simulate(model, data)
+            return simulate(model, data, steps)
 
         monkeypatch.setattr(mujoco, "mj_step", force_fault)
         monkeypatch.setattr(
@@ -129,7 +132,7 @@ def test_point_peak_restarts_but_episode_peak_tracks_all_steps():
         episode_peak = point_peak = 0.0
         points = 0
         for _ in range(env.episode_len):
-            obs, _, _, _, info = env.step(scripted_ground_opponent(obs))
+            obs, _, _, _, info = env.step(scripted_lob_witness(obs))
             step_peak = info["step_contact_peak_ball_racket_a"]
             episode_peak = max(episode_peak, step_peak)
             point_peak = max(point_peak, step_peak)
@@ -188,17 +191,21 @@ def library():
     )
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(harvest, "native_checkpoint_policy", lambda *args, **kw: policy)
-        return harvest.harvest("scripted", None, 23, 3, 200)
+        return harvest.harvest("scripted", None, 82_000_022, 3, 200)
 
 
 def test_harvest_identifies_the_ineligible_point(library):
     assert [(e["seed"], e["serving_side"]) for e in library["entries"]] == [
-        (seed, CourtSide.B) for seed in (23, 24, 25)
+        (seed, CourtSide.B) for seed in (82_000_022, 82_000_023, 82_000_024)
     ]
-    (rejected,) = library["rejected"]
-    assert rejected["code"] == "server"
-    assert rejected["seed"] == 23 and rejected["serving_side"] == "a"
-    assert "non-policy-receiving" in rejected["reason"]
+    # Every episode also has a point that A serves.
+    assert [r["seed"] for r in library["rejected"]] == [
+        entry["seed"] for entry in library["entries"]
+    ]
+    for rejected in library["rejected"]:
+        assert rejected["code"] == "server"
+        assert rejected["serving_side"] == "a"
+        assert "non-policy-receiving" in rejected["reason"]
 
 
 @pytest.mark.parametrize("arm", ["feed", "full"])

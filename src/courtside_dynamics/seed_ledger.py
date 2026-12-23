@@ -69,6 +69,33 @@ SELECTION_FRESH_BLOCKS = tuple((s, s + 29) for s in range(62_000_000, 62_000_400
 RECEIVING_FRESH = (63_000_000, 63_000_239)
 
 
+# docs/paddle_reach_reward.md. Every policy of the comparison plays these.
+REACH_COMPARISON = (64_000_000, 64_000_099)
+
+
+# docs/paddle_shot_reward.md. Every policy of the comparison plays these.
+SHOT_COMPARISON = (65_000_000, 65_000_099)
+
+
+# docs/paddle_long_runs.md. Every policy of the longer PPO runs plays these.
+LONG_RUNS = (66_000_000, 66_000_099)
+
+
+# docs/paddle_bound_cost.md. Every policy of the command-limit test plays these.
+BOUND_COST = (67_000_000, 67_000_099)
+
+
+# docs/design_paddle_tennis_ground3.md. The control test scores its policies
+# on the first block. The scripted players' pass marks use the second.
+CONTROL_TEST = (68_000_000, 68_000_099)
+PASS_MARKS = (69_000_000, 69_000_099)
+
+
+# docs/paddle_limit_runs.md. Every policy of the runs with the forward limit
+# plays these. So do those of docs/paddle_plain_view.md, to be compared with them.
+LIMIT_RUNS = (83_000_000, 83_000_099)
+
+
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
 #: Each entry cites the booking or the measurement that consumed it.
@@ -150,6 +177,13 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     *(SeedBlock(*bounds, "PaddleTennis matched serve comparison") for bounds in SERVE_FRESH_BLOCKS),
     *(SeedBlock(*bounds, "PaddleTennis checkpoint selection") for bounds in SELECTION_FRESH_BLOCKS),
     SeedBlock(*RECEIVING_FRESH, "PaddleTennis receiving-only swing comparison"),
+    SeedBlock(*REACH_COMPARISON, "PaddleTennis reach reward comparison"),
+    SeedBlock(*SHOT_COMPARISON, "PaddleTennis shot reward comparison"),
+    SeedBlock(*LONG_RUNS, "PaddleTennis longer PPO runs"),
+    SeedBlock(*BOUND_COST, "PaddleTennis PPO command-limit test"),
+    SeedBlock(*CONTROL_TEST, "PaddleTennis forward control test"),
+    SeedBlock(*PASS_MARKS, "PaddleTennis next version, pass marks"),
+    SeedBlock(*LIMIT_RUNS, "PaddleTennis PPO runs with the forward limit"),
 )
 
 

@@ -1,6 +1,7 @@
 # PaddleTennis — the first two-sided rung: 1v1 cooperative rally on the
 # probe-frozen 13 m paddle court (half-length 6.5 m, regulation 0.914 m
-# net, wall-ball paddles verbatim) under ground rules (pre-bounce
+# net; the paddles can go back to 7.5 m from the net and move forward at
+# no more than 4.75 m/s) under ground rules (pre-bounce
 # returns fault; docs/paddle_tennis_ground_rules_20260803.md), against
 # the bounce-waiting ground oracle through the P4-verified mirror. The
 # adopted era (LR1 ADOPT, docs/design_paddle_tennis_reach_shaping.md
@@ -11,7 +12,7 @@
 # [env] values live in the recipe, not here: see recipes.py's
 # PaddleTennis env_kwargs. Evaluation runs without the escrows: the
 # recipe's eval env sets contact, reach and hold shaping to 0
-# (paddle-npoint@v4, docs/experiments.md), so evaluation reward is task
+# (paddle-npoint@v5, docs/experiments.md), so evaluation reward is task
 # reward. Selection and success follow the policy's
 # own k>=2 conversions (docs/repo_review_20261005.md §7.2):
 # episode_rally_returns_a counts side-A confirmed returns that were not
@@ -52,6 +53,17 @@ eval_freq = 25_000        # env steps (summed across workers) between evals
 # profile also stops a dead run after 6 flat evaluations (23 updates)
 # instead of SAC's 5, and keeps reward normalization off.
 eval_freq = 32_768
+# Keep the real action noise from falling below a value, and log it as
+# train/action_std. 0 only logs. The std that SB3 logs is several times
+# smaller than the real noise (docs/paddle_shot_reward.md). Tried only with
+# a lower starting noise, which gained nothing over three seeds.
+# action_noise_floor = 0.2
+# Charge the policy for commands beyond the action limits, and log the cost
+# as train/action_bound_cost. 0 only logs. In a test on two stuck seeds no
+# weight passed, and 0.1 did best (docs/paddle_bound_cost.md).
+# action_bound_cost = 0.1
+# Raise it gradually when a run continues a policy trained without the cost.
+# action_bound_ramp_steps = 131_072
 
 # The recipe's PPO profile (not yet probed): rollout 1024, minibatch
 # 256, target_kl 0.02, gSDE resampled every 64 steps, log_std_init -2
@@ -72,3 +84,19 @@ eval_freq = 32_768
 
 # [env]
 # court_style = "tennis"  # render-only presentation for videos
+#
+# How the reach reward pays (docs/paddle_reach_reward.md). "bounce" is
+# the recipe's: once, by distance to the bounce spot, refunded without a
+# legal hit. "approach" pays for closing in on the ball after its bounce
+# and keeps what it paid. Evaluation is unaffected. It passed its
+# comparison only with other PPO settings than the recipe's. Copy them from
+# docs/paddle_reach_reward.md. SAC is untested.
+# reach_mode = "approach"
+#
+# Pay for a shot that gets over the net, graded by where it lands
+# (docs/paddle_shot_reward.md): the full amount when it lands in, falling
+# to nothing crossing_shaping_radius metres past the lines. 0 is off, and
+# evaluation always runs without it. It did not get more shots in over
+# three PPO seeds. SAC is untested.
+# crossing_shaping = 0.5
+# crossing_shaping_radius = 12.0

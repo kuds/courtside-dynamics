@@ -29,8 +29,12 @@ from courtside_dynamics.colab_setup import _in_colab
 from courtside_dynamics.experiments import records as run_records
 from courtside_dynamics.experiments.campaign_report import campaign_report
 from courtside_dynamics.experiments.seeds import SeedPlan
+from courtside_dynamics.experiments.snapshots import warm_start_artifact_names
 from courtside_dynamics.seed_ledger import validate_diagnosis_seeds, validate_seed_range
-from courtside_dynamics.task_identity import check_task_identity
+from courtside_dynamics.task_identity import (
+    UNRECORDED_ENV_DEFAULTS,
+    check_task_identity,
+)
 
 # Shared run-directory layout registry: writers resolve output paths via
 # ``artifact_path`` (always the new layout), readers via
@@ -2708,13 +2712,9 @@ _PLAN_WARM_START_KEYS = frozenset(
     }
 )
 #: The source artifacts ``WarmStartConfig.expected_artifact_sha256`` may
-#: pin -- and therefore the only names ``train()`` ever records under
-#: ``initialization.source_artifacts``.
-_PLAN_PINNABLE_ARTIFACTS = (
-    "best_model.zip",
-    "best_vec_normalize.pkl",
-    "config.json",
-)
+#: pin for a run that starts from its source's best save, the only kind of
+#: warm start a plan describes.
+_PLAN_PINNABLE_ARTIFACTS = warm_start_artifact_names(None)
 _PLAN_MISSING = object()
 
 
@@ -3026,6 +3026,7 @@ def _kwargs_subset_mismatches(
                 f"{absent_label}"
             )
         return mismatches
+    recorded_kwargs = {**UNRECORDED_ENV_DEFAULTS, **recorded_kwargs}
     for name in sorted(wanted_kwargs):
         wanted_value = wanted_kwargs[name]
         if name not in recorded_kwargs:
@@ -3115,6 +3116,11 @@ def _warm_start_plan_mismatches(
         ]
 
     mismatches = []
+    if initialization.get("snapshot_step") is not None:
+        mismatches.append(
+            "initialization.snapshot_step: expected the source's best save, "
+            f"config.json records {initialization['snapshot_step']!r}"
+        )
     if "source_run_dir_suffix" in wanted:
         # Whole path components only: the pin "leg1/attempt_01" must
         # not match an evil sibling like ".../evilleg1/attempt_01".

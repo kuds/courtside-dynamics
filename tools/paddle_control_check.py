@@ -31,6 +31,7 @@ from courtside_dynamics.envs._paddle_court import (
     OBS_BOUNCE_COUNT_INDEX,
     ground_lead_charge_local_action,
 )
+from courtside_dynamics.experiments import paddle_ground2
 from courtside_dynamics.experiments.probe import score_scripted
 from courtside_dynamics.experiments.protocols import get_protocol
 from courtside_dynamics.experiments.reward_ledger import (
@@ -256,6 +257,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, help="legacy check_metrics.py JSONL")
     args = parser.parse_args()
+    if problem := paddle_ground2.task_problem():
+        raise SystemExit(problem)
     check_controls(args.reference)
     check_feeds()
 

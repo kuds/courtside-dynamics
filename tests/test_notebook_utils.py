@@ -2353,12 +2353,12 @@ def _write_paddle_best_pair(run_dir, *, normalizer_bytes=b"pkl", meta=True):
                 "train_config": {"algo": "SAC", "normalize_obs": True},
                 "env": {
                     "class": "PaddleTennisEnv",
-                    "task_id": "paddle-tennis-ground/2",
+                    "task_id": "paddle-tennis-ground/3",
                     "observation_id": "paddle-world-spin/2",
                 },
                 "evaluation_env": {
                     "class": "PaddleTennisEnv",
-                    "task_id": "paddle-tennis-ground/2",
+                    "task_id": "paddle-tennis-ground/3",
                     "observation_id": "paddle-world-spin/2",
                     "constructor_kwargs": {"episode_len": 1500},
                 },
@@ -2476,14 +2476,14 @@ def test_score_paddle_stage_scores_a_real_ppo_checkpoint(tmp_path):
     # fingerprint, the one a rescore of the leg rebuilds, names it, beside
     # the registered protocol it is nearest to.
     assert payload["comparability_key"] == {
-        "task_id": "paddle-tennis-ground/2",
+        "task_id": "paddle-tennis-ground/3",
         "observation_id": "paddle-world-spin/2",
         "task": "PaddleTennis",
         "eval_protocol": {
             "id": None,
             "fingerprint": protocol_for_run(tmp_path / "leg").fingerprint,
             "device": "cpu",
-            "nearest": "paddle-npoint@v4",
+            "nearest": "paddle-npoint@v5",
             "differs": ["env_kwargs", "n_episodes"],
         },
         "algo_family": "PPO",
@@ -2882,6 +2882,17 @@ def test_validate_run_config_against_plan_reports_absent_fields(tmp_path):
     validate_run_config_against_plan(
         path, {"seed": 0, "env_kwargs": {}}
     )
+
+
+def test_a_plan_does_not_accept_a_warm_start_from_a_snapshot(tmp_path):
+    config = _plan_run_config()
+    plan = {"warm_start": {"transfer_log_ent_coef": False}}
+    config["initialization"]["snapshot_step"] = None
+    validate_run_config_against_plan(_write_plan_config(tmp_path, config), plan)
+    config["initialization"]["snapshot_step"] = 64
+    path = _write_plan_config(tmp_path, config)
+    with pytest.raises(RunConfigPlanMismatch, match="expected the source's best save"):
+        validate_run_config_against_plan(path, plan)
 
 
 def test_validate_run_config_against_plan_temperature_skip_both_ways(
@@ -3369,3 +3380,32 @@ def test_local_leg_bookings_recovers_from_corrupt_json(tmp_path, capsys):
     manifest = {"stages": {}}
     assert adopt_local_leg_bookings(manifest, tmp_path) == ["leg1"]
     assert manifest["stages"]["leg1"]["status"] == "unsynced"
+
+
+@pytest.mark.parametrize(
+    ("option", "recorded", "planned", "matches"),
+    [
+        ("reach_mode", {}, "bounce", True),
+        ("reach_mode", {}, "approach", False),
+        ("reach_mode", {"reach_mode": "approach"}, "approach", True),
+        ("reach_mode", {"reach_mode": "approach"}, "bounce", False),
+        ("crossing_shaping", {}, 0.0, True),
+        ("crossing_shaping", {}, 0.5, False),
+        ("crossing_shaping", {"crossing_shaping": 0.5}, 0.5, True),
+        ("crossing_shaping", {"crossing_shaping": 0.5}, 0.0, False),
+    ],
+)
+def test_plan_reads_an_unrecorded_option_as_its_default(
+    tmp_path, option, recorded, planned, matches
+):
+    """The env records these options only when they are changed."""
+    config = _plan_run_config()
+    config["env"]["constructor_kwargs"].update(recorded)
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(config))
+    plan = {"env_kwargs": {option: planned}}
+    if matches:
+        validate_run_config_against_plan(path, plan)
+    else:
+        with pytest.raises(RunConfigPlanMismatch, match=option):
+            validate_run_config_against_plan(path, plan)
