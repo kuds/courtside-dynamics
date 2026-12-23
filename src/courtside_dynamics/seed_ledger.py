@@ -92,7 +92,7 @@ PASS_MARKS = (69_000_000, 69_000_099)
 
 
 # docs/paddle_limit_runs.md. Every policy of the runs with the forward limit
-# plays these.
+# plays these. So do those of docs/paddle_plain_view.md, to be compared with them.
 LIMIT_RUNS = (83_000_000, 83_000_099)
 
 
