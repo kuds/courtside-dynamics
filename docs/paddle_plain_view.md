@@ -72,12 +72,14 @@ counting them would give about 48%. The test ran on seeds
 - **Setup.** That of `constant`: the same six training seeds, tuned PPO from
   scratch, the same reward, and a floor of 0.2 under the spread of PPO's
   exploration noise. Only the view differs. That makes six new runs.
-- **Budget.** 1,966,080 steps, because there is no time for 3 million tonight.
-  The first two `constant` runs reached the noise floor before that step.
+- **Budget.** 3,006,464 steps, as in `constant`.
 - **Scoring.** The policies saved at 983,040 and 1,966,080 steps, just before
-  that step's update, as in the other arm. Each plays the 100 episodes that
-  the `constant` policies played, on seeds 83000000-83000099, with only the
-  task's own reward and without noise. The verdict uses only the later policy.
+  that step's update, and the final one, as in the other arm. Each plays the
+  100 episodes that the `constant` policies played, on seeds
+  83000000-83000099, with only the task's own reward and without noise.
+- **Step of the verdict.** 1,966,080. The first two `constant` runs reached
+  the noise floor before that step. The final policies are reported without
+  a rule.
 - **Measure.** Returned balls landed per episode: the shots that the policy
   lands on a ball that the opponent returned, so not on its serve.
 - **Rule.** An arm is *better* if it has more of them than the other in at
@@ -105,7 +107,7 @@ time, and `flags` about 3-5%. Six pairs find only a large effect.
   serve and after its own serve;
 - second hits: points in which it touches the ball a second time when it
   receives;
-- the measured exploration noise.
+- the measured exploration noise, in the evidence file.
 
 **What this cannot show.** The spin and the opponent's position still tell
 the two kinds of ball apart, so this tests the labels and not whether PPO can
@@ -117,4 +119,7 @@ candidates. The count is also not scaled and grows with the rally.
 
 **Changed before the first run.** The first version of this plan, at
 `b552529`, decided by rally returns. A review pointed out that they skip the
-first returned ball, so the measure changed. The rule stayed the same.
+first returned ball, so the measure changed. The rule stayed the same. The
+runs were also to stop at 1,966,080 steps for lack of time. They run faster
+than expected, so they now get the full budget, and the verdict stays at that
+step.

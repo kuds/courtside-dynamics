@@ -107,12 +107,9 @@ def test_the_runs_are_the_constant_runs_on_the_plain_view(tmp_path):
         payload.pop("timestamp_utc")
         recorded.append(payload)
     plain, constant = recorded
-    assert plain["train_config"]["total_timesteps"] == 1_966_080
+    assert plain["train_config"]["total_timesteps"] == study.STEPS == 3_006_464
     assert plain["train_config"]["seed"] == 15_015_000
     assert _differences(plain, constant) == {
-        "/train_config/total_timesteps",
-        # How many evaluations fit in the budget.
-        "/resolved_training/early_stop_reachability/scheduled_evaluations",
         "/env/class",
         "/env/observation_id",
         "/evaluation_env/class",
@@ -164,21 +161,22 @@ def _save(root, *rows):
         (root / row["job"] / "score.json").write_text(json.dumps(row))
 
 
-def test_the_report_compares_the_policies_at_the_same_step(tmp_path):
-    # The other arm's last policy, at 3 million steps, must not count.
-    other = {"jobs": {}}
-    for number in limit.SEEDS:
-        job = _job(f"constant-{number}", 1, steps=limit.SCORED)
-        job["scores"][str(limit.STEPS)] = _scored(9)
-        other["jobs"][f"constant-{number}"] = job
+def test_the_rule_reads_the_policies_at_two_million_steps(tmp_path):
+    assert study.VERDICT == 1_966_080
+    other = {"jobs": {f"constant-{n}": _job(f"constant-{n}", 1) for n in limit.SEEDS}}
     *first, last = study.JOBS
-    _save(tmp_path, *(_job(job, 2) for job in first))
+    rows = [_job(job, 2) for job in first] + [_job(last, 0)]
+    for row in rows:  # The other policies would say the opposite.
+        row["scores"][str(limit.SCORED[0])] = _scored(0)
+        row["scores"][str(limit.STEPS)] = _scored(0)
+    _save(tmp_path, *rows[:-1])
     assert "**INCOMPLETE**" in study.report(study.collect(tmp_path), other)
-    _save(tmp_path, _job(last, 0))
+    _save(tmp_path, rows[-1])
     text = study.report(json.loads(json.dumps(study.collect(tmp_path))), other)
-    assert "| flags | 1.00 | 0.00 | 25.0% | 20.0% | 10.0% |" in text
-    assert "| plain | 1.67 | 0.00 | 25.0% | 20.0% | 10.0% |" in text
-    assert "More returned balls landed, by the pair rule: **PLAIN**" in text
+    assert "| flags, 2M | 1.00 | 0.00 | 25.0% | 20.0% | 10.0% |" in text
+    assert "| plain, 2M | 1.67 | 0.00 | 25.0% | 20.0% | 10.0% |" in text
+    assert "| plain, 3M | 0.00 | 0.00 | 25.0% | 20.0% | 10.0% |" in text
+    assert "More returned balls landed at 2M, by the rule: **PLAIN**" in text
 
 
 def test_returned_balls_are_counted_the_same_from_pooled_scores():
@@ -195,15 +193,6 @@ def test_jobs_from_two_revisions_are_refused(tmp_path):
     _save(tmp_path, _job("plain-1", 1), _job("plain-2", 1, sha="b"))
     with pytest.raises(ValueError, match="mixed"):
         study.collect(tmp_path)
-
-
-def test_noise_is_read_at_the_scored_steps(tmp_path):
-    (tmp_path / "metrics").mkdir()
-    (tmp_path / "metrics" / "progress.csv").write_text(
-        "time/total_timesteps,train/action_std\n8192,\n974848,1.1\n983040,1.0\n"
-        "991232,0.9\n1966080,0.2\n"
-    )
-    assert study.noise(tmp_path) == {"983040": 1.0, "1966080": 0.2}
 
 
 def test_run_refuses_uncommitted_code_before_training(tmp_path, monkeypatch):

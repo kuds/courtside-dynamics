@@ -2,9 +2,10 @@
 
 The plan, its decision rule and the results are in docs/paddle_plain_view.md.
 Every job repeats a ``constant`` run of tools/paddle_limit_runs.py, with the
-same seed and setup, on ``PlainViewEnv``. It stops at 1,966,080 steps. The
-other arm is not trained again: the ``constant`` runs saved a policy at the
-same step, and their scores are in docs/paddle_limit_evidence.json.
+same seed, setup and budget, on ``PlainViewEnv``. The other arm is not
+trained again: the scores of the ``constant`` runs are in
+docs/paddle_limit_evidence.json. The verdict compares the policies at
+1,966,080 steps.
 
 Usage, one CPU thread per job, from a clean clone that stays untouched
 until the last job has started::
@@ -22,7 +23,6 @@ gives no verdict until all six runs are scored.
 from __future__ import annotations
 
 import argparse
-import csv
 import dataclasses
 import functools
 import json
@@ -45,25 +45,28 @@ from courtside_dynamics.training.paddle_diagnosis import EpisodeTrace
 try:
     from tools import paddle_control_test as control
     from tools import paddle_limit_runs as limit
+    from tools import paddle_long_runs as long_runs
     from tools import paddle_reach_comparison as reach
     from tools._checkout import checkout_package_mismatch
 except ModuleNotFoundError:  # invoked via python tools/paddle_plain_view.py
     import paddle_control_test as control  # type: ignore[no-redef]
     import paddle_limit_runs as limit  # type: ignore[no-redef]
+    import paddle_long_runs as long_runs  # type: ignore[no-redef]
     import paddle_reach_comparison as reach  # type: ignore[no-redef]
     from _checkout import checkout_package_mismatch  # type: ignore[no-redef]
 
 SCHEMA = "paddle-plain-view/1"
 ARMS = FLAGS, PLAIN = ("flags", "plain")
 JOBS = tuple(f"{PLAIN}-{number}" for number in limit.SEEDS)
-#: The saved policies that are scored. The verdict uses the last.
-SCORED = HALFWAY, STEPS = limit.SCORED[:2]
+STEPS, SCORED = limit.STEPS, limit.SCORED
+#: The scored policy that the rule compares.
+VERDICT = SCORED[1]
 PAIRS = limit.PAIRS
 EVIDENCE = Path(__file__).resolve().parents[1] / "docs" / "paddle_limit_evidence.json"
 
 
 def config(job: str, directory: Path) -> TrainConfig:
-    """The ``constant`` run with this seed, on the plain view and shorter."""
+    """The ``constant`` run with this seed, on the plain view."""
     base = limit.config(job.replace(PLAIN, limit.CONSTANT), directory)
 
     def plain(env_fn: Any) -> functools.partial[PlainViewEnv]:
@@ -71,7 +74,6 @@ def config(job: str, directory: Path) -> TrainConfig:
 
     return dataclasses.replace(
         base,
-        total_timesteps=STEPS,
         env_fn=plain(base.env_fn),
         eval_env_fn=plain(base.eval_env_fn),
     )
@@ -105,17 +107,6 @@ def returned_landed(scored: Mapping[str, Any]) -> float:
     return landed / (each * len(episodes))
 
 
-def noise(directory: Path) -> dict[str, float]:
-    """The real action noise in force when each scored policy was saved."""
-    with open(directory / "metrics" / "progress.csv", newline="") as file:
-        logged = [
-            (int(row["time/total_timesteps"]), float(row["train/action_std"]))
-            for row in csv.DictReader(file)
-            if row.get("train/action_std")
-        ]
-    return {str(at): next(std for step, std in logged if step >= at) for at in SCORED}
-
-
 def run(root: Path, job: str) -> None:
     """Train and score one job, writing ``DIR/JOB/score.json`` last."""
     problem = (
@@ -134,15 +125,19 @@ def run(root: Path, job: str) -> None:
         raise ValueError(f"{job} stopped before {STEPS} steps")
     artifacts, problems = run_artifacts(directory, ("snapshots",))
     saved = {a.step: directory / a.model for a in artifacts}
-    if problems or not set(SCORED) <= set(saved):
+    if problems or not set(SCORED[:-1]) <= set(saved):
         raise ValueError(f"{job} has missing or damaged snapshots: {problems}")
+    # As in the other arm, the last policy is the one that training ends with.
+    policies = {step: saved[step] for step in SCORED[:-1]}
+    policies[STEPS] = directory / "model" / "final_model.zip"
     result = {
         "schema": SCHEMA,
         "job": job,
         "git": record["git"],
         "seed": record["seeds"]["requested"]["seed"],
-        "noise": noise(directory),
-        "scores": {str(step): score(saved[step]) for step in SCORED},
+        "noise": long_runs.noise(directory),
+        "updates": limit.updates(directory),
+        "scores": {str(step): score(model) for step, model in policies.items()},
     }
     records.write_json_atomic(folder / "score.json", result)
 
@@ -188,48 +183,53 @@ def report(evidence: Mapping[str, Any], flags: Mapping[str, Any]) -> str:
         },
     }
     lines = []
-    ends: dict[str, list[dict[str, float]]] = {}
+    ends: dict[tuple[str, int], list[dict[str, float]]] = {}
+    millions = {step: f"{step / 1e6:.0f}M" for step in SCORED}
+    each = " | ".join(millions.values())
     for arm in ARMS:
         runs = [(n, jobs[f"{arm}-{n}"]) for n in limit.SEEDS if jobs[f"{arm}-{n}"]]
-        ends[arm] = []
+        ends |= {(arm, step): [] for step in SCORED}
         lines += [
             f"**{arm}**",
             "",
-            "| Seed | Returned balls landed per episode: 1M | 2M | Rally returns: 1M "
-            "| 2M | First shot in, against a serve: 1M | 2M | First shot in, after "
-            "its own serve: 1M | 2M | Second hit, receiving: 1M | 2M | Real noise: "
-            "1M | 2M |",
-            "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+            f"| Seed | Returned balls landed per episode: {each} | Rally returns: "
+            f"{each} | First shot in, against a serve: {each} | First shot in, after "
+            f"its own serve: {each} |",
+            "|---" * (1 + 4 * len(SCORED)) + "|",
         ]
         for number, job in runs:
             scores = [job["scores"][str(step)] for step in SCORED]
             rates = [reach.rates(s) | {"landed": returned_landed(s)} for s in scores]
-            ends[arm].append(rates[-1])
+            for step, rate in zip(SCORED, rates, strict=True):
+                ends[arm, step].append(rate)
             cells = [f"{r[k]:.2f}" for k in ("landed", "rally_returns") for r in rates]
             cells += [
                 f"{r[k]:.1%}"
-                for k in ("receiving_landed", "serving_landed", "receiving_k2")
+                for k in ("receiving_landed", "serving_landed")
                 for r in rates
             ]
-            cells += [f"{job['noise'][str(step)]:.2f}" for step in SCORED]
             lines.append(f"| {number} | {' | '.join(cells)} |")
         lines.append("")
     lines += [
-        "| Average at 2M | Returned balls landed per episode | Rally returns | First "
-        "shot in, against a serve | First shot in, after its own serve | Second hit, "
+        "| Average | Returned balls landed per episode | Rally returns | First shot "
+        "in, against a serve | First shot in, after its own serve | Second hit, "
         "receiving |",
         "|---|---|---|---|---|---|",
     ]
-    for arm in ARMS:
-        if ends[arm]:
-            mean = {k: float(np.mean([r[k] for r in ends[arm]])) for k in ends[arm][0]}
-            lines.append(
-                f"| {arm} | {mean['landed']:.2f} | {mean['rally_returns']:.2f} | "
-                f"{mean['receiving_landed']:.1%} | {mean['serving_landed']:.1%} | "
-                f"{mean['receiving_k2']:.1%} |"
-            )
-    landed = {arm: [r["landed"] for r in ends[arm]] for arm in ARMS}
-    lines += ["", f"More returned balls landed, by the pair rule: **{better(landed)}**"]
+    for step in SCORED:
+        for arm in ARMS:
+            if rows := ends[arm, step]:
+                mean = {k: float(np.mean([r[k] for r in rows])) for k in rows[0]}
+                lines.append(
+                    f"| {arm}, {millions[step]} | {mean['landed']:.2f} | "
+                    f"{mean['rally_returns']:.2f} | {mean['receiving_landed']:.1%} | "
+                    f"{mean['serving_landed']:.1%} | {mean['receiving_k2']:.1%} |"
+                )
+    landed = {arm: [r["landed"] for r in ends[arm, VERDICT]] for arm in ARMS}
+    lines += [
+        "",
+        f"More returned balls landed at 2M, by the rule: **{better(landed)}**",
+    ]
     return "\n".join(lines)
 
 
