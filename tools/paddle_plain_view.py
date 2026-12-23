@@ -26,7 +26,7 @@ import argparse
 import dataclasses
 import functools
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -107,7 +107,13 @@ def returned_landed(scored: Mapping[str, Any]) -> float:
     return landed / (each * len(episodes))
 
 
-def run(root: Path, job: str) -> None:
+def run(
+    root: Path,
+    job: str,
+    schema: str = SCHEMA,
+    config: Callable[[str, Path], TrainConfig] = config,
+    score: Callable[[Path], dict[str, Any]] = score,
+) -> None:
     """Train and score one job, writing ``DIR/JOB/score.json`` last."""
     problem = (
         checkout_package_mismatch(Path(__file__).resolve().parents[1])
@@ -131,7 +137,7 @@ def run(root: Path, job: str) -> None:
     policies = {step: saved[step] for step in SCORED[:-1]}
     policies[STEPS] = directory / "model" / "final_model.zip"
     result = {
-        "schema": SCHEMA,
+        "schema": schema,
         "job": job,
         "git": record["git"],
         "seed": record["seeds"]["requested"]["seed"],
@@ -142,20 +148,22 @@ def run(root: Path, job: str) -> None:
     records.write_json_atomic(folder / "score.json", result)
 
 
-def collect(root: Path) -> dict[str, Any]:
+def collect(
+    root: Path, names: Sequence[str] = JOBS, schema: str = SCHEMA
+) -> dict[str, Any]:
     """Read every finished job and check they came from one clean revision."""
     jobs = {}
-    for job in JOBS:
+    for job in names:
         path = root / job / "score.json"
         if path.is_file():
             row = records.read_json_object(path)
-            if row["schema"] != SCHEMA or row["job"] != job:
+            if row["schema"] != schema or row["job"] != job:
                 raise ValueError(f"{path} is not {job}'s score")
             row["scores"] = {s: control.pool(v) for s, v in row["scores"].items()}
             jobs[job] = {key: row[key] for key in row if key not in ("schema", "job")}
     if len({(j["git"]["sha"], j["git"]["dirty"]) for j in jobs.values()}) > 1:
         raise ValueError("the jobs are from mixed revisions")
-    return {"schema": SCHEMA, "steps": STEPS, "jobs": jobs}
+    return {"schema": schema, "steps": STEPS, "jobs": jobs}
 
 
 def better(landed: Mapping[str, Sequence[float]]) -> str:

@@ -29,6 +29,7 @@ mistaken for a point-in-time snapshot:
 | [`paddle_control_test.md`](paddle_control_test.md) | Measured | `b37b59b` | 24 PPO runs that chose the forward control of `paddle-tennis-ground/3`. A limit on forward speed went in: seven of eight runs learned to land first shots with it, against two with the old control and four with a speed command. |
 | [`paddle_limit_runs.md`](paddle_limit_runs.md) | Preregistered | 2026-12-23 | 12 PPO runs of 3 million steps with the forward limit, on six new seeds: do they learn second hits reliably, and does a falling learning rate keep them improving? |
 | [`paddle_plain_view.md`](paddle_plain_view.md) | Preregistered | 2026-12-23 | 6 PPO runs of 3 million steps without the ten observation values that label a ball as a serve or a return. PPO lands far fewer returned balls than serves, although they are much alike. |
+| [`paddle_late_fall.md`](paddle_late_fall.md) | Preregistered | 2026-12-23 | 6 PPO runs that keep the learning rate for 1 million steps and then lower it to 0. With a constant rate, PPO gets worse between 1 and 3 million steps. |
 | [`paddle_receiving.md`](paddle_receiving.md) | Preregistered | Corrected task v4 | Test 25% forward travel only on incoming serves in 240 paired episodes. |
 | [`paddle_swing_results.md`](paddle_swing_results.md) | Measured | `c348a95` | How smaller swings affect reach, double hits and first returns by role. |
 | [`paddle_swing.md`](paddle_swing.md) | Preregistered | Corrected task v4 | Isolate forward swing travel on matched approaches and in continuous play. |
