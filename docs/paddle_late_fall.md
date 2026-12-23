@@ -3,10 +3,10 @@
 Kind: **Plan**, 2026-12-23, committed before the first run. The results will
 be added here.
 
-With a constant learning rate, PPO learns fast on PaddleTennis and then gets
-worse. With a rate that falls from the first step it keeps improving, but
-often does not get going. Does it help to keep the rate for the first
-million steps and lower it after that?
+With the forward limit and a constant learning rate, PPO learns PaddleTennis
+fast, but most runs then get worse. With a rate that falls from the first step
+the runs that learn keep improving, but some never get going. Does it help to
+keep the rate for the first million steps and lower it after that?
 
 ## Why
 
@@ -14,17 +14,36 @@ The [limit runs](paddle_limit_runs.md) compare a constant rate with one that
 falls from the start. When this was written, seeds 1 to 4 of the six were
 finished:
 
-- **Constant: all four got worse between 1 and 3 million steps.** The share
-  of first shots that land in against a serve fell from 78% to 56%, 61% to
-  42%, 69% to 56% and 83% to 74%. Second hits fell in all four too.
-- **Falling: two of four learned to land shots at all.** Those two improved
-  at every scored step, from 61% to 71% and from 63% to 80%.
+| Shots landed per episode | 1M | 2M | 3M |
+|---|---|---|---|
+| constant 1 | 2.31 | 2.80 | 2.53 |
+| constant 2 | 1.53 | 1.17 | 1.15 |
+| constant 3 | 3.32 | 3.19 | 3.08 |
+| constant 4 | 4.02 | 3.89 | 3.21 |
+| **constant, average** | 2.80 | 2.76 | 2.49 |
+| falling 1 | 0.11 | 0.06 | 0.02 |
+| falling 2 | 0.00 | 0.00 | 0.00 |
+| falling 3 | 1.51 | 1.67 | 1.63 |
+| falling 4 | 1.97 | 2.74 | 3.25 |
 
-In between, the exploration noise shrinks to its floor. The same change of
-the policy then counts for more, so `approx_kl`, the size of an update
-measured against the noise, grows from about 0.08 to 0.6. That is a
-plausible cause of the decline, not a shown one. In the old logs, a larger
-update does not go with a worse next stretch of training.
+- **Constant: three of four landed fewer shots at 3 million steps than at 1
+  million.** Seed 1 landed more, because it learned to return after its own
+  serve. Seed 4 makes up most of the average drop. Against serves all four
+  got worse: the share of first shots that land in fell from 78% to 56%, 61%
+  to 42%, 69% to 56% and 83% to 74%.
+- **Falling: two of four learned to land shots at all.** Against serves those
+  two improved at every scored step, from 61% to 71% and from 63% to 80%.
+  Seed 3 still lands almost no returned ball.
+
+This may be special to the forward limit. Of the six
+[long runs](paddle_long_runs.md) on the version before, with a constant rate,
+five landed more at 3 million steps than at 1 million.
+
+While the runs get worse, the exploration noise shrinks to its floor. The same
+change of the policy then counts for more, so `approx_kl`, the size of an
+update measured against the noise, grows from an average of 0.08 over the
+first third of a run to 0.6 over the last. That is a plausible cause of the
+decline, not a shown one.
 
 ## Plan
 
@@ -35,32 +54,42 @@ update does not go with a worse next stretch of training.
 - **View.** The observation that wins the
   [plain-view runs](paddle_plain_view.md): `plain` if it is better there,
   otherwise the one with the labels. The other arm is the runs with that view
-  and a constant rate.
+  and a constant rate. No job starts before that verdict is on its page.
 - **Setup.** Otherwise that of the other arm: the same six training seeds,
   tuned PPO from scratch and 3,006,464 steps. That makes six new runs.
 - **Scoring.** As in the other arm: the policies saved at 983,040 and
   1,966,080 steps and the final one play the same 100 episodes, on seeds
   83000000-83000099.
 - **Check before any verdict.** The scores at 983,040 steps must be equal in
-  both arms. If they are not, the runs differ in more than the rate, and
-  there is no verdict.
+  both arms. If they are not, the runs differ in more than the rate. Then
+  there is no verdict, and nothing is decided until the cause is found.
 - **Measure.** Shots landed per episode by the final policy, against serves
   and returned balls together.
-- **Rule.** An arm is *better* if it lands more than the other in at least
-  five of the six pairs of runs with the same seed. A tie counts for neither.
-  Otherwise there is no clear difference.
-- **What it decides.** If `late` is better, and lands more on average than the
-  shared policies at 983,040 steps, the next runs use it. If it is better but
-  does not beat those, training simply stops earlier. Otherwise the rate stays
-  constant.
+- **First rule.** An arm is *better* if it lands more than the other in at
+  least five of the six pairs of runs with the same seed. A tie counts for
+  neither. Otherwise there is no clear difference.
+- **Second rule, for each arm alone.** The arm *gains after 1 million steps*
+  if its final policy lands more than the shared policy at 983,040 steps in at
+  least five of the six seeds.
+- **What they decide.** The next runs use `late` if it is better, and the
+  constant rate otherwise. If the arm they use does not gain after 1 million
+  steps, they stop at 983,040 steps, because the rest of the training costs
+  twice as much again and has not shown its worth.
 - **Failed jobs.** A job that crashes or is interrupted starts again from
   scratch with the same seed, and the rerun is noted here. No run is replaced
   because of its score. No verdict is given before all six are scored.
 
-**How far to trust it.** Without any real difference the rule names `late` 11%
-of the time. The final scores of four `constant` runs with the labels were
-known when this was written, and they are the reason for this test. If these
-runs ended low by chance, `late` looks better than it is.
+**How far to trust it.**
+
+- Without any real difference the first rule names `late` 11% of the time, if
+  every pair is open. With the labels it is more, perhaps 15-25%: the final
+  scores of four `constant` runs were known when this was written, and three
+  of them had ended low. If that was chance, `late` looks better than it is.
+- The scores at 1 million steps may be high by chance too. That works against
+  both arms in the second rule. If `plain` is chosen because its runs were
+  high, that works against `late`.
+- Six pairs show only a large effect. If `late` really wins 80% of all pairs,
+  the first rule finds it 66% of the time.
 
 **Also reported, without a rule:** landed shots from returned balls, rally
 returns, second hits, the noise and `approx_kl`.

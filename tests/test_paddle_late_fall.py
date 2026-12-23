@@ -84,6 +84,19 @@ def test_the_rule(constant, late, expected):
     assert study.better({"constant": constant, "late": late}) == expected
 
 
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        ([1, 1, 1, 1, 1, 1], [2, 2, 2, 2, 2, 0], "YES (5 of 6 seeds)"),
+        # A tie is no gain.
+        ([1, 1, 1, 1, 1, 0], [2, 2, 2, 2, 1, 0], "NO (4 of 6 seeds)"),
+        ([1, 1, 1, 1, 1], [2, 2, 2, 2, 2], "INCOMPLETE"),
+    ],
+)
+def test_the_rule_for_one_arm(start, end, expected):
+    assert study.gains(start, end) == expected
+
+
 def _job(job, landed, schema="twin"):
     """Policies that land 9 shots per episode, except the last one."""
     steps = [str(step) for step in study.SCORED]
@@ -120,6 +133,9 @@ def test_the_report_compares_the_final_policies(tmp_path, capsys, view, name):
     assert "| late, 1M | 9.00 | 8.00 | 0.00 | 10.0% |" in text
     assert "| late, 3M | 4.33 | 3.33 | 0.00 | 10.0% |" in text
     assert "More shots landed at 3M, by the rule: **LATE**" in text
+    # Every policy lands 9 at 1M, more than at the end.
+    assert "constant gains after 1M, by the rule: **NO (0 of 6 seeds)**" in text
+    assert "late gains after 1M, by the rule: **NO (0 of 6 seeds)**" in text
     arguments[1:2] = ["--read", str(tmp_path / "evidence.json")]
     study.main(arguments)
     assert capsys.readouterr().out == text
@@ -132,7 +148,8 @@ def test_there_is_no_verdict_if_the_arms_part_too_early():
     )
     assert "**LATE**" in study.report(late, twins, "flags")
     late["jobs"]["flags-4"]["scores"][str(study.HOLD)]["episodes"][0]["serving"][3] += 1
-    assert "**NONE, seeds 4 differ at 1M**" in study.report(late, twins, "flags")
+    text = study.report(late, twins, "flags")
+    assert text.count("**NONE, seeds 4 differ at 1M**") == 3
 
 
 def test_the_runs_of_two_views_are_not_mixed(tmp_path):

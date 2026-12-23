@@ -17,7 +17,8 @@ until the last job has started::
 
 ``run`` trains and then scores one job, and refuses uncommitted code. A job
 directory is used once. ``report`` refuses jobs from different revisions and
-gives no verdict until all six runs of one view are scored.
+gives no verdict until all six runs of one view are scored. It needs the
+other arm's evidence in docs/, or in the file given with ``--twins``.
 """
 
 from __future__ import annotations
@@ -86,6 +87,14 @@ def better(landed: Mapping[str, Sequence[float]]) -> str:
     if sum(constant > late for constant, late in pairs) >= PAIRS:
         return "CONSTANT"
     return "NO CLEAR DIFFERENCE"
+
+
+def gains(start: Sequence[float], end: Sequence[float]) -> str:
+    """The second rule: whether an arm lands more at the end than at 1M."""
+    if len(end) < len(limit.SEEDS):
+        return "INCOMPLETE"
+    more = sum(b > a for a, b in zip(start, end, strict=True))
+    return f"{'YES' if more >= PAIRS else 'NO'} ({more} of {len(end)} seeds)"
 
 
 def same_start(job: Mapping[str, Any], twin: Mapping[str, Any]) -> bool:
@@ -161,10 +170,13 @@ def report(evidence: Mapping[str, Any], twins: Mapping[str, Any], view: str) -> 
         and not same_start(ours, theirs)
     ]
     landed = {arm: [r["returns"] for r in ends[arm, STEPS]] for arm in ARMS}
-    verdict = (
-        f"NONE, seeds {', '.join(apart)} differ at 1M" if apart else better(landed)
-    )
+    none = f"NONE, seeds {', '.join(apart)} differ at 1M"
+    verdict = none if apart else better(landed)
     lines += ["", f"More shots landed at 3M, by the rule: **{verdict}**"]
+    for arm in ARMS:
+        start = [r["returns"] for r in ends[arm, HOLD]]
+        gain = none if apart else gains(start, landed[arm])
+        lines += ["", f"{arm} gains after 1M, by the rule: **{gain}**"]
     return "\n".join(lines)
 
 
@@ -194,11 +206,11 @@ def main(argv: list[str] | None = None) -> None:
     if len(views) != 1:
         parser.error(f"expected the runs of one view, found {sorted(views)}")
     view = views.pop()
+    twins = records.read_json_object(args.twins or TWINS[view][0])
     if args.write:
         args.write.write_text(
             json.dumps(evidence, separators=(",", ":"), sort_keys=True) + "\n"
         )
-    twins = records.read_json_object(args.twins or TWINS[view][0])
     print(report(evidence, twins, view))
 
 
