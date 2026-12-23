@@ -11,8 +11,8 @@ import pytest
 from courtside_dynamics.envs._paddle_court import (
     PADDLE_COURT,
     scripted_ground_opponent,
-    scripted_hard_slam_witness,
     scripted_lead_charge_opponent,
+    scripted_lob_witness,
     scripted_statue_witness,
 )
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
@@ -44,7 +44,7 @@ def test_first_incoming_ball_in_a_multi_hit_rally():
 
     try:
         (trace,), _ = run_episode(env, observe, 1000, first_server="b")
-        dt = env.model.opt.timestep
+        reading_s = env.reading_interval_s
     finally:
         env.close()
     assert trace.ender == "cap" and trace.policy_hits >= 2
@@ -57,7 +57,7 @@ def test_first_incoming_ball_in_a_multi_hit_rally():
     assert row["landing_x_m"] == landing.position[0]
     assert row["landing_y_m"] == landing.position[1]
     assert row["bounce_to_hit_ms"] == pytest.approx(
-        (hit.substep - bounce.substep) * dt * 1000
+        (hit.substep - bounce.substep) * reading_s * 1000
     )
     assert row["bounce_gap_xy_m"] == pytest.approx(
         math.dist(positions[start][1][:2], bounce.position[:2])
@@ -95,7 +95,7 @@ def test_first_shot_in_flight_at_the_cap(cap, crossed):
     [
         ("a", scripted_statue_witness, "policy_never_reached", False, "no_hit"),
         ("b", scripted_lead_charge_opponent, "policy_volley_fault", True, "no_hit"),
-        ("b", scripted_hard_slam_witness, "policy_shot_out", True, "out"),
+        ("b", scripted_lob_witness, "policy_shot_out", True, "out"),
     ],
 )
 def test_point_relaunch_and_faults(server, player, ender, contact, outcome):

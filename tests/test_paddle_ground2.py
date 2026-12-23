@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.experiments import (
     paddle_ground2,
     paddle_pilot,
@@ -14,8 +13,7 @@ from courtside_dynamics.experiments import (
     pilot_training,
     records,
 )
-from courtside_dynamics.experiments.protocols import get_protocol
-from tests._helpers import retire_paddle_ground2
+from courtside_dynamics.experiments.protocols import RECIPE_PROTOCOLS, get_protocol
 from tools import (
     paddle_bound_cost,
     paddle_control_check,
@@ -27,18 +25,13 @@ from tools import (
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
-def test_frozen_values_equal_the_registered_protocols():
-    # Remove this test together with the v4 protocols, in step 4 of
-    # docs/design_paddle_tennis_ground3.md.
-    assert PaddleTennisEnv.task_id == paddle_ground2.TASK_ID
-    assert paddle_ground2.FINGERPRINTS == {
-        name: get_protocol(name).fingerprint
-        for name in ("paddle-npoint@v4", "paddle-shaped@v4")
-    }
-    protocol = get_protocol("paddle-npoint@v4")
+def test_later_protocols_score_the_same_settings_on_a_new_task():
+    # The task changed, not how a policy is scored. If a later protocol
+    # changes the settings too, this comparison ends, not the frozen values.
+    protocol = get_protocol(RECIPE_PROTOCOLS["PaddleTennis"])
     assert protocol.env_kwargs == paddle_ground2.EVALUATION_ENV
     assert protocol.selection_rule() == paddle_ground2.SELECTION_RULE
-    assert paddle_ground2.task_problem() is None
+    assert protocol.fingerprint not in paddle_ground2.FINGERPRINTS.values()
 
 
 def test_frozen_fingerprints_are_the_published_ones():
@@ -46,8 +39,7 @@ def test_frozen_fingerprints_are_the_published_ones():
     assert report["protocols"] == paddle_ground2.FINGERPRINTS
 
 
-def test_selection_evidence_recounts_without_the_old_protocols(monkeypatch):
-    retire_paddle_ground2(monkeypatch)
+def test_selection_evidence_recounts_without_the_old_protocols():
     with pytest.raises(KeyError, match="unknown evaluation protocol"):
         get_protocol("paddle-npoint@v4")
     assert paddle_selection.recount(DOCS / "paddle_selection_evidence")
@@ -80,7 +72,6 @@ def test_selection_evidence_recounts_without_the_old_protocols(monkeypatch):
     ],
 )
 def test_commands_that_play_refuse_a_later_task(monkeypatch, tmp_path, command):
-    retire_paddle_ground2(monkeypatch)
     monkeypatch.setattr(sys, "argv", ["paddle_control_check.py"])
     root = tmp_path / "study"
     with pytest.raises((ValueError, SystemExit), match=paddle_ground2.TAG):

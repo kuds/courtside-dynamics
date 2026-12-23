@@ -19,7 +19,7 @@ exits non-zero on an NP1 or NP3 FAIL).
   events) is witnessed absent. The ``serve-cell parker`` witness
   parks side A inside its own launch cell so the redraw/nudge path
   is exercised live, not just at unit level.
-- *reverse-crossing hazard*: the hard-slam witness ends points with
+- *reverse-crossing hazard*: the lob witness ends points with
   the ball far beyond the opponent's baseline; the next point must
   open with zero illegal-hit-group faults (the review's reproduced
   stale-sampler failure).
@@ -77,7 +77,7 @@ from courtside_dynamics.envs._paddle_court import (
     PADDLE_LOCAL_X_RANGE,
     PADDLE_LOCAL_Z,
     scripted_ground_opponent,
-    scripted_hard_slam_witness,
+    scripted_lob_witness,
     scripted_statue_witness,
 )
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
@@ -373,7 +373,7 @@ def evaluate_np1(
     """The pre-registered NP1 criteria as (name, passed, detail) rows.
 
     ``passes`` keys: statue, oracle_shaped, oracle_unshaped,
-    slam_shaped, slam_unshaped, parker.
+    lob_shaped, lob_unshaped, parker.
     """
     checks: list[tuple[str, bool, str]] = []
     scene_net_touch_rows(checks)
@@ -447,18 +447,18 @@ def evaluate_np1(
         )
     )
 
-    slam_rows = passes["slam_shaped"] + passes["slam_unshaped"]
-    slam_illegal = sum(row.point_end["illegal_hit"] for row in slam_rows)
-    slam_points = sum(row.points_played for row in slam_rows)
+    lob_rows = passes["lob_shaped"] + passes["lob_unshaped"]
+    lob_illegal = sum(row.point_end["illegal_hit"] for row in lob_rows)
+    lob_points = sum(row.points_played for row in lob_rows)
     checks.append(
         (
             "reverse-crossing hazard: far-side deaths open cleanly",
-            slam_illegal == 0.0 and all(row.points_played >= 1 for row in slam_rows),
-            f"{slam_points} slam points, {slam_illegal:.0f} illegal-hit endings",
+            lob_illegal == 0.0 and all(row.points_played >= 1 for row in lob_rows),
+            f"{lob_points} lob points, {lob_illegal:.0f} illegal-hit endings",
         )
     )
 
-    for name in ("oracle", "slam"):
+    for name in ("oracle", "lob"):
         shaped = passes[f"{name}_shaped"]
         unshaped = passes[f"{name}_unshaped"]
         worst_escrow = worst_total = 0.0
@@ -500,7 +500,7 @@ def evaluate_np1(
                 "steps/points/confirms/crossings all equal",
             )
         )
-    boundary_clawbacks = sum(row.boundary_clawbacks for row in passes["slam_shaped"])
+    boundary_clawbacks = sum(row.boundary_clawbacks for row in passes["lob_shaped"])
     checks.append(
         (
             "escrow: pending-at-point-end clawback witnessed",
@@ -764,14 +764,14 @@ def main(argv: list[str] | None = None) -> int:
             args.np1_episodes,
         ),
         (
-            "slam_shaped",
-            scripted_hard_slam_witness,
+            "lob_shaped",
+            scripted_lob_witness,
             SHAPING,
             args.np1_episodes,
         ),
         (
-            "slam_unshaped",
-            scripted_hard_slam_witness,
+            "lob_unshaped",
+            scripted_lob_witness,
             0.0,
             args.np1_episodes,
         ),

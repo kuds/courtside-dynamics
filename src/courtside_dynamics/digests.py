@@ -376,7 +376,7 @@ def _camper_policy(env: gymnasium.Env) -> Policy:
     """A constant parked action, where one exercises something new.
 
     PaddleTennis: the frozen reach-shaping anti-farming witness
-    (``scripted_reach_camper_witness``): x action -0.61 on the side-A
+    (``scripted_reach_camper_witness``): x action -0.491 on the side-A
     piecewise map parks the paddle head at side-local x ~ -4.55, the
     serve's landing depth, and y action 0.33 holds it ~1 m off the ball
     line, so qualifying first bounces pay reach proximity that the
@@ -1109,26 +1109,26 @@ _DRILL_ARMS = {
 # chosen from the seed-0 oracle stream's own info, and the witness test
 # re-proves them from the NaN step's info on every run:
 #
-# - Recipe env: the side-A legal hit at step index 215 pays
+# - Recipe env: the side-A legal hit at step index 214 pays
 #   rew_shaping = +0.25 into the contact escrow; its return confirms only
-#   at index 318. A NaN action at 250 must claw back
+#   at index 311. A NaN action at 250 must claw back
 #   rew_shaping_clawback = -0.25 through the nonfinite guard.
-# - Hold arm: the opponent's return strike at index 325 pays
-#   rew_hold = +0.00988960945948972 into the hold escrow, and the live
-#   first bounce at 427 pays rew_reach = +0.17534702856592194 into the
+# - Hold arm: the opponent's return strike at index 319 pays
+#   rew_hold = +0.044187572270934755 into the hold escrow, and the live
+#   first bounce at 421 pays rew_reach = +0.17555758850557926 into the
 #   reach escrow; side A's next legal hit (which would keep both) lands
-#   only at 435. A NaN action at 430 must claw back both at once.
-# - Hold arm, seed 1 (an order-sensitive ending): the opponent's strike
-#   at index 342 pays rew_hold = +0.019691534990717713 and the live first
-#   bounce at 442 pays rew_reach = +0.17532310086941538; side A's next
-#   legal hit lands at 449. The NaN action at 443 claws back both, and
-#   its reward -2.0 - 0.17532... - 0.01969... rounds differently when
+#   only at 428. A NaN action at 424 must claw back both at once.
+# - Hold arm, seed 19 (an order-sensitive ending): the opponent's strike
+#   at index 318 pays rew_hold = +0.11274216221417022 and the live first
+#   bounce at 414 pays rew_reach = +0.1754424859136708; side A's next
+#   legal hit lands at 422. The NaN action at 418 claws back both, and
+#   its reward -2.0 - 0.17544... - 0.11274... rounds differently when
 #   the hold clawback moves ahead of the unsafe penalty or the reach
 #   clawback: no other digested step depends on the summation order.
 _NAN_CONTACT_ESCROW_STEP = 250
-_NAN_REACH_HOLD_ESCROW_STEP = 430
-_NAN_ORDER_SENSITIVE_SEED = 1
-_NAN_ORDER_SENSITIVE_STEP = 443
+_NAN_REACH_HOLD_ESCROW_STEP = 424
+_NAN_ORDER_SENSITIVE_SEED = 19
+_NAN_ORDER_SENSITIVE_STEP = 418
 
 #: The recipe's training-path streams (``reset="seed_once"``): two
 #: 1,500-step episodes and 200 steps into a third, so two unseeded

@@ -6,12 +6,12 @@ witnesses, and any snapshot, measured by the same evaluation code as
 the in-loop evaluator, with no bespoke probe tool::
 
     python -m courtside_dynamics.experiments.probe --recipe PaddleTennis \\
-        --policy oracle --protocol paddle-shaped@v4 --seed-start 6500 \\
+        --policy oracle --protocol paddle-shaped@v5 --seed-start 6500 \\
         [--episodes 100] [--env points_per_episode=1 ...] [--json]
     python -m courtside_dynamics.experiments.probe --recipe PaddleTennis \\
         --policy run/snapshots/snapshot_25000_steps.zip \\
         --normalizer run/snapshots/snapshot_vecnormalize_25000_steps.pkl \\
-        --protocol paddle-npoint@v4
+        --protocol paddle-npoint@v5
 
 ``--policy`` is ``zero``, ``random`` (``np.random.default_rng`` of the
 block's first seed), ``oracle`` or ``camper`` -- the golden digests'

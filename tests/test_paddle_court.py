@@ -456,7 +456,11 @@ class TestP3Harness:
 def test_probe_and_live_court_share_physical_channels_and_controls(side):
     """Both sides keep their own XML limits and the same local calibration."""
     from courtside_dynamics.envs import PaddleTennisEnv
-    from courtside_dynamics.envs._paddle_court import PADDLE_COURT_OBSERVATION_NAMES
+    from courtside_dynamics.envs._paddle_court import (
+        FORWARD_LIMIT,
+        LEAD_S,
+        PADDLE_COURT_OBSERVATION_NAMES,
+    )
 
     scene = PaddleCourtScene()
     with PaddleTennisEnv() as env:
@@ -471,8 +475,10 @@ def test_probe_and_live_court_share_physical_channels_and_controls(side):
             measured = scene.apply_action(side, action)
             np.testing.assert_array_equal(env.data.ctrl[offset : offset + 3], measured)
             expected = np.array([
-                sign * (4.7 if value < 0 else 1.6), sign * 3.0, 0.9 if value < 0 else 2.0
+                sign * (5.8 if value < 0 else 1.6), sign * 3.0, 0.9 if value < 0 else 2.0
             ]) * value
+            # The paddle stands at home, so forward targets reach the limit.
+            expected[0] = sign * min(sign * expected[0], FORWARD_LIMIT * LEAD_S)
             np.testing.assert_allclose(measured, expected, atol=1e-14, rtol=0)
 
         for _ in range(8):

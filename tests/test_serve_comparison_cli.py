@@ -19,9 +19,11 @@ from courtside_dynamics.experiments import (
     serve_training,
 )
 from courtside_dynamics.recipes import make_env_fn, make_eval_env_fn
+from tests._helpers import reopen_paddle_ground2
 
 
 def test_frozen_comparison_rejects_drift_and_pilot_jobs(tmp_path, monkeypatch):
+    reopen_paddle_ground2(monkeypatch)
     cli.freeze(tmp_path, comparison=True)
     plan = cli._read_plan(tmp_path)
     report = cli.report(tmp_path, plan)

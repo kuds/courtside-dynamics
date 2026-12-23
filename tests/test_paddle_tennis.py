@@ -24,8 +24,10 @@ from courtside_dynamics.envs import PaddleCourtServe, PaddleTennisEnv
 from courtside_dynamics.envs._paddle_court import (
     OBS_BALL_SIDE_INDEX,
     OBS_BOUNCE_COUNT_INDEX,
+    scripted_block_witness,
     scripted_ground_opponent,
     scripted_lead_charge_opponent,
+    scripted_lob_witness,
 )
 from courtside_dynamics.envs.paddle_tennis import (
     _TERM_GROUPS,
@@ -172,7 +174,7 @@ def test_live_rally_distinguishes_opposite_world_spin_and_bounce():
             )
             after, _, term, trunc, info = env.step(np.zeros(3))
             assert info["event_first_bounce"] and not (term or trunc)
-            assert after[3] == pytest.approx(direction * 0.370, abs=0.001)
+            assert after[3] == pytest.approx(direction * 0.257, abs=0.001)
     assert np.flatnonzero(observations[0] != observations[1]).tolist() == [7]
 
 
@@ -196,14 +198,14 @@ def test_scripted_trace_reports_world_spin_after_multiple_contacts():
         )
         d = env._ball_dofadr + 3
         assert np.linalg.norm(env.data.qvel[d : d + 3] - world[:3]) == pytest.approx(
-            17.055, abs=0.01
+            3.331, abs=0.01
         )
 
 
 def test_initial_serve_remains_balanced_across_continuous_relaunches():
     from courtside_dynamics.experiments.protocols import get_protocol
 
-    protocol = get_protocol("paddle-npoint@v4")
+    protocol = get_protocol("paddle-npoint@v5")
     assert "initial_serve_side_is_policy" in protocol.terminal_info_keys
     assert protocol.paired and protocol.n_episodes == 30
     starts = []
@@ -929,7 +931,7 @@ class TestEpisodePolicyCounters:
         try:
             # Burned bring-up episodes that cross absorbed boundaries
             # (measured: 1 and 2 completed points before the cap).
-            for seed, side in ((_SMOKE_SEEDS[2], "b"), (1003, "a")):
+            for seed, side in ((_SMOKE_SEEDS[0], "b"), (1011, "a")):
                 info, max_point_hits = self._recount(
                     env, seed, options={"serve_side": side}
                 )
@@ -939,7 +941,7 @@ class TestEpisodePolicyCounters:
                 # misses every earlier point's hits.
                 assert info["episode_legal_hit_count_a"] > info["legal_hit_count_a"]
                 assert info["episode_rally_returns_a"] > 0  # k>=2 exercised
-                assert 0.0 < info["episode_mean_contact_depth_a"] < 6.5
+                assert 0.0 < info["episode_mean_contact_depth_a"] < 7.5
         finally:
             env.close()
 
@@ -1445,7 +1447,7 @@ class TestContactShaping:
             results[name] = (shaped, unshaped)
         checks = evaluate_criteria(results)
         # The exact identities and the exploit checks must hold even on
-        # smoke seeds; the hard-slam preconditions are block-specific
+        # smoke seeds; the block witness's preconditions are block-specific
         # measurements and may legitimately differ off-block.
         for check_name, passed, detail in checks:
             if check_name.startswith("precondition"):
@@ -2042,7 +2044,7 @@ class TestApproachReach:
             env.close()
         assert (
             from_train_config(cfg, id="x").fingerprint
-            == get_protocol("paddle-npoint@v4").fingerprint
+            == get_protocol("paddle-npoint@v5").fingerprint
         )
 
 
@@ -2151,15 +2153,13 @@ class TestCrossingReward:
         finally:
             env.close()
 
-    @pytest.mark.parametrize("policy_name", ["scripted", "slam"])
+    @pytest.mark.parametrize("policy_name", ["scripted", "lob"])
     def test_reward_differs_from_the_default_by_the_recounted_pay(self, policy_name):
         """Recount every step's pay from the rules record, against a twin
         without the option: same motion, and only this term added."""
-        from courtside_dynamics.envs._paddle_court import scripted_hard_slam_witness
-
         policy = {
             "scripted": scripted_ground_opponent,
-            "slam": scripted_hard_slam_witness,
+            "lob": scripted_lob_witness,
         }[policy_name]
         paid = PaddleTennisEnv(points_per_episode=None, crossing_shaping=0.5)
         plain = PaddleTennisEnv(points_per_episode=None)
@@ -2259,7 +2259,7 @@ class TestCrossingReward:
             env.close()
         assert (
             from_train_config(cfg, id="x").fingerprint
-            == get_protocol("paddle-npoint@v4").fingerprint
+            == get_protocol("paddle-npoint@v5").fingerprint
         )
         assert "rew_crossing" not in cfg.info_eval_keys
         # Asked for in evaluation too, its term is reported there.
@@ -2680,12 +2680,12 @@ class TestNPointEpisodes:
     def test_escrow_identity_across_point_boundaries(self):
         env = PaddleTennisEnv(points_per_episode=None, contact_shaping=0.25)
         try:
-            obs, _ = env.reset(seed=_SMOKE_SEEDS[1])
+            obs, _ = env.reset(seed=_SMOKE_SEEDS[0])
             paid = clawed = confirms = 0.0
             prev_points = 0
             boundary_clawbacks = 0
             while True:
-                obs, _r, term, trunc, info = env.step(scripted_ground_opponent(obs))
+                obs, _r, term, trunc, info = env.step(scripted_lob_witness(obs))
                 paid += info["rew_shaping"]
                 clawed += info["rew_shaping_clawback"]
                 confirms += float(bool(info["event_valid_return_a"]))
@@ -2695,6 +2695,7 @@ class TestNPointEpisodes:
                         boundary_clawbacks += 1
                 if term or trunc:
                     break
+            assert confirms >= 1
             assert paid + clawed == pytest.approx(0.25 * confirms)
             # The identity must actually be exercised ACROSS a
             # boundary: at least one mid-episode point end clawed a
@@ -2707,14 +2708,10 @@ class TestNPointEpisodes:
     def test_carryover_paddles_continuous_at_boundaries(self):
         """At each un-nudged boundary the policy paddle moves by at
         most one step of motion — never a re-park jump. The moving
-        hard-slam witness (not a statue, whose parked paddle cannot
+        block witness (not a statue, whose parked paddle cannot
         distinguish carryover from a re-park) is self-validated
         below: at least one checked boundary catches the paddle
         genuinely away from its reset pose."""
-        from courtside_dynamics.envs._paddle_court import (
-            scripted_hard_slam_witness,
-        )
-
         env = PaddleTennisEnv(points_per_episode=None)
         try:
             obs, _ = env.reset(seed=_SMOKE_SEEDS[1])
@@ -2723,7 +2720,7 @@ class TestNPointEpisodes:
             boundaries = displaced = 0
             while True:
                 before = env._paddle_position(CourtSide.A).copy()
-                obs, _r, term, trunc, info = env.step(scripted_hard_slam_witness(obs))
+                obs, _r, term, trunc, info = env.step(scripted_block_witness(obs))
                 after = env._paddle_position(CourtSide.A)
                 if info["points_played"] > prev_points:
                     prev_points = int(info["points_played"])
@@ -2802,7 +2799,7 @@ class TestNPointEpisodes:
             qpos[int(slide_x.qposadr[0])] = float(slide_x.range[0])
             env.set_state(qpos, env.data.qvel.copy())
             head = env._paddle_position(CourtSide.A)
-            assert head[0] == pytest.approx(-6.4)
+            assert head[0] == pytest.approx(-7.5)
             target = head + np.array([0.1, 0.0, 0.1])
             assert not env._clear_launch_envelope(target)
             env._nudge_paddle_clear(target)
@@ -2819,24 +2816,24 @@ class TestNPointEpisodes:
             env.close()
 
     def test_relaunch_reverifies_a_nudge_at_a_limit(self):
-        """The relaunch protocol end to end on a serve origin parked in
-        front of the paddle's deepest reach (zero jitter: every redraw
+        """The relaunch protocol end to end on a serve origin next to
+        the paddle's front limit (zero jitter: every redraw
         is blocked): the nudge fires once, the slides stay in range,
         and the launched ball starts clear of both heads."""
-        serve = PaddleCourtServe(start_distance_from_net=6.3, position_noise=(0, 0, 0))
+        serve = PaddleCourtServe(start_distance_from_net=0.2, position_noise=(0, 0, 0))
         env = PaddleTennisEnv(points_per_episode=None, serve_config=serve)
         try:
             env.reset(seed=_SMOKE_SEEDS[0])
             slide_x = env.model.joint("player_a_slide_x")
             qpos = env.data.qpos.copy()
-            qpos[int(slide_x.qposadr[0])] = float(slide_x.range[0])
+            qpos[int(slide_x.qposadr[0])] = float(slide_x.range[1])
             env.set_state(qpos, env.data.qvel.copy())
             env._serving_side = CourtSide.A
             env._launch_point(mid_episode=True)
             assert env._point_serve_nudged == 1
             assert self._slides_within_range(env)
             ball = env._ball_position()
-            np.testing.assert_allclose(ball, (-6.3, 0.0, serve.height))
+            np.testing.assert_allclose(ball, (-0.2, 0.0, serve.height))
             assert env._clear_launch_envelope(ball)
         finally:
             env.close()
@@ -2892,14 +2889,10 @@ class TestNPointEpisodes:
         finally:
             env.close()
 
-    def test_hard_slam_far_side_deaths_cause_no_spurious_faults(self):
+    def test_far_side_deaths_cause_no_spurious_faults(self):
         """NP1 relaunch-hazard witness: points ending with the ball
         beyond the far baseline must not open the next point with a
         reverse-crossing (illegal-hit-group) fault."""
-        from courtside_dynamics.envs._paddle_court import (
-            scripted_hard_slam_witness,
-        )
-
         env = PaddleTennisEnv(points_per_episode=None)
         try:
             obs, _ = env.reset(seed=_SMOKE_SEEDS[2])
@@ -2907,7 +2900,7 @@ class TestNPointEpisodes:
             prev_points = 0
             far_side_ends = 0
             while True:
-                obs, _r, term, trunc, info = env.step(scripted_hard_slam_witness(obs))
+                obs, _r, term, trunc, info = env.step(scripted_lob_witness(obs))
                 if info["points_played"] > prev_points:
                     prev_points = int(info["points_played"])
                     # Pre-boundary ball position: past the far (+x)
@@ -2985,7 +2978,7 @@ class TestNPointEpisodes:
         run-config loader's ``"none"`` sentinel is the fill-the-cap
         spelling — it must reach the training AND eval env
         constructors as Python ``None``. The ``[env]`` contact escrow
-        reaches training only: since ``paddle-npoint@v4`` the recipe's
+        reaches training only: since ``paddle-npoint@v5`` the recipe's
         ``eval_env_overrides`` zero the training aids above a run
         file's ``[env]`` table (design L3)."""
         from courtside_dynamics.recipes import build_train_config
@@ -3016,7 +3009,7 @@ class TestNPointEpisodes:
         """An ``[eval_env]`` table sits above the recipe's @v3
         overrides: restoring both escrows there reaches the evaluation
         env, and the run records the protocol it now selects under,
-        ``paddle-shaped@v4``."""
+        ``paddle-shaped@v5``."""
         from courtside_dynamics.experiments.protocols import eval_protocol_record
         from courtside_dynamics.recipes import build_train_config
 
@@ -3040,7 +3033,7 @@ class TestNPointEpisodes:
             env.close()
         record = eval_protocol_record(cfg)
         assert record is not None
-        assert record["id"] == "paddle-shaped@v4"
+        assert record["id"] == "paddle-shaped@v5"
 
 
 class TestCertificationHarness:
@@ -3489,9 +3482,10 @@ class TestK2Drill:
         self, drill_library_path
     ):
         """Arm (b): the launch observation equals the harvest-recorded
-        one on every component except ``episode_remaining_fraction``
-        (index 35), which reads the drilled episode's OWN clock — the
-        documented departure. The restored machine's harvested
+        one, apart from two known differences. After a step, the paddle
+        positions are those of the last 0.5 ms physics step's start, and
+        a launch computes them afresh. ``episode_remaining_fraction``
+        (index 35) reads the drilled episode's OWN clock. The restored machine's harvested
         crossing count must not leak into the episode counter."""
         env = PaddleTennisEnv(
             points_per_episode=None,
@@ -3503,12 +3497,15 @@ class TestK2Drill:
             obs, info = env.reset(seed=_SMOKE_SEEDS[0], options={"serve_side": "b"})
             assert info["drill_point"] == 1.0
             entry = env._drill_entries[int(info["drill_entry_index"])]
+            names = list(PADDLE_TENNIS_OBSERVATION_NAMES)
             deviation = np.abs(obs - entry["obs"])
             deviation[35] = 0.0
-            # §3a measured ≤ 8e-6 (max 7.903e-6) at scale on the registered library.
-            assert float(deviation.max()) <= 1e-4
+            stale = [i for i, name in enumerate(names) if "paddle_position" in name]
+            stale += [names.index(f"ball_minus_own_paddle_{axis}") for axis in "xyz"]
+            top_speed = 12.5  # of a paddle, in m/s
+            assert deviation[stale].max() <= env.model.opt.timestep * top_speed
+            assert np.delete(deviation, stale).max() <= 1e-9
             assert obs[35] == 1.0  # a fresh episode clock at reset
-            names = list(PADDLE_TENNIS_OBSERVATION_NAMES)
             assert obs[names.index("rally_phase_return_in_flight")] == 1.0
             assert obs[names.index("feed_crossed_net")] == 1.0
             assert obs[names.index("rally_count")] >= 1.0

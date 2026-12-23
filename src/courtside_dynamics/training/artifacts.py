@@ -415,7 +415,7 @@ def comparability_key(
     ``eval_protocol`` is the run's in-loop selection protocol
     (``experiments.protocols.eval_protocol_record``: its fingerprint,
     the device the evaluation runs the policy on, and its registered
-    id, such as ``paddle-npoint@v4``, or ``None`` with the nearest
+    id, such as ``paddle-npoint@v5``, or ``None`` with the nearest
     registered protocol and the fields that differ: a run evaluating on
     CUDA is not a CPU protocol's), ``None`` for a run without an
     info-dict evaluator and for every run recorded before protocols

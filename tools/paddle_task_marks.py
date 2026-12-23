@@ -1,17 +1,20 @@
-"""Measure the pass marks of the next PaddleTennis version.
+"""Measure the pass marks of paddle-tennis-ground/3.
 
 docs/design_paddle_tennis_ground3.md lists the marks. The scripted player
-that belongs to a task plays both sides, on seeds that only this tool uses.
+plays both sides, on seeds that only this tool uses.
 
 Usage::
 
     export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-    python tools/paddle_task_marks.py run limit marks/limit.json
-    python tools/paddle_task_marks.py report marks/*.json
+    python tools/paddle_task_marks.py run marks.json
+    python tools/paddle_task_marks.py report docs/paddle_task_marks.json marks.json
 
-``run`` measures one task in about two minutes. ``today`` is the task that
-the new version replaces, and the other names are the arms of the control
-test. ``report`` prints a table and says which marks each task misses.
+``run`` measures the current task in about two minutes. ``report`` prints a
+table and says which marks each task misses. docs/paddle_task_marks.json has
+the published marks. In it, ``today`` is paddle-tennis-ground/2, which the
+new version had to match, and the other names are the arms of the control
+test. ``limit`` became the current task. The simulation speed was measured
+against paddle-tennis-ground/2, so only the published rows have it.
 """
 
 from __future__ import annotations
@@ -19,7 +22,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -27,11 +29,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from courtside_dynamics.envs._paddle_trials import (
-    FORWARD_LIMIT,
-    FULL_SPEED,
-    TRIAL_ENVS,
-)
+from courtside_dynamics.envs._paddle_court import FORWARD_LIMIT
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide, RallyStateMachine
 from courtside_dynamics.experiments import records
@@ -42,11 +40,11 @@ try:
 except ModuleNotFoundError:  # invoked via python tools/paddle_task_marks.py
     import paddle_reach_comparison as reach  # type: ignore[no-redef]
 
-TODAY = "today"
-TASKS: dict[str, type[PaddleTennisEnv]] = {TODAY: PaddleTennisEnv, **TRIAL_ENVS}
-TOP_SPEED = {"limit": FORWARD_LIMIT, "speed": FULL_SPEED}
+CURRENT, TODAY = "current", "today"
+TOP_SPEED = {"limit": 4.75, "speed": 5.0, CURRENT: FORWARD_LIMIT}
 #: 50 legal shots by A that land 6.0-6.45 m deep and within 2 m of the
-#: centre, with both paddles as they stood in a scripted rally on today's task.
+#: centre, with both paddles as they stood in a scripted rally on
+#: paddle-tennis-ground/2.
 DEEP_SHOTS = Path(__file__).with_name("paddle_deep_shots.json")
 SERVES = 56
 HEIGHTS = (0.5, 1.0, 1.5, 2.0, 2.5, 3.0)
@@ -159,49 +157,27 @@ def rebounds(env: PaddleTennisEnv) -> list[list[float]]:
     return rows
 
 
-def relative_speed(env: PaddleTennisEnv, today: PaddleTennisEnv) -> float:
-    """Simulated steps per CPU second, as a share of today's task."""
-    ratios = []
-    for repeat in range(8):
-        spent = []
-        for each in (today, env):
-            observation, _ = each.reset(seed=PASS_MARKS[0] + repeat)
-            start = time.process_time()
-            for _ in range(700):
-                observation = each.step(each.scripted_player(observation))[0]
-            spent.append(time.process_time() - start)
-        ratios.append(spent[0] / spent[1])
-    return float(np.median(ratios))
-
-
-def measure(name: str) -> dict[str, Any]:
-    task = TASKS[name]
-    scored = reach.score(task.scripted_player, PASS_MARKS, env_class=task)
+def measure() -> dict[str, Any]:
+    task = PaddleTennisEnv
+    scored = reach.score(task.scripted_player, PASS_MARKS)
     rates = reach.rates(scored)
-    result: dict[str, Any] = {
-        "task": name,
-        "task_id": task.task_id,
-        # The score refuses an episode that ends before its time limit.
-        "unsafe": 0,
-        "rally_returns": rates["rally_returns"],
-        "first_in": rates["receiving_landed"],
-        "second_hit": rates["receiving_k2"],
-    }
     with task(points_per_episode=1) as env:
-        if name in TOP_SPEED:
-            result["full_forward"] = [full_forward(env, server) for server in "ba"]
-            result["top_speed"] = top_speed(env)
-        result["deep_shots"] = deep_shots(env)
         kept = np.array(rebounds(env))
-        result["rebound"] = float(kept.mean())
-        result["rebound_spread"] = float(kept.std(axis=1).max())
-    if name != TODAY:
-        with (
-            task(points_per_episode=None) as env,
-            PaddleTennisEnv(points_per_episode=None) as today,
-        ):
-            result["speed"] = relative_speed(env, today)
-    return result
+        row = {
+            "task": CURRENT,
+            "task_id": task.task_id,
+            # The score refuses an episode that ends before its time limit.
+            "unsafe": 0,
+            "rally_returns": rates["rally_returns"],
+            "first_in": rates["receiving_landed"],
+            "second_hit": rates["receiving_k2"],
+            "full_forward": [full_forward(env, server) for server in "ba"],
+            "top_speed": top_speed(env),
+            "deep_shots": deep_shots(env),
+            "rebound": float(kept.mean()),
+            "rebound_spread": float(kept.std(axis=1).max()),
+        }
+    return row
 
 
 def misses(row: Mapping[str, Any], today: float) -> list[str]:
@@ -214,8 +190,9 @@ def misses(row: Mapping[str, Any], today: float) -> list[str]:
         "deep shots": row["deep_shots"] >= 30,
         "average rebound": 0.60 <= row["rebound"] <= 0.64,
         "rebound spread": row["rebound_spread"] <= 0.005,
-        "simulation speed": row["speed"] >= 0.9,
     }
+    if "speed" in row:
+        checks["simulation speed"] = row["speed"] >= 0.9
     if row["task"] in TOP_SPEED:
         serves = row["full_forward"]
         checks["full forward"] = serves[0] >= 54 and serves[1] >= 52
@@ -250,15 +227,14 @@ def report(rows: list[Mapping[str, Any]]) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    launch = commands.add_parser("run", help="measure one task")
-    launch.add_argument("task", choices=tuple(TASKS))
+    launch = commands.add_parser("run", help="measure the current task")
     launch.add_argument("output", type=Path)
     show = commands.add_parser("report", help="print the table")
     show.add_argument("files", type=Path, nargs="+", help="one task or a list each")
     args = parser.parse_args(argv)
     if args.command == "run":
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        records.write_json_atomic(args.output, measure(args.task))
+        records.write_json_atomic(args.output, measure())
     else:
         rows: list[Mapping[str, Any]] = []
         for path in args.files:

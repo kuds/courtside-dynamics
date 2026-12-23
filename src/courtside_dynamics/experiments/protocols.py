@@ -19,13 +19,14 @@ row names the content it was scored under, not only an id.
 
 Registered protocols (:func:`get_protocol`):
 
-``paddle-npoint@v4``
-    The corrected side-relative spin task. Evaluate 30 paired episodes
-    with alternating first serves and no training aids. Select on the
-    k>=2 headline, success rate and task reward. Confirm on the block
-    100,000 seeds later. The earlier v2 and v3 policies require their
-    producing revision because their spin inputs have a different frame.
-``paddle-shaped@v4``
+``paddle-npoint@v5``
+    ``paddle-tennis-ground/3``. Evaluate 30 paired episodes with
+    alternating first serves and no training aids. Select on the k>=2
+    headline, success rate and task reward. Confirm on the block 100,000
+    seeds later. Versions 2 to 4 scored earlier versions of the task, so
+    their policies require their producing revision. The studies that
+    used version 4 read its values from ``experiments.paddle_ground2``.
+``paddle-shaped@v5``
     A control for the same task with contact and reach shaping enabled.
     These escrows are absent from the observations. Under the same policy
     and seeds only reward measurements should change.
@@ -73,7 +74,7 @@ protocol of the run's recipe, its id (both ``None``, with the reason,
 for a performance-gated run). A protocol pins its device, so a run that
 evaluated on CUDA never claims a CPU protocol's id: its record names
 the registered protocol it is otherwise nearest to and which fields
-differ (``{"id": None, "nearest": "paddle-npoint@v4", "differs":
+differ (``{"id": None, "nearest": "paddle-npoint@v5", "differs":
 ["device"], ...}``), and a CPU re-score under that protocol is the
 comparable number.
 
@@ -923,11 +924,11 @@ def protocol_for_run(run_dir: str | os.PathLike[str]) -> EvalProtocol:
 # -- the registry ------------------------------------------------------------------
 
 
-def _paddle_shaped_v4() -> EvalProtocol:
+def _paddle_shaped_v5() -> EvalProtocol:
     from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 
     return EvalProtocol(
-        id="paddle-shaped@v4",
+        id="paddle-shaped@v5",
         recipe="PaddleTennis",
         env_cls=PaddleTennisEnv,
         # Shaped control (contact and reach escrows on, continuous
@@ -1039,9 +1040,7 @@ def _paddle_shaped_v4() -> EvalProtocol:
         min_deltas=(0.5 / 30, 0.5 / 30, 0.25),
         confirm=True,
         device="cpu",
-        description=(
-            "Corrected spin task with the training escrows enabled as a control."
-        ),
+        description="The task with the training escrows enabled as a control.",
     )
 
 
@@ -1051,13 +1050,13 @@ PADDLE_TRAINING_AIDS_OFF: Mapping[str, float] = types.MappingProxyType(
 )
 
 
-def _paddle_npoint_v4() -> EvalProtocol:
-    return _paddle_shaped_v4().derive(
-        "paddle-npoint@v4",
+def _paddle_npoint_v5() -> EvalProtocol:
+    return _paddle_shaped_v5().derive(
+        "paddle-npoint@v5",
         env_overrides=PADDLE_TRAINING_AIDS_OFF,
         description=(
-            "Corrected side-relative spin. Thirty paired episodes with alternating "
-            "first serves, task reward only, confirmed 100,000 seeds later."
+            "Thirty paired episodes with alternating first serves, task reward "
+            "only, confirmed 100,000 seeds later."
         ),
     )
 
@@ -1075,7 +1074,7 @@ RECIPE_PROTOCOLS: dict[str, str] = {
     "HumanoidTennisStage2RandomizedReturn": (
         "humanoid-tennis-stage2-randomized-return-inloop@v2"
     ),
-    "PaddleTennis": "paddle-npoint@v4",
+    "PaddleTennis": "paddle-npoint@v5",
     "WallBall": "wall-ball-inloop@v2",
     "WallBallBaseline": "wall-ball-baseline-inloop@v2",
     "WallBallVolley": "wall-ball-volley-inloop@v2",
@@ -1131,8 +1130,8 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 
 #: Literal (recipe-independent) protocols.
 _LITERAL: dict[str, Callable[[], EvalProtocol]] = {
-    "paddle-shaped@v4": _paddle_shaped_v4,
-    "paddle-npoint@v4": _paddle_npoint_v4,
+    "paddle-shaped@v5": _paddle_shaped_v5,
+    "paddle-npoint@v5": _paddle_npoint_v5,
 }
 
 _CACHE: dict[str, EvalProtocol] = {}
@@ -1198,7 +1197,7 @@ def _registered_for_recipe(recipe: str | None) -> list[str]:
     """The registered ids a run of ``recipe`` may evaluate under.
 
     The recipe's in-loop protocol first, then the literal protocols
-    declared for it (e.g. the ``paddle-shaped@v4`` control).
+    declared for it (e.g. the ``paddle-shaped@v5`` control).
     """
     if recipe is None:
         return []
@@ -1233,8 +1232,8 @@ def eval_protocol_record(
     the device ``train(cfg)`` builds the model on
     (``train.inloop_eval_device``; SB3's ``"auto"`` is CUDA on a GPU
     runtime). The id is the registered protocol of the run's recipe
-    with that fingerprint: ``paddle-npoint@v4`` for a stock PaddleTennis
-    run on CPU, ``paddle-shaped@v4`` for one whose ``[eval_env]`` table
+    with that fingerprint: ``paddle-npoint@v5`` for a stock PaddleTennis
+    run on CPU, ``paddle-shaped@v5`` for one whose ``[eval_env]`` table
     restores the escrows. It is ``None`` when no registered protocol is
     this evaluation (a run that evaluates on CUDA, while every
     registered protocol pins CPU; a quick test, other episodes or env

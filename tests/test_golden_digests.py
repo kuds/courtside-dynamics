@@ -143,8 +143,8 @@ def test_paddle_cases_cover_all_nine_reward_terms():
         (
             "paddle_tennis/hold/oracle_nan_reach_hold_escrow",
             {
-                "rew_reach_clawback": -0.17534702856592194,
-                "rew_hold_clawback": -0.009889609459489718,
+                "rew_reach_clawback": -0.17555758850557926,
+                "rew_hold_clawback": -0.044187572270934755,
             },
             [],
         ),
@@ -153,8 +153,8 @@ def test_paddle_cases_cover_all_nine_reward_terms():
             # (zero) contact clawback or the reach clawback moves the bits.
             "paddle_tennis/hold/oracle_nan_order_sensitive",
             {
-                "rew_reach_clawback": -0.17532310086941538,
-                "rew_hold_clawback": -0.019691534990717713,
+                "rew_reach_clawback": -0.1754424859136708,
+                "rew_hold_clawback": -0.11274216221417022,
             },
             [(0, 3), (1, 3), (2, 3)],
         ),

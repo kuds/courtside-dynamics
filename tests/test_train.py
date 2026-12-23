@@ -5681,13 +5681,13 @@ def test_config_json_records_algorithm_and_comparability_key(
 @pytest.mark.parametrize(
     ("recipe", "eval_env", "expected"),
     [
-        ("PaddleTennis", None, "paddle-npoint@v4"),
+        ("PaddleTennis", None, "paddle-npoint@v5"),
         # An [eval_env] table restoring the escrows evaluates under the
         # shaped control protocol, and the record says so.
         (
             "PaddleTennis",
             {"contact_shaping": 0.25, "reach_shaping": 0.25},
-            "paddle-shaped@v4",
+            "paddle-shaped@v5",
         ),
         ("PaddleTennis", {"episode_len": 300}, None),
         ("BallBalance", None, "ball-balance-inloop@v2"),
@@ -5715,12 +5715,12 @@ def test_config_json_records_the_in_loop_evaluation_protocol(
     protocol = recorded["comparability_key"]["eval_protocol"]
     fingerprint = protocol_for_run(tmp_path).fingerprint
     if expected is None:
-        # Another episode length: @v4 is nearest, its env kwargs differ.
+        # Another episode length: @v5 is nearest, its env kwargs differ.
         assert protocol == {
             "id": None,
             "fingerprint": fingerprint,
             "device": "cpu",
-            "nearest": "paddle-npoint@v4",
+            "nearest": "paddle-npoint@v5",
             "differs": ["env_kwargs"],
         }
     else:

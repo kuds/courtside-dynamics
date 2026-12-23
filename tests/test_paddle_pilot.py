@@ -10,15 +10,17 @@ import numpy as np
 import pytest
 
 from courtside_dynamics import numerics
+from courtside_dynamics.experiments import paddle_ground2, records
 from courtside_dynamics.experiments import paddle_pilot as cli
 from courtside_dynamics.experiments import pilot_analysis as pa
 from courtside_dynamics.experiments import pilot_training as pt
-from courtside_dynamics.experiments import records
 from courtside_dynamics.recipes import make_env_fn, make_eval_env_fn
 from courtside_dynamics.seed_ledger import ReservedSeedError, validate_seed_range
+from tests._helpers import reopen_paddle_ground2
 
 
 def test_registration_pins_protocol_and_all_allocations(monkeypatch):
+    reopen_paddle_ground2(monkeypatch)
     # Reject historical observations even if the tensor has the same size.
     profile = pt._profile
 
@@ -36,7 +38,7 @@ def test_registration_pins_protocol_and_all_allocations(monkeypatch):
         with pytest.raises(ValueError, match="pinned CPU"):
             pt.registration()
     plan = pt.registration()
-    assert plan["profile"]["env"]["task_id"] == "paddle-tennis-ground/2"
+    assert plan["profile"]["env"]["task_id"] == paddle_ground2.TASK_ID
     assert plan["profile"]["env"]["observation_id"] == "paddle-world-spin/2"
     assert plan["analysis"]["training_first_serve_order"] == ["A", "B"]
     assert plan["analysis"]["pilot_receiving_k1"] == 0.5
@@ -359,6 +361,7 @@ def test_failed_attempt_blocks_subsequent_jobs_and_preserves_cost(
 def test_report_checks_original_source_analysis_and_schedule_before_deciding(
     tmp_path, monkeypatch
 ):
+    reopen_paddle_ground2(monkeypatch)
     cli.freeze(tmp_path)
     plan = cli._read_plan(tmp_path)
     with monkeypatch.context() as patch:

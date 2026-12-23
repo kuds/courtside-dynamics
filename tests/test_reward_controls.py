@@ -38,16 +38,16 @@ def test_first_shot_controls_share_feed_and_ground_approach(server):
     assert traces["legal_out"].policy_hits == traces["return_in"].policy_hits == 1
 
     # The same bounce and paddle approach precede the two ground strokes.
-    # Only the forward target changes at their first differing action.
+    # Only the paddle's height changes at their first differing action.
     gaps = [
         traces[name].first_return["bounce_gap_xy_m"]
         for name in ("legal_out", "return_in")
     ]
     assert gaps[0] is not None and gaps[0] == gaps[1]
-    for hard, soft in zip(actions["legal_out"], actions["return_in"], strict=False):
-        if not np.array_equal(hard, soft):
-            np.testing.assert_array_equal(hard[1:], soft[1:])
-            assert hard[0] > soft[0]
+    for lob, flat in zip(actions["legal_out"], actions["return_in"], strict=False):
+        if not np.array_equal(lob, flat):
+            np.testing.assert_array_equal(lob[:2], flat[:2])
+            assert lob[2] > flat[2]
             break
     else:
         pytest.fail("ground strokes never differed")

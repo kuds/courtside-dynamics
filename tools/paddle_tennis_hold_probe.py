@@ -44,8 +44,8 @@ from collections.abc import Callable
 import numpy as np
 
 from courtside_dynamics.envs._paddle_court import (
+    scripted_block_witness,
     scripted_ground_opponent,
-    scripted_hard_slam_witness,
     scripted_net_patting_opponent,
     scripted_reach_camper_witness,
     scripted_statue_witness,
@@ -192,7 +192,7 @@ def main() -> None:
         ("camper", scripted_reach_camper_witness, False, False),
         ("hit_then_freeze", scripted_ground_opponent, False, True),
         ("ground_oracle", scripted_ground_opponent, False, False),
-        ("hard_slam", scripted_hard_slam_witness, False, False),
+        ("block", scripted_block_witness, False, False),
         ("volley_patting", scripted_net_patting_opponent, False, False),
         ("oracle_stacked", scripted_ground_opponent, True, False),
     ]

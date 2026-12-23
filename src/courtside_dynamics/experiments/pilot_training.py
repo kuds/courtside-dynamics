@@ -180,7 +180,7 @@ def ppo_registration() -> dict[str, Any]:
     }:
         raise ValueError("pilot requires paddle-npoint@v4 with pinned CPU numerics")
     if (
-        profile["env"].get("task_id") != "paddle-tennis-ground/2"
+        profile["env"].get("task_id") != paddle_ground2.TASK_ID
         or profile["env"].get("observation_id") != "paddle-world-spin/2"
         or protocol.env_kwargs["points_per_episode"] is not None
         or protocol.env_kwargs["episode_len"] != HORIZON

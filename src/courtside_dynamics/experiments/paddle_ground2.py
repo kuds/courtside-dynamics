@@ -1,9 +1,9 @@
 """The task version and evaluation behind the published PaddleTennis studies.
 
 The studies from docs/paddle_ppo_pilot.md to docs/paddle_bound_cost.md
-played ``paddle-tennis-ground/2`` and were scored under the v4 protocols.
-These literals keep their evidence countable after a later task version
-removes those protocols. Never update them to a newer version.
+played ``paddle-tennis-ground/2`` and were scored under the v4 protocols,
+which are no longer registered. These literals keep their evidence
+countable. Never update them to a newer version.
 """
 
 from __future__ import annotations

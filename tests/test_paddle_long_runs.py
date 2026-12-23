@@ -14,6 +14,7 @@ from courtside_dynamics.seed_ledger import (
 )
 from courtside_dynamics.training.artifacts import write_run_config
 from courtside_dynamics.training.train import resolve_seed_plan
+from tests._helpers import reopen_paddle_ground2
 from tools import paddle_long_runs as study
 from tools import paddle_reach_comparison as reach
 from tools import paddle_shot_comparison as shot
@@ -138,6 +139,7 @@ def test_collect_refuses_mixed_revisions(tmp_path):
 
 
 def test_run_refuses_uncommitted_code_before_training(tmp_path, monkeypatch):
+    reopen_paddle_ground2(monkeypatch)
     monkeypatch.setattr(study, "_git_dirty", lambda: True)
     with pytest.raises(SystemExit, match="commit the code"):
         study.run(tmp_path, "seed-1")

@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from courtside_dynamics.experiments import paddle_ground2, records
 from courtside_dynamics.experiments import paddle_rewards as cli
-from courtside_dynamics.experiments import records
 from courtside_dynamics.experiments.reward_analysis import first_shots, payments
 from courtside_dynamics.experiments.reward_ledger import A, B
 from courtside_dynamics.experiments.reward_probe import (
@@ -15,7 +15,12 @@ from courtside_dynamics.experiments.reward_probe import (
     ppo_discount,
 )
 from courtside_dynamics.seed_ledger import ReservedSeedError
-from tests._helpers import retire_paddle_ground2
+from tests._helpers import reopen_paddle_ground2
+
+
+@pytest.fixture(autouse=True)
+def _reopened(monkeypatch):
+    reopen_paddle_ground2(monkeypatch)
 
 
 @pytest.mark.parametrize("server", [A, B])
@@ -96,8 +101,11 @@ def test_small_cli_runs_and_recounts_fresh_and_continuous_points(
     assert sum(side["task"] for side in totals.values()) == wait["means"]["task"]
     cli.main([str(output), "--recount"])
     assert report == json.loads(capsys.readouterr().out)
+    # The recount plays nothing, so it needs no permission.
     with monkeypatch.context() as patch:
-        retire_paddle_ground2(patch)
+        patch.setattr(paddle_ground2, "TASK_ID", "paddle-tennis-ground/2")
+        with pytest.raises(ValueError, match=paddle_ground2.TAG):
+            cli.main([str(tmp_path / "again")])
         cli.main([str(output), "--recount"])
     assert report == json.loads(capsys.readouterr().out)
     with pytest.raises(FileExistsError):

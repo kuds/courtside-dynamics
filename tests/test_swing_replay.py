@@ -5,8 +5,8 @@ from dataclasses import replace
 import pytest
 
 from courtside_dynamics.envs._paddle_court import (
+    _ground_action,
     scripted_ground_opponent,
-    scripted_hard_slam_witness,
     scripted_lead_charge_opponent,
 )
 from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
@@ -15,11 +15,15 @@ from courtside_dynamics.experiments import swing_replay as replay
 from courtside_dynamics.experiments.swing_control import scale_forward
 from courtside_dynamics.training.paddle_diagnosis import point_record, run_episode
 
+#: The scripted player without its full-forward swing. Shortening a full
+#: swing changes nothing, because the forward limit decides its speed.
+soft_stroke = _ground_action
+
 
 def test_second_point_replay_matches_direct_intervention_and_stops(monkeypatch):
     monkeypatch.setattr(replay, "GAINS", {"25": 0.25})
-    policy = scripted_hard_slam_witness
-    with PaddleTennisEnv(points_per_episode=None, episode_len=660) as env:
+    policy = soft_stroke
+    with PaddleTennisEnv(points_per_episode=None, episode_len=800) as env:
         result = replay.isolated(env, policy, 1000, "a")
         original = result["original"]["points"]
         assert [b["point_index"] for b in result["branches"]] == [0, 1]
@@ -55,7 +59,7 @@ def test_second_point_replay_matches_direct_intervention_and_stops(monkeypatch):
 def test_replay_checks_the_intervention_observation_before_changing_target():
     with PaddleTennisEnv(points_per_episode=None, episode_len=125) as env:
         tape = []
-        policy = scripted_hard_slam_witness
+        policy = soft_stroke
         replay._walk(env, policy, 1000, "b", 1.0, tape=tape)
         paddle = env._paddles[CourtSide.A]
         start = next(
