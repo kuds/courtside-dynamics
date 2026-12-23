@@ -32,7 +32,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from stable_baselines3.common.utils import LinearSchedule
 
 from courtside_dynamics.envs._paddle_trials import TRIAL_ENVS
 from courtside_dynamics.experiments import records
@@ -74,6 +73,10 @@ PAIRS = 5
 
 def config(job: str, directory: Path) -> TrainConfig:
     """The long runs' setup on the task with the limit, with this arm's rate."""
+    # Not at the top: torch must load after the package, or its CPU results
+    # are not the pinned ones.
+    from stable_baselines3.common.utils import LinearSchedule
+
     arm, number = job.split("-")
     recipe = RECIPES["PaddleTennis"]
     base = long_runs.config("seed-1", directory)

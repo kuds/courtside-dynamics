@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -153,10 +156,23 @@ def test_updates_are_averaged_over_each_third(tmp_path):
     }
 
 
+def test_the_tool_keeps_the_pinned_cpu_numerics():
+    """A tool that loads torch before the package would lose them."""
+    check = (
+        "import tools.paddle_limit_runs\n"
+        "from courtside_dynamics.numerics import cpu_numerics_problem\n"
+        "raise SystemExit(cpu_numerics_problem())"
+    )
+    env = {key: value for key, value in os.environ.items() if key != "MKL_CBWR"}
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run(
+        [sys.executable, "-c", check], cwd=root, env=env, capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+
+
 def test_run_refuses_uncommitted_code_before_training(tmp_path, monkeypatch):
     monkeypatch.setattr(study, "_git_dirty", lambda: True)
-    monkeypatch.setattr(study, "checkout_package_mismatch", lambda root: None)
-    monkeypatch.setattr(study, "cpu_numerics_problem", lambda: None)
     with pytest.raises(SystemExit, match="commit the code"):
         study.run(tmp_path, "constant-1")
     assert list(tmp_path.iterdir()) == []
