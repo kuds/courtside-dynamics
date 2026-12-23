@@ -6,8 +6,10 @@ the same day. Steps 1 to 4 are done, and PaddleTennis is
 The [control test](paddle_control_test.md#results) chose the forward limit.
 Seven of eight runs learned with it, against two with the old control and
 four with the speed command. The final task passes the
-[pass marks](#to-adapt) with the numbers of the trial with the limit. Step 5
-waits for the merge. Below, "today" means before step 4.
+[pass marks](#to-adapt). Nine have exactly the numbers of the trial with the
+limit, and the simulation speed was timed separately
+([DECISIONS](DECISIONS.md)). Step 5 waits for the merge. Below, "today" means
+before step 4.
 
 The new version, `paddle-tennis-ground/3`, would replace today's
 `paddle-tennis-ground/2`. M1 to M6 are the gaps listed in the

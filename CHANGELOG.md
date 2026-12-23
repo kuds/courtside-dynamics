@@ -64,9 +64,9 @@ policies. Rebuild normalization statistics on the new task.
   See the [migration notes](docs/paddle_tennis_world_spin.md).
 - **PaddleTennis reach reward option.** `reach_mode = "approach"` pays
   the paddle for closing in on the ball after its bounce and refunds
-  nothing. The default, `"bounce"`, is the existing reward, and default
-  runs, stream digests and `paddle-npoint@v4` are unchanged. The recipe
-  resets the option for evaluation, which the recipe snapshot now records.
+  nothing. The default, `"bounce"`, is the existing reward, so adding the
+  option changed no default run or stream digest. The recipe resets it for
+  evaluation, which the recipe snapshot now records.
   Run plans, demo libraries and probe overrides read a missing value as
   `"bounce"`. In a [three-seed comparison](docs/paddle_reach_reward.md) it
   got PPO to far more serves with tuned settings, but not reliably with the
@@ -75,7 +75,7 @@ policies. Rebuild normalization statistics on the new task.
   side A once for each shot that gets over the net: the full amount when it
   lands in, falling to nothing `crossing_shaping_radius` metres past the
   lines. It is off by default. When on, it adds `rew_crossing` to the step
-  info. Default runs, stream digests and `paddle-npoint@v4` are unchanged.
+  info. Adding it changed no default run or stream digest.
   The recipe resets both options for evaluation, which the recipe snapshot
   now records. It did not get more shots in over
   [three seeds](docs/paddle_shot_reward.md).

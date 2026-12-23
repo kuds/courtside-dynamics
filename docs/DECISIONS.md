@@ -102,9 +102,16 @@ differently depending on where the contact fell inside a physics step
 **Evidence.** The rule of the [control test](paddle_control_test.md#results)
 was fixed before its 24 PPO runs. With the limit seven of eight runs learned
 to land first shots, against two with the old control and four with a speed
-command. The final task passes all [pass marks](paddle_control_test.md#before-the-test-the-pass-marks)
-with the same numbers as the trial with the limit, and plays the same
-1,500-step episodes bit for bit.
+command. The final task plays the same 1,500-step episodes as the trial with
+the limit, bit for bit. It passes all ten
+[pass marks](paddle_control_test.md#before-the-test-the-pass-marks), nine of
+them with exactly the trial's numbers. The tenth is the simulation speed,
+published as 0.94 of the old task's for the trial. `tools/paddle_task_marks.py`
+no longer measures it, because that needs the old task. So the final task was
+timed beside the old one at commit `3adaa85`, on a busy machine. Blocks of
+700 steps were too noisy to decide: the median was 0.898, and half of the
+ratios lay outside 0.77 to 1.18. Alternating every 20 steps gave 0.96 (95%
+interval 0.93 to 1.03). The mark is 0.9.
 
 **What it retires.** Policies, normalization statistics, demonstrations and
 drill libraries of `paddle-tennis-ground/2` and of the three trials are
