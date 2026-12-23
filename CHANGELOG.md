@@ -35,11 +35,31 @@ policies. Rebuild normalization statistics on the new task.
   faults and shaping once, even on a simultaneous unsafe stop. Point
   and episode contact peaks now have distinct scopes. Reharvest drills
   to exclude serves by the policy and invalid or overlapping launches.
+- **PaddleTennis version 3.** The task is `paddle-tennis-ground/3` now. The
+  ball keeps about 0.61 of its speed at every bounce, whatever the timing.
+  Both paddles can go back to 7.5 m from the net instead of 6.4 m, and they
+  move forward at no more than 4.75 m/s. The physics step is 0.5 ms with the
+  `implicitfast` integrator, 20 steps per action, and contact events are
+  still read every 2 ms. The observation is unchanged.
+  - Policies, normalization statistics, demonstrations and drill libraries
+    of `paddle-tennis-ground/2` are retired, and loading them is refused.
+    Start fresh ones, or use commit `a614266`.
+  - `paddle-npoint@v5` and `paddle-shaped@v5` replace the v4 protocols.
+    Scores do not compare across the versions.
+  - The scripted opponent sends full forward from the bounce to the hit. The
+    test player that hit too hard is replaced by one that blocks without
+    swinging and one that hits lobs.
+  - Re-recorded on purpose: the 14 PaddleTennis cases of both sets in
+    `tests/golden/env_digests.json`. The other cases there and the recipe
+    snapshot are unchanged. The known drift of the `ubuntu-latest` check
+    in CI is a new list of three cases.
+  - [The control test](docs/paddle_control_test.md) chose the forward limit,
+    and [the plan](docs/design_paddle_tennis_ground3.md) has the reasons for
+    the rest.
 - **PaddleTennis observations.** Inputs 6–8 now express ball spin in the
-  player's court frame. Start fresh policies, normalization statistics,
-  demonstrations and drill libraries for `paddle-tennis-ground/2` and
-  `paddle-world-spin/2`. Use `paddle-npoint@v4` for selection and
-  `paddle-shaped@v4` for the shaped control. The new initial-server
+  player's court frame, with the observation version `paddle-world-spin/2`.
+  This came with `paddle-tennis-ground/2` and its v4 protocols, which
+  version 3 replaces. The new initial-server
   field distinguishes the paired schedule from the final point's server.
   See the [migration notes](docs/paddle_tennis_world_spin.md).
 - **PaddleTennis reach reward option.** `reach_mode = "approach"` pays
