@@ -65,7 +65,8 @@ decline, not a shown one.
 - **View.** The observation that wins the
   [plain-view runs](paddle_plain_view.md): `plain` if it is better there,
   otherwise the one with the labels. The other arm is the runs with that view
-  and a constant rate. No job starts before that verdict is on its page.
+  and a constant rate. No job starts before that verdict is on its page. (It
+  came on 2026-12-23: no clear difference, so the runs use the labels.)
 - **Setup.** Otherwise that of the other arm: the same six training seeds,
   tuned PPO from scratch and 3,006,464 steps. That makes six new runs.
 - **Scoring.** As in the other arm: the policies saved at 983,040 and

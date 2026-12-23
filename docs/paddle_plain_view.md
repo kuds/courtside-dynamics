@@ -1,7 +1,12 @@
 # PaddleTennis: PPO without the labels "serve" and "return"
 
-Kind: **Plan**, 2026-12-23, committed before the first run. The results will
-be added here.
+Kind: **Measured in part**, 2026-12-23. The plan was committed before the
+first run.
+
+**No clear difference, so the observation stays as it is.** Without the
+labels, PPO landed more returned balls in four of six pairs of runs, and the
+rule needs five. In the other two pairs it landed no shot at all. The
+[results](#results) are below the plan.
 
 PPO lands far fewer of the balls that the opponent returns than of its
 serves. In the [control test](paddle_control_test.md#results) two thirds of
@@ -123,3 +128,33 @@ first returned ball, so the measure changed. The rule stayed the same. The
 runs were also to stop at 1,966,080 steps for lack of time. They run faster
 than expected, so they now get the full budget, and the verdict stays at that
 step.
+
+## Results
+
+Run on 2026-12-23 at commit `f142b50`. The verdict step is reached and the
+runs train on to 3,006,464 steps. The scores below come from copies of the
+policies saved at 1,966,080 steps, with the seeds and the scoring of the plan.
+The full tables and the evidence file follow when the runs end, and they score
+the same policies again.
+
+Returned balls landed per episode, and other averages over 100 episodes:
+
+| Seed | Returned balls landed: `flags` | `plain` | Shots landed: `flags` | `plain` | First shot in, against a serve: `flags` | `plain` | First shot in, after its own serve: `flags` | `plain` |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 1.40 | **2.37** | 2.80 | 3.17 | 71.4% | 45.7% | 41.0% | 59.3% |
+| 2 | 0.00 | **0.26** | 1.17 | 0.41 | 44.2% | 5.2% | 0.0% | 8.1% |
+| 3 | **2.13** | 0.00 | 3.19 | 0.00 | 62.7% | 0.0% | 64.4% | 0.0% |
+| 4 | **2.85** | 0.00 | 3.89 | 0.00 | 74.8% | 0.0% | 67.8% | 0.0% |
+| 5 | 0.01 | **0.94** | 1.93 | 2.59 | 86.1% | 77.5% | 0.0% | 24.1% |
+| 6 | 1.19 | **2.04** | 2.25 | 3.21 | 48.2% | 71.3% | 40.0% | 53.4% |
+| Average | 1.26 | 0.93 | 2.54 | 1.56 | 64.6% | 33.3% | 35.5% | 24.1% |
+
+- **By the rule there is no clear difference.** `plain` is ahead in four pairs
+  and `flags` in two. The observation of the task does not change.
+- **`plain` fails completely in two seeds.** Seeds 3 and 4 hit 83% and 85% of
+  the balls they receive, but no shot lands in. With the labels these are the
+  two best seeds.
+- **In the other four pairs `plain` lands more returned balls.** The labels may
+  therefore help PPO to get going and still get in the way later. The plan did
+  not set out to test that, and four pairs picked after the fact are no
+  evidence for it.
