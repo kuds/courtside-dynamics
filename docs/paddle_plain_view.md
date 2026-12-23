@@ -151,6 +151,10 @@ Returned balls landed per episode, and other averages over 100 episodes:
 
 - **By the rule there is no clear difference.** `plain` is ahead in four pairs
   and `flags` in two. The observation of the task does not change.
+- **One of the four wins is small.** In seed 2 `plain` lands 0.26 returned
+  balls against none, but only 0.41 shots in all against 1.17.
+- **Over all balls `plain` lands fewer shots,** 1.56 per episode against 2.54.
+  It is ahead in seeds 1, 5 and 6.
 - **`plain` fails completely in two seeds.** Seeds 3 and 4 hit 83% and 85% of
   the balls they receive, but no shot lands in. With the labels these are the
   two best seeds.
@@ -158,3 +162,11 @@ Returned balls landed per episode, and other averages over 100 episodes:
   therefore help PPO to get going and still get in the way later. The plan did
   not set out to test that, and four pairs picked after the fact are no
   evidence for it.
+
+**Two more replays,** made at 11:15 UTC on the same scratch seeds as the table
+at the top. The final `constant` 5 policy lands 4% of 99 returned balls and
+80% of 64 served ones. In 89% of its hits on a returned ball the paddle moves
+forward at less than 0.5 m/s. Labelled as serves, 11% of 107 land and that
+share falls to 13%. So it does not swing at returned balls, as the two
+policies that never land one. The final `constant` 6 policy lands 35% of 102
+and misses 32%. It was not replayed with the other labels.
