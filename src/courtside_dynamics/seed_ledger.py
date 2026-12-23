@@ -91,6 +91,11 @@ CONTROL_TEST = (68_000_000, 68_000_099)
 PASS_MARKS = (69_000_000, 69_000_099)
 
 
+# docs/paddle_limit_runs.md. Every policy of the runs with the forward limit
+# plays these.
+LIMIT_RUNS = (83_000_000, 83_000_099)
+
+
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
 #: Each entry cites the booking or the measurement that consumed it.
@@ -178,6 +183,7 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     SeedBlock(*BOUND_COST, "PaddleTennis PPO command-limit test"),
     SeedBlock(*CONTROL_TEST, "PaddleTennis forward control test"),
     SeedBlock(*PASS_MARKS, "PaddleTennis next version, pass marks"),
+    SeedBlock(*LIMIT_RUNS, "PaddleTennis PPO runs with the forward limit"),
 )
 
 

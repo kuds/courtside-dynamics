@@ -251,7 +251,8 @@ In the second, three numbers in a cell are the 10%, 50% and 90% points. The forw
 - The limit becomes the control of `paddle-tennis-ground/3`, and the other
   two are removed (step 4 of the
   [plan](design_paddle_tennis_ground3.md#steps)).
-- Longer runs with the limit on new seeds, with their own plan.
+- Longer runs with the limit on new seeds, with
+  [their own plan](paddle_limit_runs.md).
 
 The scores are in
 [`paddle_control_evidence.json`](paddle_control_evidence.json). This prints
