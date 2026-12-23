@@ -1,7 +1,6 @@
 # PaddleTennis: a learning rate that falls after 1 million steps
 
-Kind: **Plan**, 2026-12-23, committed before the first run. The results will
-be added here.
+Kind: **Measured**, 2026-12-23. The plan was committed before the first run.
 
 With the forward limit and a constant learning rate, PPO learns PaddleTennis
 fast, but half of the runs then get worse. With a rate that falls from the
@@ -111,3 +110,89 @@ returns, second hits, the noise and `approx_kl`.
 
 `tools/paddle_late_fall.py` runs, scores and reports the jobs. The schedule
 is `HoldThenFall` in `src/courtside_dynamics/training/schedules.py`.
+
+## Results
+
+Run on 2026-12-23 at commit `16e376c`. All six jobs finished, with no crash or
+rerun. The scores at 983,040 steps are equal in both arms, episode by episode.
+The training logs are also equal up to that step, and differ from the first
+update with a lower rate.
+
+More shots landed at 3M, by the rule: **LATE**
+
+constant gains after 1M, by the rule: **NO (3 of 6 seeds)**
+
+late gains after 1M, by the rule: **NO (3 of 6 seeds)**
+
+Shots landed per episode:
+
+| Seed | Both arms, 1M | `constant`, 3M | `late`, 3M | `late` minus `constant` | `late` since 1M |
+|---|---|---|---|---|---|
+| 1 | 2.31 | 2.53 | **3.10** | +0.57 | +0.79 |
+| 2 | 1.53 | 1.15 | **1.32** | +0.17 | -0.21 |
+| 3 | 3.32 | 3.08 | **3.73** | +0.65 | +0.41 |
+| 4 | 4.02 | 3.21 | **3.87** | +0.66 | -0.15 |
+| 5 | 1.82 | **1.85** | 1.71 | -0.14 | -0.11 |
+| 6 | 2.08 | 2.37 | **2.78** | +0.41 | +0.70 |
+| Average | 2.51 | 2.36 | 2.75 | +0.39 | +0.24 |
+
+- **`late` is better by the first rule.** It lands more in five of the six
+  pairs. Five or more of six happen 11% of the time by chance alone, so this is
+  a lead and not proof.
+- **`late` does not gain after 1 million steps by the second rule.** Seeds 1, 3
+  and 6 land clearly more at the end than at 1 million steps. Seeds 2, 4 and 5
+  land slightly less.
+- **So the next runs stop at 983,040 steps,** as the plan says. The rate has
+  not started to fall by then, so these are runs with a constant rate. A run
+  that has a reason to go on lowers its rate after that step.
+- **The later fall mostly prevents the decline.** With a constant rate the
+  average goes from 2.51 to 2.36, and with the later fall to 2.75. Seeds 3 and
+  4 show it best: they lose 0.24 and 0.81 with a constant rate, and with the
+  later fall gain 0.41 and lose 0.15.
+- **It does not teach what a policy has not learned by 1 million steps.** Seeds
+  2 and 5 land no returned ball then, and none at the end.
+
+Reported without a rule, averages of the final policies:
+
+- Second hits on the points it receives: 47.8% with `late` and 32.5% with
+  `constant`. `late` is higher in all six pairs, and every seed is above 30%.
+- Rally returns: 0.80 per episode against 0.47. The scripted player makes 4.45.
+- Landed shots from returned balls: 1.44 per episode against 1.12.
+- `approx_kl` stays small once the rate falls. Over the last third of training
+  it averages 0.13 against 0.61. That fits the cause suggested above, but the
+  rate also changes everything else about an update, so it does not prove it.
+
+### Every run
+
+#### `constant`
+
+| Seed | Shots landed per episode: 1M | 2M | 3M | From returned balls: 1M | 2M | 3M | Rally returns: 1M | 2M | 3M | Second hit, receiving: 1M | 2M | 3M | Real noise: 1M | 2M | 3M | `approx_kl`, each third |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2.31 | 2.80 | 2.53 | 0.53 | 1.40 | 1.28 | 0.29 | 0.60 | 0.36 | 35.5% | 43.4% | 29.7% | 1.00 | 0.20 | 0.20 | 0.08 / 0.27 / 0.56 |
+| 2 | 1.53 | 1.17 | 1.15 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 26.6% | 18.9% | 15.1% | 0.93 | 0.20 | 0.20 | 0.07 / 0.29 / 0.62 |
+| 3 | 3.32 | 3.19 | 3.08 | 2.18 | 2.13 | 2.09 | 1.15 | 1.01 | 0.95 | 51.2% | 40.2% | 26.1% | 0.85 | 0.20 | 0.20 | 0.08 / 0.37 / 0.62 |
+| 4 | 4.02 | 3.89 | 3.21 | 2.90 | 2.85 | 1.95 | 2.00 | 1.84 | 0.99 | 74.1% | 65.5% | 48.0% | 0.81 | 0.20 | 0.20 | 0.09 / 0.39 / 0.64 |
+| 5 | 1.82 | 1.93 | 1.85 | 0.00 | 0.01 | 0.04 | 0.00 | 0.01 | 0.02 | 28.2% | 56.1% | 47.9% | 0.91 | 0.20 | 0.20 | 0.08 / 0.33 / 0.59 |
+| 6 | 2.08 | 2.25 | 2.37 | 0.72 | 1.19 | 1.34 | 0.16 | 0.31 | 0.47 | 20.0% | 23.6% | 28.0% | 0.88 | 0.20 | 0.20 | 0.08 / 0.34 / 0.61 |
+
+#### `late`
+
+| Seed | Shots landed per episode: 1M | 2M | 3M | From returned balls: 1M | 2M | 3M | Rally returns: 1M | 2M | 3M | Second hit, receiving: 1M | 2M | 3M | Real noise: 1M | 2M | 3M | `approx_kl`, each third |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2.31 | 2.72 | 3.10 | 0.53 | 1.22 | 1.56 | 0.29 | 0.51 | 0.70 | 35.5% | 37.6% | 44.6% | 1.00 | 0.26 | 0.20 | 0.08 / 0.17 / 0.12 |
+| 2 | 1.53 | 1.25 | 1.32 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 26.6% | 21.0% | 30.9% | 0.93 | 0.22 | 0.20 | 0.07 / 0.18 / 0.12 |
+| 3 | 3.32 | 3.58 | 3.73 | 2.18 | 2.44 | 2.72 | 1.15 | 1.42 | 1.66 | 51.2% | 53.2% | 55.0% | 0.85 | 0.20 | 0.20 | 0.08 / 0.22 / 0.14 |
+| 4 | 4.02 | 3.67 | 3.87 | 2.90 | 2.52 | 2.75 | 2.00 | 1.76 | 1.95 | 74.1% | 64.9% | 69.2% | 0.81 | 0.20 | 0.20 | 0.09 / 0.23 / 0.14 |
+| 5 | 1.82 | 1.72 | 1.71 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 28.2% | 36.6% | 53.7% | 0.91 | 0.22 | 0.20 | 0.08 / 0.19 / 0.13 |
+| 6 | 2.08 | 2.81 | 2.78 | 0.72 | 1.66 | 1.60 | 0.16 | 0.70 | 0.51 | 20.0% | 35.2% | 33.2% | 0.88 | 0.22 | 0.20 | 0.08 / 0.21 / 0.13 |
+
+#### Averages
+
+| Average | Shots landed per episode | From returned balls | Rally returns | Second hit, receiving |
+|---|---|---|---|---|
+| constant, 1M | 2.51 | 1.05 | 0.60 | 39.3% |
+| late, 1M | 2.51 | 1.05 | 0.60 | 39.3% |
+| constant, 2M | 2.54 | 1.26 | 0.63 | 41.3% |
+| late, 2M | 2.63 | 1.31 | 0.73 | 41.4% |
+| constant, 3M | 2.36 | 1.12 | 0.47 | 32.5% |
+| late, 3M | 2.75 | 1.44 | 0.80 | 47.8% |

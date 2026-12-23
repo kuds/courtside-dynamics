@@ -2,8 +2,8 @@
 
 Written for 7 a.m. CST (13:00 UTC). Everything is on the branch
 `claude/loving-fermi-dd8gyk`. Nothing is merged into `main`, and no pull
-request is open. Updated at 13:30 UTC with the final scores of the runs
-without labels.
+request is open. Updated at 15:37 UTC with the last two results: the runs
+without labels and the learning rate that falls later.
 
 ## In short
 
@@ -23,6 +23,8 @@ without labels.
   policies almost never land one, because they hold the paddle still.
   Hiding the inputs that tell a serve from a return gave no clear improvement,
   so they stay.
+- **Runs can be a third as long.** Neither a constant learning rate nor one that
+  falls after 1 million steps reliably improves play after that point.
 
 ## What needs you
 
@@ -45,9 +47,8 @@ without labels.
 3. **When should the sealed seeds 4100-4199 be used?** These are test episodes
    that no policy has played, kept for one final check. Now that all six runs
    pass the bar on other episodes, a final run with a fixed plan makes sense.
-   It needs new training (see [Limits](#limits-and-problems)). I would wait for
-   two things: today's result on the learning rate, and a fix for early
-   stopping, which can cost such a run its verdict.
+   It needs new training (see [Limits](#limits-and-problems)). I would first
+   fix early stopping, which can cost such a run its verdict.
 4. **Does a policy that starts as a copy of the scripted player count toward
    the second-hit goal?** This is less pressing now that PPO gets there from
    scratch. I would count only runs from scratch, and use copies as a tool to
@@ -131,16 +132,26 @@ steps by the returned balls landed per episode.
 
 Details: [`paddle_plain_view.md`](paddle_plain_view.md).
 
-### A learning rate that falls later: running
+### A learning rate that falls later: better, but not worth the extra steps
 
 Six runs repeat the constant-rate runs, and lower the rate to 0 only after the
-first million steps. By then all six seeds had learned, so this tests one
-thing: does play still improve if the rate then falls? If it does no better
-than the constant rate, future runs stop at 1 million steps, a third of the
-cost. The runs started between 13:18 and 13:24 UTC and should be scored around
-15:40 UTC (9:40 a.m. CST).
+first million steps. Up to there both arms are the same runs.
 
-Plan: [`paddle_late_fall.md`](paddle_late_fall.md).
+| Shots landed per episode, average of six seeds | 1M steps | 3M steps |
+|---|---|---|
+| Constant rate | 2.51 | 2.36 |
+| Falls after 1M | 2.51 | **2.75** |
+
+- **The later fall is better by the rule:** it lands more in five of the six
+  pairs. Chance alone does that 11% of the time.
+- **It still does not pay for the extra steps.** Only three of the six seeds
+  land more at 3 million steps than at 1 million, and the rule needed five.
+- **The next runs therefore stop at about 1 million steps** (983,040), a third
+  of the cost. A run that goes on for a reason should lower its rate.
+- **It does not help a policy that cannot return a ball.** The two seeds that
+  land no returned ball at 1 million steps land none at the end.
+
+Details: [`paddle_late_fall.md`](paddle_late_fall.md).
 
 ## Checks
 
@@ -182,8 +193,8 @@ Plan: [`paddle_late_fall.md`](paddle_late_fall.md).
 
 1. **Merge the branch** once CI passes, then point the notebooks at the new
    version.
-2. **Read the result of the later-falling rate** this morning. By its plan it
-   decides the learning rate and how long to train.
+2. **Stop new runs from scratch at about 1 million steps,** and spend the time
+   saved on more seeds.
 3. **Then work on rallies.** I suggest starting PPO from a copy of the scripted
    player on the new version. On the old version such copies made 2.73 and 3.50
    rally returns per episode, against 0.31 for the best run from scratch. More

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pickle
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -160,3 +161,17 @@ def test_the_runs_of_two_views_are_not_mixed(tmp_path):
         )
     with pytest.raises(SystemExit):
         study.main(["report", str(tmp_path)])
+
+
+def test_the_published_results_match_their_evidence(capsys):
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    study.main(["report", "--read", str(docs / "paddle_late_evidence.json")])
+    printed = capsys.readouterr().out
+    assert "INCOMPLETE" not in printed
+    page = (docs / "paddle_late_fall.md").read_text(encoding="utf-8")
+    # Six runs per arm, both arms at three steps, and the three verdicts.
+    rows = [line for line in printed.splitlines() if line.startswith("| ")]
+    assert len(rows) == 2 * (1 + 6) + 1 + 6
+    verdicts = [line for line in printed.splitlines() if "by the rule" in line]
+    assert len(verdicts) == 3
+    assert [line for line in rows + verdicts if line not in page] == []
