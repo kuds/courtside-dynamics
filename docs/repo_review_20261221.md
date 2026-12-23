@@ -28,9 +28,11 @@ them, is a forward command far outside its limits. A cost on such commands
 was tried next and did not pass its test: its largest weight got one of the
 two seeds going in all three runs, and the other in only one of three
 ([`paddle_bound_cost.md`](paddle_bound_cost.md)).
-Step 3's speed control is next, before step 5's teacher start. The noise
-values in section 3.2 are SB3's logged `std`, which is several times smaller
-than the real action noise.
+Step 3's speed control is next, before step 5's teacher start. The
+[plan for the next task version](design_paddle_tennis_ground3.md) covers it
+and step 6. It changes several values proposed in section 4, and it finds
+that ±6 m/s is too fast. The noise values in section 3.2 are SB3's logged
+`std`, which is several times smaller than the real action noise.
 
 ## 1. Bottom line
 

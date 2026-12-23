@@ -342,7 +342,9 @@ is wrong.
   command landed 21 of 24 serves when the command set a speed, and at best 6
   of 24 when it set a position. It is not a sure fix. Of the review's two PPO
   runs with it, one landed 71% of first shots when receiving and the other
-  none. It needs a new task version, which retires today's checkpoints.
+  none. It needs a new task version, which retires today's checkpoints. The
+  [plan for that version](design_paddle_tennis_ground3.md) proposes a test
+  of it first.
 - **In those runs, check the forward command at received balls,** as this
   test does. The logged cost alone cannot show a stuck run, because without
   the cost every seed has its commands far out on most steps. If a run does
