@@ -6,6 +6,12 @@ close, how to organise environments and experiments, and which code to
 centralise. It replaces section 7 of
 [`repo_review_20261221.md`](repo_review_20261221.md).
 
+**Decisions, 2026-12-24.** The owner approved changes 1, 2, 3 and 6 of section
+7, and a study that starts PPO from a copy of the scripted player. **The
+humanoid environment stays as it is,** robot files included, and is refactored
+when it is needed, so change 4 is off. The before-and-after table in section 7
+still counts its removal. Change 5 is not decided.
+
 Six reviewers each measured one part of the repository in scratch copies.
 Four more then attacked their claims, and one of the four carried out the
 removals together and ran the full test suite. Numbers come from commands run
