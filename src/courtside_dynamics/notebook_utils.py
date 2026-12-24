@@ -466,7 +466,7 @@ _ARTIFACT_HINTS: dict[str, str] = {
     RUN_LAYOUT["vec_normalize"]: "only written when VecNormalize is enabled (normalize_obs / normalize_reward)",
     RUN_LAYOUT["stage_summary"]: "written by train()'s epilogue or crash salvage (Status: completed/interrupted/crashed); absent means the process died hard",
     RUN_LAYOUT["run_record"]: "written when train() starts and rewritten on every terminal path; absent means train() never ran on this dir, or the run predates run records",
-    RUN_LAYOUT["sync_manifest"]: "written last, once the run ended; absent means the run never finished (killed, a disconnected runtime, still training) or predates run records -- python -m courtside_dynamics.experiments.verify <run_dir>",
+    RUN_LAYOUT["sync_manifest"]: "written last, once the run ended; absent means the run never finished (killed, a disconnected runtime, still training) or predates run records -- python -m courtside_dynamics.experiments.verify <run_dir>; to score a killed run's snapshots, close it with python -m courtside_dynamics.experiments.seal <run_dir>",
     RUN_LAYOUT["learning_curve"]: "saved by the plot_learning_curve cell -- did it run with save_path set?",
     RUN_LAYOUT["eval_headline"]: "saved by the plot_eval_info cell -- did it run with save_path set?",
     RUN_LAYOUT["eval_terminations"]: "saved by the plot_eval_info cell -- did it run with save_path set?",

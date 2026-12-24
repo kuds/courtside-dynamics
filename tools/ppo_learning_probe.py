@@ -14,11 +14,15 @@ episode. The bar needs learned balancing: the zero action balances
 about 470 +/- 18 steps, and std-1 exploration noise drops the ball in
 about 120. The audit measured 750 on all 20 seeds by 320k steps.
 
-It runs for minutes of CPU, so it is a nightly or workflow_dispatch
-job, never CI. Exit status 0 on PASS, 1 on FAIL. The run directory is
-kept (a fresh temporary one unless ``--log-dir`` names one) so a FAIL
-can be read from its ``stage_summary.txt``, whose Training Health
-section carries the on-policy flags.
+It runs for minutes of CPU, so CI runs it only on the weekly schedule
+and on workflow_dispatch. How many steps fit into the wall-clock cap
+depends on the machine, so CI passes a long ``--seconds`` and the
+profile's own step budget ends the run.
+
+Exit status 0 on PASS, 1 on FAIL. The run directory is kept (a fresh
+temporary one unless ``--log-dir`` names one) so a FAIL can be read
+from its ``stage_summary.txt``, whose Training Health section carries
+the on-policy flags.
 
 Usage::
 
@@ -181,6 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         "wall_clock_cap_seconds": args.seconds,
         "train_seconds": round(trained_seconds, 1),
         "timesteps_trained": int(model.num_timesteps),
+        "timesteps_budget": cfg.total_timesteps,
         "sb3_n_updates": int(model._n_updates),
         "stop_reason": cap.stop_reason,
         "held_out_seeds": [
@@ -201,6 +206,13 @@ def main(argv: list[str] | None = None) -> int:
         f"(min {min(returns):.0f}, max {max(returns):.0f}); "
         f"bar {PASS_AT:.0f}: {verdict}"
     )
+    if verdict == "FAIL" and cap.stop_reason is not None:
+        print(
+            f"[probe] the wall-clock cap ended training at {model.num_timesteps:,} "
+            f"of {cfg.total_timesteps:,} steps. A slow machine fails like this "
+            f"without any regression: rerun with a larger --seconds before "
+            f"blaming the code"
+        )
     if args.json:
         with open(args.json, "w", encoding="utf-8") as handle:
             json.dump(result, handle, indent=2)

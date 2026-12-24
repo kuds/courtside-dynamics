@@ -7,8 +7,10 @@ and sha256 of every other file in the directory, written last). A run
 directory without a manifest, or whose manifest does not verify, is
 incomplete by definition: :func:`records.verify_run_dir` and its CLI
 (``python -m courtside_dynamics.experiments.verify <run_dir>``) say
-which. The run index (``python -m courtside_dynamics.experiments.index
---root <runs root>``) regenerates ``<root>/index/runs.jsonl`` from the
+which, and ``python -m courtside_dynamics.experiments.seal <run_dir>``
+closes a run that was killed. The run index
+(``python -m courtside_dynamics.experiments.index --root <runs root>``)
+regenerates ``<root>/index/runs.jsonl`` from the
 run directories, backfilling the ones that predate run records.
 
 The offline evaluation layer (design M3 and L2) re-scores what a run

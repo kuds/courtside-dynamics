@@ -22,6 +22,20 @@ policies. Rebuild normalization statistics on the new task.
   `studies/limit_runs.py` gives the published report of the forward-limit
   study. The kit refuses a run that does not use one CPU thread.
   [How to add a study](docs/experiments.md#adding-a-paddletennis-study).
+- **Run records name the CPU threads.** `config.json` and
+  `run_record.json` have a `cpu_threads` block: the number torch used,
+  `OMP_NUM_THREADS` and `MKL_NUM_THREADS`. Two threads instead of one
+  changed the logged values of a PPO run from its first policy update on.
+  Older runs without the block verify and score as before.
+- **A killed run can be closed.**
+  `python -m courtside_dynamics.experiments.seal <run_dir>` marks it as
+  crashed and writes its manifest, so its snapshots can be loaded and
+  scored. It refuses a run that ended by itself or may still be alive. See
+  [Closing a killed run](docs/experiments.md#closing-a-killed-run).
+- **CI checks every Monday that PPO still learns BallBalance.** The new job
+  runs `tools/ppo_learning_probe.py` on the weekly schedule and on request,
+  never on a pull request. It trains for the full 1,000,000 steps, so a slow
+  runner takes longer instead of training less.
 - **BallBounce.** Match the pre-impact and release samples and check
   drops at the final pose. Seed 3 no longer earns a bounce bonus on
   a downward rebound.

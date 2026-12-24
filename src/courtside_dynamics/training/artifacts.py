@@ -185,6 +185,22 @@ def _versions() -> dict[str, str]:
     return versions
 
 
+def _cpu_threads() -> dict[str, Any]:
+    """How many CPU threads torch uses, and the two variables that set it.
+
+    The same seed logs slightly different values at two threads than at
+    one (docs/experiments.md, "CPU threads"). A variable that is not set
+    is ``None``: torch then picks the count from the machine's cores.
+    """
+    import torch
+
+    return {
+        "torch": torch.get_num_threads(),
+        "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
+        "MKL_NUM_THREADS": os.environ.get("MKL_NUM_THREADS"),
+    }
+
+
 def _gpu_info() -> dict[str, Any]:
     """Capture CUDA / GPU details available before training starts."""
     info: dict[str, Any] = {"available": False}
@@ -478,6 +494,7 @@ def write_run_config(
             else REWARD_RULE_VERSION
         ),
         "versions": _versions(),
+        "cpu_threads": _cpu_threads(),
         "gpu": _gpu_info(),
         "run_config_file": (
             {
@@ -1357,6 +1374,22 @@ def locate_artifact(run_dir: str | os.PathLike[str], name: str) -> str | None:
     if os.path.exists(legacy):
         return legacy
     return None
+
+
+def present_artifacts(run_dir: str | os.PathLike[str]) -> list[dict[str, str]]:
+    """The run record's ``artifacts``: the layout's files that are on disk.
+
+    An empty directory is not one, and the record and the manifest do
+    not list themselves.
+    """
+    present = []
+    for name in RUN_LAYOUT:
+        if name in ("run_record", "sync_manifest"):
+            continue
+        path = locate_artifact(run_dir, name)
+        if path is not None and not is_empty_directory(path):
+            present.append({"name": name, "path": os.path.relpath(path, run_dir)})
+    return present
 
 
 def is_empty_directory(path: str | os.PathLike[str]) -> bool:

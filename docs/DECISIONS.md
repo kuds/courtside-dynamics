@@ -2288,8 +2288,9 @@ trainer digest matches on the SAC, DemoSAC and PaddleTennis-SAC jobs).
   700 of 750). Run once here on one thread: 491,520 steps and 1,190 SB3
   updates in the cap (349 s with the closing evaluation), evaluations
   at 749.4 from 294,912 steps and 750.0 from 319,488, held-out mean
-  750.0 on all 20 seeds: PASS. Exit status 1 on a FAIL. Scheduling it
-  nightly or by workflow_dispatch is left open.
+  750.0 on all 20 seeds: PASS. Exit status 1 on a FAIL. Since
+  2026-12-24 CI runs it every Monday and on workflow_dispatch, for the
+  profile's full 1,000,000 steps.
 - **Notebooks.** The campaign notebook admits `ALGO = "PPO"`. The legs
   build on the recipe's PPO profile, at 8 workers with evaluations
   every 24,576 steps and checkpoints every 98,304: the whole-rollout

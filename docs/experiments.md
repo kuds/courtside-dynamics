@@ -17,7 +17,7 @@ wrong).
 
 | File | Written | Says |
 |---|---|---|
-| `run_record.json` | By `train()` at start (`running`), rewritten on every terminal path | What ran and how it ended (`courtside-run-record/2`): status `completed`, `early_stop`, `interrupted` or `crashed` with a `stop_reason`; budget; algorithm; task fingerprints; comparability key (its `eval_protocol` with the device the in-loop evaluation ran on); seeds; git; versions; warm start; selection (on both selection paths), checked against `best_model_meta.json`'s sha256 bindings and the saves `train()` committed; the evaluation `snapshots`, unindexed files named; wall clock |
+| `run_record.json` | By `train()` at start (`running`), rewritten on every terminal path | What ran and how it ended (`courtside-run-record/2`): status `completed`, `early_stop`, `interrupted` or `crashed` with a `stop_reason`; budget; algorithm; task fingerprints; comparability key (its `eval_protocol` with the device the in-loop evaluation ran on); seeds; git; versions; CPU threads; warm start; selection (on both selection paths), checked against `best_model_meta.json`'s sha256 bindings and the saves `train()` committed; the evaluation `snapshots`, unindexed files named; wall clock |
 | `sync_manifest.json` | Last, after the final record | Path, size and sha256 of every other file (`courtside-sync-manifest/1`) |
 
 A directory is **complete** when its manifest verifies, the record it
@@ -67,6 +67,62 @@ run's keys are `["mean_reward"]`. The summary's best evaluation and
 Best Checkpoint Evaluation section, the notebooks' best-checkpoint
 marker and the harness's best step all read the bound meta's step.
 
+### CPU threads
+
+`config.json` and `run_record.json` hold a `cpu_threads` block: the
+number of threads torch used (`torch`), and `OMP_NUM_THREADS` and
+`MKL_NUM_THREADS` as they were set. A variable that was not set is
+`null`. A run from before this block has none. Its record still
+verifies and its policies still score.
+
+The number matters because it can change a run. Two PaddleTennis PPO
+runs with the same seed and one thread logged the same values. With two
+threads the values differed from the first policy update on, at first in
+about the eighth digit. The effect on final scores was not measured. So
+compare runs only at the same number of threads. `train()` records the
+number and refuses nothing.
+
+### Closing a killed run
+
+A run that is killed from outside (SIGKILL, out of memory, a power cut)
+keeps a record that says `running` and gets no `sync_manifest.json`.
+Every reader then refuses its files, good snapshots included. If the
+directory is still there, close it with
+
+```bash
+python -m courtside_dynamics.experiments.seal <run_dir>
+python -m courtside_dynamics.experiments.seal --dead <run_dir>
+```
+
+The command marks the run as `crashed` in `run_record.json`, with a
+`stop_reason` that names the command, and then writes the manifest. It
+changes and deletes nothing else. `finished_at` is the time of the last
+write to the run. The number of steps trained stays `null`, because only
+the dead process knew it. The snapshots, the best model and the periodic
+checkpoints can then be loaded and scored like those of any other run.
+
+It refuses, and writes nothing, when
+
+- the record says that the run ended, or a manifest exists already. A
+  mirror that `sync_dir` keeps has one. Its files can be scored as they
+  are, unless the process died while it was copying. Then close the local
+  directory and copy it again with `sync_run_dir`;
+- a process on this machine has a file of the run open for writing. This
+  check works on Linux only. Stop that process first;
+- a file of the run changed in the last 15 minutes. Pass `--dead` if you
+  know that the process is gone. Think of other machines too: the
+  command cannot see a process there.
+
+A process that dies while it writes a snapshot leaves one of two things.
+Neither is ever scored:
+
+- **A temporary file** (`.snapshot_<N>_steps.zip.tmp-<pid>`). It is left
+  out of the manifest and named in the output. `verify` calls the
+  directory incomplete until you delete that file.
+- **A snapshot that `snapshots/index.json` does not name.** The record
+  lists it, and `verify` calls the directory not clean. `rescore` then
+  needs `--steps` with the steps of the good snapshots.
+
 ### Reading training reports
 
 A timestep counts environment transitions. A callback can finish the
@@ -109,7 +165,8 @@ snapshot against `snapshots/index.json`, and compares the step to the
 model's own counter. Unrelated output such as videos can be absent.
 For a partial sync, restore the original files from the producer before
 retrying. Creating a replacement manifest from the damaged copy would
-erase evidence of the mismatch.
+erase evidence of the mismatch. A killed run never had a manifest:
+[close it](#closing-a-killed-run) first.
 
 The checkpoint reader requires `courtside-run-record/2` for runs with a
 record. Use the producing revision to inspect a version 1 run. Changing
