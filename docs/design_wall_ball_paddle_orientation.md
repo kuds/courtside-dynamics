@@ -1,7 +1,7 @@
 # Design: actuated paddle pitch and yaw
 
 > WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
-> the last version.
+> the last version. This design was never implemented and closed with WallBall.
 
 **Status: proposed, not implemented. Explicitly gated — see
 [Prerequisites](#prerequisites).** Written 2026-07-27 against `0.22.0`.

@@ -3,7 +3,7 @@
 The long-term goal of this project is to train humanoid agents that can rally
 and play tennis. The environments in this package form a progression of
 stepping stones toward that goal, from simple ball balancing and paddle
-juggling up to full wall-rally and (eventually) humanoid tennis.
+juggling up to two-sided paddle tennis and (eventually) humanoid tennis.
 """
 from __future__ import annotations
 

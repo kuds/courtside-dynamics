@@ -93,7 +93,7 @@ reach_shaping = 0.5
   table have the same pairing requirement as flat settings.
 - `[env]` / `[eval_env]` keys are environment constructor kwargs. TOML has
   no `None`: a kwarg whose meaning requires `None` (e.g.
-  `early_touch_penalty = None` for the legacy terminal rule) uses the
+  `points_per_episode = None` for continuous play) uses the
   sentinel string `"none"`, which the loader converts **recursively**
   through nested tables (with two exceptions: `phase_labels` values are
   display text and stay verbatim — and must be strings — and any

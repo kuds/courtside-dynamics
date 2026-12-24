@@ -45,16 +45,7 @@ class PaddleInterface:
         limits = model.actuator_ctrlrange[self._actuator_indices]
         self._control_low = limits[:, 0].astype(np.float64)
         self._control_high = limits[:, 1].astype(np.float64)
-        self._physical_world_range = (
-            self._x_origin + float(self._control_low[0]),
-            self._x_origin + float(self._control_high[0]),
-        )
         self._control_home = np.array([home_x - self._x_origin, 0.0, 0.0])
-
-    @property
-    def physical_world_range(self) -> tuple[float, float]:
-        """World-space x span the paddle can physically reach."""
-        return self._physical_world_range
 
     def position(self, data) -> np.ndarray:
         """Read the current head pose without exposing a mutable MuJoCo view."""

@@ -1,7 +1,10 @@
 # PaddleTennis probe P5 — the transfer shim works, the yield rule is mandatory, the champions await Colab
 
 > The code of this probe left `main` together with WallBall. Commit `dfe644a`
-> has the last version.
+> has the last version. The probe closed without a result for the champions.
+>
+> To repeat the table in section 2 or to play the two champions, check out
+> `aec8cd1`. `dfe644a` refuses their policies and gives other numbers.
 
 > **Ground-era recalibration, 2026-08-03**
 > ([`paddle_tennis_ground_rules_20260803.md`](paddle_tennis_ground_rules_20260803.md)

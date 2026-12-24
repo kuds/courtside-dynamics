@@ -214,15 +214,6 @@ def test_disconnect_runtime_is_a_no_op_outside_colab(monkeypatch):
     notebook_utils.disconnect_runtime(delay_seconds=0)
 
 
-def test_check_run_artifacts_accepts_conditional_post_training_outputs(
-    tmp_path, capsys
-):
-    extras = (("long_eval", "best_model_long_horizon_eval.json"),)
-    missing = check_run_artifacts(tmp_path, extra_artifacts=extras)
-    assert "best_model_long_horizon_eval.json" in missing
-    assert "long_eval:" in capsys.readouterr().out
-
-
 def _write_synthetic_evaluations(tmp_path, best_mean=6.0, tail_mean=-1.0):
     """An evaluations.npz whose curve peaks mid-run then collapses."""
     import numpy as np
@@ -1839,9 +1830,9 @@ def _write_paddle_best_pair(run_dir, *, normalizer_bytes=b"pkl", meta=True):
 
 def test_score_paddle_stage_refuses_a_mismatched_pair(tmp_path, monkeypatch):
     """The 2026-10-05 review's 5b #10: the gate loaded model + normalizer
-    without the sha256 pairing check evaluate_best_wall_ball performs.
-    A normalizer the selection record does not vouch for is refused
-    before any policy loads or any report is written."""
+    without the sha256 pairing check. A normalizer the selection record
+    does not vouch for is refused before any policy loads or any report
+    is written."""
     from courtside_dynamics.training import algos
 
     def must_not_load(*args, **kwargs):

@@ -1,7 +1,8 @@
 # Wall-ball campaign diagnosis — why no run rallies from the baseline, and what replaces the depth ladder
 
 > WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
-> the last version.
+> the last version. The command in Appendix B needs `5f38c82`, because `dfe644a`
+> refuses its seeds.
 
 Status: review snapshot, 2026-07-28, written against `main` @ `52438b0`
 (v0.23.0) plus the changes shipped in this PR (v0.24.0). Scope is the

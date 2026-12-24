@@ -485,11 +485,7 @@ def _human_size(num_bytes: float) -> str:
     raise AssertionError("unreachable")
 
 
-def check_run_artifacts(
-    log_dir: str | Path,
-    *,
-    extra_artifacts: Sequence[tuple[str, str]] = (),
-) -> list[str]:
+def check_run_artifacts(log_dir: str | Path) -> list[str]:
     """Audit ``log_dir`` against every artifact a run should have produced.
 
     Prints one line per artifact -- present ones with their size (file
@@ -500,21 +496,14 @@ def check_run_artifacts(
     plotting and replay cells: it catches silently-skipped outputs (no
     video because moviepy failed, no best_model because eval never
     fired) while the Colab runtime still exists to do something about
-    it. Artifacts whose label matches a ``RUN_LAYOUT`` name (all of
-    ``EXPECTED_ARTIFACTS``, plus registry-named extras) are resolved through
-    ``locate_artifact``, so legacy flat-layout runs audit clean too.
+    it. Artifacts are resolved through ``locate_artifact``, so legacy
+    flat-layout runs audit clean too.
     """
     log_dir = str(log_dir)
-    artifacts = (*EXPECTED_ARTIFACTS, *extra_artifacts)
     missing: list[str] = []
-    label_width = max(len(label) for label, _ in artifacts) + 2
-    for label, rel in artifacts:
-        if label in RUN_LAYOUT:
-            full = locate_artifact(log_dir, label) or os.path.join(
-                log_dir, RUN_LAYOUT[label]
-            )
-        else:
-            full = os.path.join(log_dir, rel)
+    label_width = max(len(label) for label, _ in EXPECTED_ARTIFACTS) + 2
+    for label, rel in EXPECTED_ARTIFACTS:
+        full = locate_artifact(log_dir, label) or os.path.join(log_dir, rel)
         if os.path.isdir(full):
             n_files = 0
             total = 0

@@ -41,7 +41,6 @@ class TestPaddleInterface:
             low_x, high_x, home = -high_x, -low_x, -home
         with PaddleTennisEnv() as env:
             paddle = env._paddles[side]
-            assert paddle.physical_world_range == pytest.approx((low_x, high_x))
             joint = env.model.joint(f"player_{side.label}_slide_x")
             head = float(env.data.body(paddle.head_body_name).xpos[0])
             origin = head - float(env.data.qpos[joint.qposadr[0]])
@@ -71,7 +70,7 @@ class TestPaddleInterface:
 
     @pytest.mark.parametrize(
         ("action", "message"),
-        [(np.zeros(2), "shape"), (np.array([0.0, np.nan, 0.0]), "finite")],
+        [(np.zeros(2), "must have shape"), (np.array([0.0, np.nan, 0.0]), "finite")],
     )
     def test_a_bad_action_is_refused(self, action, message):
         with PaddleTennisEnv() as env, pytest.raises(ValueError, match=message):

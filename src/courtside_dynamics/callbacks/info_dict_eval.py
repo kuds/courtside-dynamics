@@ -1289,8 +1289,6 @@ class InfoDictEvalCallback(BaseCallback):
         self._best_confirm_score: tuple[float, ...] | None = None
         self._evals_since_best = 0
         self._eval_count = 0
-        # The most recent evaluation's aggregated metrics.
-        self.last_metrics: dict[str, float] | None = None
         # The confirmation batch's metrics when ``confirm_best`` re-sampled
         # a candidate on the most recent evaluation, else None. Published
         # as diagnostic surface: the batch is a full ``n_eval_episodes``
@@ -1347,9 +1345,7 @@ class InfoDictEvalCallback(BaseCallback):
 
         self._last_episode_samples = None
         metrics = self._collect_metrics()
-        self.last_metrics = dict(metrics)
-        # Cleared per evaluation so a consumer never pools a stale
-        # confirmation from an earlier eval.
+        # Cleared, so that a new best never gets an old confirmation.
         self.last_confirmation_metrics = None
 
         logger = self.logger
@@ -1924,8 +1920,8 @@ class InfoDictEvalCallback(BaseCallback):
         Diagnostic-only, like the npz writer: an I/O failure (a Google
         Drive FUSE hiccup, a full disk) logs and continues rather than
         propagating out of ``model.learn()`` and losing the run's
-        closing artifacts (lesson 7). TensorBoard and ``last_metrics``
-        still carry this evaluation's values.
+        closing artifacts (lesson 7). TensorBoard still carries this
+        evaluation's values.
         """
         path = self.csv_path
         if path is None:

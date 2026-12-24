@@ -40,8 +40,7 @@ the forward limit are version 3 (docs/design_paddle_tennis_ground3.md):
   controller — the bounce-waiting ground oracle under
   ``volley_rule="fault"``, the frozen ``lead_charge`` port under
   ``"legal"``). A frozen policy drops in via the same
-  observation-in/action-out signature once probe P5 settles champion
-  transfer.
+  observation-in/action-out signature.
 
 Observation (48 values, all side-A-local; probe P4 pinned the
 mirroring identity of the physical block bit-for-bit):

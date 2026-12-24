@@ -102,7 +102,8 @@ non-obvious choices were made.
 
 `WallBall` met its goal and closed on 2026-08-02. Its environment, recipes and
 tools are at commit `dfe644a`, and [`docs/README.md`](docs/README.md) lists its
-pages. `verify`, `seal` and the run index still read its old runs.
+pages. The run index, the stage summary and the plots still read its old runs.
+`verify` and `seal` need a run record, which no published WallBall run has.
 
 `HumanoidTennisCoop` exposes a centralized single-agent Gymnasium interface:
 one policy controls both players. It is compatible with the shared SB3
@@ -348,8 +349,8 @@ enabled.
 | `stage_summary.txt` | Final evaluation and, when scheduled evaluation ran, best evaluation, plus duration, throughput, device, and final training-health metrics |
 | `run_record.json` | What ran and how it ended (`courtside-run-record/2`): status (`running`, then `completed`, `early_stop`, `interrupted` or `crashed`) and stop reason, budget, algorithm, task fingerprints, comparability key, seeds, git state, warm start, selection, evaluation snapshots, and wall clock with its evaluation share. Written when `train()` starts and rewritten on every terminal path |
 | `sync_manifest.json` | Path, size and sha256 of every other file, written last. A run directory without one that verifies is incomplete: `python -m courtside_dynamics.experiments.verify <run_dir>`. With `TrainConfig.sync_dir` (the notebooks' `LOCAL_THEN_SYNC`), a run trains on local disk and mirrors itself there at every checkpoint and at the end, each mirror sealed by its own manifest |
-| `model/` | The protected best pair (`best_model.zip`, `best_vec_normalize.pkl`) with `best_model_meta.json` binding them by sha256 and recording the step they hold, on both selection paths (a reward-selected run's meta reads `"selected_by": "reward"`), each written to a temporary file and renamed into place, the meta last, and checked against the saves `train()` committed when the run seals its record; the end-of-run `final_model.zip` and `vec_normalize.pkl`, written the same way; and `stage_bests/`, one archived best per curriculum stage |
-| `metrics/` | `eval_info.csv` (matched-stage info metrics), `eval_info_final.csv` (the unsynced goal-task stream), `evaluations.npz`, `progress.csv`, and the `tensorboard/` and `monitor/` directories |
+| `model/` | The protected best pair (`best_model.zip`, `best_vec_normalize.pkl`) with `best_model_meta.json` binding them by sha256 and recording the step they hold, on both selection paths (a reward-selected run's meta reads `"selected_by": "reward"`), each written to a temporary file and renamed into place, the meta last, and checked against the saves `train()` committed when the run seals its record; and the end-of-run `final_model.zip` and `vec_normalize.pkl`, written the same way. Old WallBall runs can also have `stage_bests/`, the best model of each stage |
+| `metrics/` | `eval_info.csv` (info metrics of each evaluation), `eval_info_final.csv` (a second, unpaired evaluation, when `final_info_eval` is on), `evaluations.npz`, `progress.csv`, and the `tensorboard/` and `monitor/` directories |
 | `checkpoints/` | Periodic checkpoints every `checkpoint_freq` steps (`<prefix>_<N>_steps.zip` with `<prefix>_vecnormalize_<N>_steps.pkl`), each written to a temporary file and renamed into place: hashed by the manifest, not bound to each other |
 | `media/videos/` | Milestone rollout recordings |
 | `snapshots/` | With `TrainConfig.snapshot_evals` (on in the PaddleTennis recipe): the policy and normalizer at every evaluation (not `checkpoints/`: those follow `checkpoint_freq` and nothing binds them), bound by sha256 in `snapshots/index.json`, for offline re-scoring |

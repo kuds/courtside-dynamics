@@ -602,22 +602,26 @@ below distill [`wall_ball_rally_diagnosis_20260728_review.md`](wall_ball_rally_d
 
 ### WallBall leaves the code, its record stays — *implemented (unreleased, 2026-12-24)*
 
-The campaign met its goal on two of three seeds and closed on 2026-08-02. No
-later plan used it. But its performance gate, ladder certification and attribute
-schedules still had 2,161 lines of their own, with more code in the trainer, and
-every change had to keep them working. Commit `dfe644a` has the last version of
-all of it. The entries below and the pages they link to stay as the record.
+The campaign met its goal on two of three seeds and closed on 2026-08-02. The
+one later use was the P5 transfer probe for PaddleTennis. It has no result for
+the champions and closes too. But the performance gate, ladder certification and
+attribute schedules of WallBall still had 2,161 lines of their own, with more
+code in the trainer, and every change had to keep them working. Commit `dfe644a`
+has the last version of all of it. The entries below and the pages they link to
+stay as the record.
 
 - **One small check stays in place of the code.** `refuse_closed` in
   `task_identity.py` names the commit when somebody asks for a WallBall recipe
   or wants to play, score or continue one of its runs. Without it the
   same request ends in a missing name or a mismatch of versions.
-- **Reading needs no WallBall code.** `verify`, `seal`, the run index, the
-  summary and the plots work on old runs as before.
-- **A policy needs the commit that trained it.** `dfe644a` refuses the August
-  policies too, because the ball's spin has changed since. Use `5f38c82` for the
-  goal rally, `877ca53` for seed 0 of the true baseline and `f8886e2` for seed 1.
-  The run index has them.
+- **Reading needs no WallBall code.** The run index, the summary and the plots
+  work on old runs as before. `verify` and `seal` need a run record. No published
+  WallBall run has one, because run records are newer (2026-10-17).
+- **A policy needs the commit that trained it.** `dfe644a` refuses the policies
+  of the goal-rally and true-baseline runs (2026-07-28 to 2026-08-01) too,
+  because the ball's spin has changed since. Use `5f38c82` for the goal rally,
+  `877ca53` for seed 0 of the true baseline and `f8886e2` for seed 1. The run
+  index has them.
 - **`config.json` lost three fields:** `env_attr_schedules`, `performance_gate`
   and `ladder_certification`. They were empty in every recipe that stays. This
   changes the checksum of the study kit's setup, but not the setup. With the
@@ -1943,7 +1947,7 @@ text only.
   against `$HOME` and then mirrored into a literal `./~/Drive/run` on
   local disk, reported as a success.
 - **A mirror deletes only what it wrote.** `sync_run_dir`, the public
-  manual re-sync the error message and notebook section 9d call,
+  manual re-sync the error message and notebook section 9c call,
   deleted every destination file the source lacked: one slip in the
   path (the Drive root) wiped unrelated files silently. A pass now
   overwrites or removes only files it can prove are this run's: copied

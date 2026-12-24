@@ -151,8 +151,8 @@ to the logger after the active streams finish. Filter progress.csv to
 rows with a nonempty eval/mean_reward before comparing to evaluations.npz
 and TensorBoard. Other rows can carry training measurements at the same
 step. Each NPZ row contains the individual returns and episode lengths.
-With a curriculum, check which stream owns the NPZ before comparing its
-values with the matched-stage or final-task CSV.
+With `final_info_eval`, check which stream owns the NPZ before comparing its
+values with `eval_info.csv` or `eval_info_final.csv`.
 
 The periodic reward maximum, selected model and fresh closing evaluation
 are separate observations. A selection depends on verified artifacts.
@@ -404,9 +404,10 @@ block. Unpaired replay requires the recorded worker seed or an explicit
 `seed_start`. `inloop` rebuilds the run's own evaluation from `config.json`
 and checks the batch length and confirmation settings against its plan.
 
-**Runs of the closed WallBall recipes are refused.** `verify`, `seal` and
-the run index still read their files. Scoring, playing or continuing one
-needs the commit that trained it, which is `git_sha` in its `config.json`.
+**Runs of the closed WallBall recipes are refused.** The run index, the
+stage summary and the plots still read their files. `verify` and `seal` need a
+run record, which no published WallBall run has. Scoring, playing or continuing
+one needs the commit that trained it, which is `git_sha` in its `config.json`.
 An old run of another env with a performance gate has no in-loop protocol,
 because the gate changed the evaluation env during the run. The gate left with
 WallBall.

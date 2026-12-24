@@ -1,6 +1,6 @@
 """WallBall is closed. Its old runs can be read, but not played or trained.
 
-The code is at commit dfe644a. The two run folders are the August fixtures of
+The code is at commit dfe644a. The two run folders are fixtures of
 ``test_run_index.py``, which also reads them with the run index.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ import pytest
 from courtside_dynamics import recipes, run_config
 from courtside_dynamics.callbacks import video_record
 from courtside_dynamics.envs import BallBalanceEnv
-from courtside_dynamics.experiments import probe, protocols, rescore
+from courtside_dynamics.experiments import probe, protocols, records, rescore
 from courtside_dynamics.notebook_utils import (
     print_stage_summary,
     record_best_model_video,
@@ -109,6 +109,34 @@ def test_old_files_can_still_be_read(old_run, tmp_path, capsys):
     assert "WallBall" in capsys.readouterr().out
     # This notebook helper only looks for a starter file. Building the run refuses.
     assert resolve_run_config_file("WallBall", local_root=str(tmp_path)) is None
+
+
+def test_a_stage_champion_is_checked_with_the_record_of_its_run(old_run, tmp_path):
+    """A stage folder has a copy of config.json, but not the run's record.
+
+    The selection in that record is the last stage's, not this one's.
+    """
+    config = json.loads((old_run / "config.json").read_text())
+    config["comparability_key"] = {}  # Only a run with a record has this.
+    (old_run / "config.json").write_text(json.dumps(config))
+    run = tmp_path / "ladder"
+    stage = Path(shutil.copytree(old_run, run / "model/stage_bests/stage_00"))
+    shutil.copy(stage / "config.json", run)
+    step = json.loads((stage / "best_model_meta.json").read_text())["timestep"]
+    record = records.build_run_record(
+        config,
+        run_id="ladder",
+        created_at="t",
+        status=records.COMPLETED,
+        best_model_meta={"timestep": step + 1},
+    )
+    records.write_run_record(run, record)
+    records.write_sync_manifest(run)
+    champion = records.resolve_best_checkpoint(stage)
+    assert (champion.step, champion.run_id, champion.verified) == (step, "ladder", True)
+    (stage / "config.json").write_text(json.dumps({**config, "changed": 1}))
+    with pytest.raises(ValueError, match="does not bind model/stage_bests/stage_00/config.json"):
+        records.resolve_best_checkpoint(stage)
 
 
 def test_other_sources_are_not_refused():

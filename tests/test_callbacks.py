@@ -2104,7 +2104,7 @@ def test_info_dict_eval_csv_append_failure_logs_and_continues(tmp_path, capsys):
     """Review §2.2: an I/O error appending eval_info.csv (a Drive FUSE
     hiccup) propagated out of ``model.learn()`` and killed the run. It
     is a diagnostic artifact, so it must log and continue like the npz
-    writer -- with TensorBoard and ``last_metrics`` still populated."""
+    writer -- with the TensorBoard values still written."""
     from stable_baselines3.common.env_util import make_vec_env
 
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
@@ -2126,7 +2126,6 @@ def test_info_dict_eval_csv_append_failure_logs_and_continues(tmp_path, capsys):
     finally:
         eval_env.close()
 
-    assert cb.last_metrics is not None
     assert "eval_info/rew_bonus_ep_sum_mean" in cb.model.logger.records
     out = capsys.readouterr().out
     assert "could not append" in out
@@ -2699,9 +2698,11 @@ def test_best_model_meta_records_the_selecting_batch(tmp_path):
         eval_env.close()
     with open(tmp_path / "best_model_meta.json") as stream:
         meta = json.load(stream)
-    assert cb.last_metrics is not None
-    assert meta["metrics"] == pytest.approx(cb.last_metrics)
-    assert "episode_reward_mean" in meta["metrics"]
+    logged = cb.model.logger.records
+    assert meta["metrics"] == {
+        name: pytest.approx(logged[f"eval_info/{name}"]) for name in meta["metrics"]
+    }
+    assert {"episode_reward_mean", "draw_ep_mean"} <= set(meta["metrics"])
     assert meta["eval_seed"] == 7
 
 
