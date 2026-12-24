@@ -1,8 +1,9 @@
 # Making PPO a first-class algorithm (2026-10-16)
 
-> **Done, and closed on 2026-12-24.** All 15 steps are in the code: Step 0
+> **Done, and closed on 2026-12-24.** All 15 steps were built: Step 0
 > (`4eb86cb`), 1 (`6c6521d`), 2 (`55ad948`), 3 to 5 (`4c49cef`), 6 to 9 and 13
-> (`dd3c00e`), 10 to 12 and 14 (`5bc652d`), with fixes in `09f202a`. The
+> (`dd3c00e`), 10 to 12 and 14 (`5bc652d`), with fixes in `09f202a`. The part of
+> Step 6 for stage changes left with WallBall (`cac9967`). The
 > [closing entry](DECISIONS.md#close-the-plans-of-october-2026)
 > covers all October plans. What the paragraph below calls open:
 >

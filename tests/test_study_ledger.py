@@ -121,14 +121,18 @@ def test_each_study_is_pinned_to_the_commit_of_its_evidence():
         if path.name == "paddle_task_marks.json":
             continue  # the scripted player's marks, without a commit
         text = path.read_text(encoding="utf-8")
-        (commit,) = {sha[:7] for sha in re.findall(r'sha": ?"([0-9a-f]{40})"', text)}
+        shas = {sha[:7] for sha in re.findall(r'sha": ?"([0-9a-f]{40})"', text)}
+        assert len(shas) == 1, f"{path} must name one commit: {sorted(shas)}"
+        (commit,) = shas
         commits.add(commit)
         name = (path if path.parent == DOCS else path.parent).name
         pages = [page for page, _, pin in INDEX if pin == f"`{commit}`"]
         assert any(
             name in (DOCS / page).read_text(encoding="utf-8") for page in pages
         ), f"no row pinned to {commit} belongs to a page that names {name}"
-    plans = {pin.strip("`") for _, kind, pin in INDEX if kind.startswith("Prereg")}
+    # A plan has evidence only after its runs, when its kind says so.
+    ran = re.compile("Preregistered, (carried out|stopped)")
+    plans = {pin.strip("`") for _, kind, pin in INDEX if ran.match(kind)}
     assert plans <= commits
 
 

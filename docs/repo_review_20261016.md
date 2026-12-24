@@ -10,7 +10,8 @@
 >   of the November review lists each one. `79abd1a` and `d59fd8d` fixed more in
 >   December. Nobody has counted again.
 > - **Batch B** is done, except that the test of the scripted humanoid player
->   still wants exactly 129 steps. MuJoCo stays below 3.16 for that reason.
+>   still wants exactly 129 steps. MuJoCo stays below 3.16 because that player
+>   misses its target there.
 > - **The humanoid archive** that this review suggests is off. The owner keeps
 >   that environment.
 

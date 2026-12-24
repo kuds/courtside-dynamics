@@ -20,7 +20,7 @@
 | M9 | Partly done. The rule that PPO's task changes only between rollouts was built (`dd3c00e`) and left with WallBall (`cac9967`). A floor under the exploration noise (`e208552`) takes the place of the alarm. The warm-up of the critic is **open**, together with M13. Resuming inside a run was not built |
 | M10 | One serve draw is done (`4f347f6`). The rest is dropped |
 | M11 | Dropped |
-| M12 | Replaced by two smaller versions: `paddle-tennis-ground/2` corrected the spin (`bfe0a25`), and `paddle-tennis-ground/3` corrected the bounce (`501ec13`). The forecast was not built. How time-outs count is **open** |
+| M12 | Replaced by two smaller versions: `paddle-tennis-ground/2` corrected the spin (`bfe0a25`), and `paddle-tennis-ground/3` corrected the bounce (`501ec13`). The forecast was not built. Taking back unearned pay at a time-out stays, as decided on 2026-10-05. How time-outs count is **open**, see the closing entry |
 | M13 | **Open.** The owner approved a study of PPO that starts from a copy of the scripted player |
 | S1 to S4 | S1 is built (`95fb930`) and has never run on an L4: **open**. The others were not started |
 | Rungs | P1 is the active task. R0, P2 to P6 and H0 to H4 have no code |

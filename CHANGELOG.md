@@ -770,7 +770,7 @@ policies. Rebuild normalization statistics on the new task.
     definitions, now `digests.scripted_policy`) or a model under a
     protocol, with `--env`/`--episodes` deriving a fingerprinted probe
     protocol. It reproduces the RS1 reach-shaping witness table.
-  - Not yet: the lever audit mode (L6). (`eval_protocol` in the
+  - Not built: the lever audit mode (L6, dropped later). (`eval_protocol` in the
     comparability key and run record was `null` until L3, above.)
 - **The best model is written atomically and the record checks what it
   seals (L1 verifier round 2, 2026-10-17).** No env stream or training

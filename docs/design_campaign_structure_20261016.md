@@ -12,10 +12,10 @@
 | L1 | Done (`d273409`, `4445669`) |
 | L2 | Done (`0be8d77`), except the audit mode |
 | L3 | Done (`09779fa`). Nothing records that the August runs were scored again, and the current task refuses their policies |
-| L4 | Dropped. A commit has each old task, so no code turns old settings into new ones |
+| L4 | Replaced: a commit has each old task, so no code turns old settings into new ones |
 | L5 | Replaced by [`studies/_kit.py`](../studies/_kit.py) (`668f744`). An experiment file cannot hold a changed class or function, and three of the eight December studies needed one |
 | L6 | Dropped, with the audit mode of L2 |
-| L7 | Partly done: the code of the finished studies (`dbdb243`) and of WallBall (`cac9967`) is deleted. Hold shaping, crossing shaping, the drill, demonstration SAC, the temperature skip and their tools are still in the code. **Open:** change 5 in the [December review](repo_review_20261223.md#7-recommended-order) covers all of these but the temperature skip, and it is not decided |
+| L7 | Not started. Other code was deleted instead: that of the finished studies (`dbdb243`) and of WallBall (`cac9967`). Hold shaping, crossing shaping, the drill, demonstration SAC, the temperature skip and their tools are still in the code. **Open:** change 5 in the [December review](repo_review_20261223.md#7-recommended-order) covers all of these but the temperature skip, and it is not decided |
 | L8 | Dropped. Evaluation runs in parallel instead (`c58126e`) |
 | L9 | Replaced by one page per study, [`README.md`](README.md) and [`DECISIONS.md`](DECISIONS.md) |
 

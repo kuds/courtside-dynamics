@@ -197,7 +197,7 @@ drill libraries of `paddle-tennis-ground/2` and of the three trials are
 refused. `paddle-npoint@v5` and `paddle-shaped@v5` replace the v4 protocols.
 The code of the closed studies is no longer in `main`. Their published tables
 can be recounted at commit `dfe644a`. Commit `a614266` has the old task and is
-part of `main`, so no tag marks it. Older pages call it
+part of `main`, so it needs no tag. Older pages call it
 `paddle-tennis-ground-2-final`. Commit `3adaa85` has the trial controls.
 
 **What stays.** The observation has the same 48 values, names and units, so
@@ -260,10 +260,10 @@ is part of `paddle-ppo/1`.
 
 PPO hit most shots out or short. Does pay for getting the ball over the net, or
 less exploration noise, land more first shots? No: against the control, the
-share of first shots that landed in changed by -10.2 points with the pay, -9.4
-with quieter noise and -15.5 with both, on average over three seeds. Runs with
-the same settings differed so much that even a large gain could have been
-missed. The best run used neither option. See the
+share of points on which the first shot landed in changed by -10.2 percentage
+points with the pay, -9.4 with quieter noise and -15.5 with both, on average
+over three seeds. Runs with the same settings differed so much that even a large
+gain could have been missed. The best run used neither option. See the
 [shot study](paddle_shot_reward.md), 12 runs of 983,040 steps at commit
 `7b028c9`.
 
@@ -1100,8 +1100,9 @@ and the next steps in the reviews of [5 October](repo_review_20261005.md) and
 status of every step, checked against the code and the commits.
 
 **Built.** M0 to M3, L0 to L3 and all 15 steps of the PPO plan. Their entries
-are below in this section. One part of M10 came later: the task and the probe
-scene draw their serves with the same code (`4f347f6`).
+are below in this section, except M0 (`0ffc0df`), which has none. One part of
+M10 came later: the task and the probe scene draw their serves with the same
+code (`4f347f6`).
 
 **Replaced by something smaller**
 
@@ -1115,21 +1116,21 @@ scene draw their serves with the same code (`4f347f6`).
 | A PPO reference of 10 million steps, and new scores for the August policies | The December studies have their own reference runs on the current task, which refuses the August policies. Nothing records that the planned runs happened |
 
 **Dropped.** Splitting up `step()` (M11), the rest of M10, the hook for training
-aids (L6) and choosing policies only after the run (L8). M8 is off, and so is
-every other proposal to archive or delete the humanoid code, in these pages or
-later ones: the owner keeps the humanoid environment and refactors it when it is
-needed.
+aids with its "audit mode" (L6) and choosing policies only after the run (L8).
+M8 is off, and so is every other proposal to archive or delete the humanoid
+code, in these pages or later ones: the owner keeps the humanoid environment and
+refactors it when it is needed.
 
 **Still open, and where it is tracked**
 
 | What | Where |
 |---|---|
 | PPO that starts from a copy of the scripted player, with a warm-up for its critic (M13, part of M9) | Approved by the owner on 2026-12-24 as the next study. Its page gets a row in [`docs/README.md`](README.md) |
-| Deleting hold shaping, crossing shaping, demonstration SAC and other options that no recipe uses (rest of L7) | Change 5 in the [December review](repo_review_20261223.md#8-decisions-for-the-owner). Not decided |
-| GPU speed test S1, then S2 to S4 and the robot rungs H0 to H4 | The entry on [spike S1](#humanoid-tennis-environment) and the table of spikes in [`docs/README.md`](README.md#spikes). S1 has never run on an L4 |
+| Deleting hold shaping, crossing shaping, demonstration SAC and other options that no recipe uses (L7) | Change 5 in the [December review](repo_review_20261223.md#8-decisions-for-the-owner). Not decided |
+| GPU speed test S1, then S2 to S4 and the robot rungs H0 to H4 | The entry on [spike S1](#humanoid-tennis-environment) and the table of spikes in [`docs/README.md`](README.md#spikes). S1 has never run on an L4. S2 to S4 and H0 to H4 are in sections 5 and 3 of the ladder design |
 | The paddle rungs after rallies, P2 to P6 | Section 3 of the ladder design. No code exists |
 | Observations read by name instead of by number (M5) | The ladder design. Only together with the next change of the observation |
-| Time-outs in PaddleTennis | This entry. The observation contains the time left, as if time were part of the task, but learning also counts on play going on after a time-out. A time-out also takes back pay that was advanced and not yet earned. Nobody has measured how much this shifts what the policy learns |
+| Time-outs in PaddleTennis | This entry. The observation contains the time left, as if time were part of the task, but learning also counts on play going on after a time-out. Nobody has measured how much this shifts what the policy learns. A time-out also takes back pay that was advanced and not yet earned. That was decided on 2026-10-05 and stays. Its expected bias was put at about 1.7e-4 per step ("Truncation clawback is kept" above) |
 | Golden digests on Colab | "CI pins its runner OS" below. They were never recorded |
 | The 98 findings of 16 October | [Appendix A](repo_review_20261127.md#appendix-a-status-of-the-2026-10-16-findings-at-head) of the November review has the state of 2026-11-27: 82 open. `79abd1a` and `d59fd8d` fixed more in December. Nobody has counted again |
 
