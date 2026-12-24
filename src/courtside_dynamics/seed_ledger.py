@@ -96,6 +96,11 @@ PASS_MARKS = (69_000_000, 69_000_099)
 LIMIT_RUNS = (83_000_000, 83_000_099)
 
 
+# docs/paddle_copy_start.md. Every policy of the runs from a copy plays these,
+# and so do the copies before PPO and the scripted player.
+COPY_START = (88_000_000, 88_000_049)
+
+
 #: Every seed block that is reserved (sealed for a future verdict) or
 #: burned (consumed by an adjudicated measurement) today, ascending.
 #: Each entry cites the booking or the measurement that consumed it.
@@ -184,6 +189,7 @@ RESERVED_BLOCKS: tuple[SeedBlock, ...] = (
     SeedBlock(*CONTROL_TEST, "PaddleTennis forward control test"),
     SeedBlock(*PASS_MARKS, "PaddleTennis next version, pass marks"),
     SeedBlock(*LIMIT_RUNS, "PaddleTennis PPO runs with the forward limit"),
+    SeedBlock(*COPY_START, "PaddleTennis PPO runs from a copy of the scripted player"),
 )
 
 

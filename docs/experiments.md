@@ -718,6 +718,20 @@ python -m studies.start_noise report DIR --write  # after the last job
 A job is called arm, hyphen, number. An arm's name may have hyphens too, but
 the numbers in `seeds` may not.
 
+**An arm can start from a policy that another job made.**
+[`studies/copy_start.py`](../studies/copy_start.py) is the example. Its `copy`
+arm has `make=_copy.make`. Such a job copies the scripted player without PPO
+and is scored once, as step 0. Its `forms` are the run folders that it writes,
+and `shift` gives it a seed of its own. An arm starts from it when its change
+sets `warm_start=WarmStartConfig("copy/plain", reset_log_std=True)`: the arm,
+then the form. The kit takes the copy of the same pair and pins the sha256 of
+its files. It refuses a copy that is missing, not scored yet, from another
+commit, or changed since it was scored.
+
+**A verdict can use several checkpoints.** `Results.average` gives each pair's
+number over all episodes at the steps you name. It is an exact fraction, so
+rounding never decides a comparison.
+
 `run` refuses to start when torch uses more than one CPU thread, when code is
 not committed, when the setup no longer gives `paddle-ppo/1`, or when no
 policy would be saved at a scored step. Two threads give other results than
@@ -751,7 +765,10 @@ The evidence has one row per scored policy:
 `top_speed`, `command`, `hit_speed` and `depth` each hold three numbers: the
 10%, 50% and 90% points. The scripted player has only the first two rows of
 this table. Each trained job also has its setup, protocol, seed, library
-versions, number of CPU threads and the sha256 of its policies.
+versions, number of CPU threads and the sha256 of its policies. Its `noise` is
+the real action noise at each scored step. Its `updates` have the mean of each
+third of training for `approx_kl`, the clip fraction, explained variance and
+the training reward.
 
 ## On Colab
 

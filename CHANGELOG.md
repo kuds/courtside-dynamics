@@ -30,6 +30,12 @@ policies. Rebuild normalization statistics on the new task.
   rewards is refused, because the same switch would stop the reward
   statistics. `config.json` records the option under `initialization` and
   `train_config.warm_start`.
+- **A study can start PPO from a copy of the scripted player.**
+  [`docs/paddle_copy_start.md`](docs/paddle_copy_start.md) is the plan of the
+  first one, and nothing has run yet. `studies/_copy.py` makes the copies by
+  imitation. The kit makes and scores such a job once, pins its files for the
+  runs that start from it, and can average a score over several checkpoints.
+  New evidence also has the explained variance and the training reward.
 - **Run records name the CPU threads.** `config.json` and
   `run_record.json` have a `cpu_threads` block: the number torch used,
   `OMP_NUM_THREADS` and `MKL_NUM_THREADS`. Two threads instead of one

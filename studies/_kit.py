@@ -23,7 +23,8 @@ import json
 import subprocess
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -36,8 +37,9 @@ from courtside_dynamics.envs._paddle_court import (
     OBS_RETURNER_INDEX,
 )
 from courtside_dynamics.experiments import records
-from courtside_dynamics.experiments.harness import run_artifacts
+from courtside_dynamics.experiments.harness import RunArtifact, run_artifacts
 from courtside_dynamics.experiments.protocols import get_protocol
+from courtside_dynamics.experiments.snapshots import warm_start_artifact_names
 from courtside_dynamics.numerics import cpu_numerics_problem
 from courtside_dynamics.recipes import RECIPES, build_train_config
 from courtside_dynamics.seed_ledger import validate_seed_range
@@ -116,13 +118,35 @@ def setup_digest() -> str:
     return records.canonical_sha256(settings(baseline(Path("train"), 0)))
 
 
+#: An edit of the setup.
+Change = Callable[[TrainConfig], TrainConfig]
+
+
+def same(config: TrainConfig) -> TrainConfig:
+    return config
+
+
 @dataclass(frozen=True)
 class Arm:
-    """``change`` edits the setup. ``source`` reuses published runs instead."""
+    """``change`` edits the setup. ``source`` reuses published runs instead.
 
-    change: Callable[[TrainConfig], TrainConfig] = lambda config: config
+    ``make`` makes a policy without PPO, such as ``studies._copy.make``. It
+    writes one finished run folder for each of the ``forms``, which edit the
+    setup further, with one snapshot in it. The job plays the study's episodes
+    once, as step 0, with its first form.
+
+    An arm can start from such a job of its own pair. Its ``change`` then sets
+    ``warm_start=WarmStartConfig("ARM/FORM")``, with any other options. The
+    kit fills in the folder, the step and the sha256 of every file.
+    """
+
+    change: Change = same
     #: The other study's evidence file, and the arm's name in it.
     source: tuple[Path, str] | None = None
+    make: Callable[[Mapping[str, TrainConfig]], None] | None = None
+    forms: Mapping[str, Change] = field(default_factory=lambda: {"train": same})
+    #: Added to the pair's seed, for a job that needs seeds of its own.
+    shift: int = 0
 
 
 @dataclass(frozen=True)
@@ -156,9 +180,16 @@ class Study:
     def arm(self, job: str) -> Arm:
         return self.arms[job.rsplit("-", 1)[0]]
 
+    def seed(self, job: str) -> int:
+        return self.seeds[job.rsplit("-", 1)[1]] + self.arm(job).shift
+
+    def steps(self, name: str) -> tuple[int, ...]:
+        """The PPO steps at which an arm's policies are scored."""
+        return (0,) if self.arms[name].make else self.scored
+
     def config(self, job: str, directory: Path) -> TrainConfig:
-        seed = self.seeds[job.rsplit("-", 1)[1]]
-        return self.arm(job).change(baseline(directory, seed, self.scored[-1]))
+        base = baseline(directory, self.seed(job), self.scored[-1])
+        return self.arm(job).change(base)
 
 
 # --- run and score ---------------------------------------------------------
@@ -261,7 +292,11 @@ def score(
 
 
 def logged(config: TrainConfig, scored: Sequence[int]) -> dict[str, Any]:
-    """The real action noise at each scored step, and each third's update sizes."""
+    """The real action noise at each scored step, and what each third looks like.
+
+    ``updates`` has the mean of each third of training. ``reward`` is the
+    training reward per episode, so it is about the noisy play that PPO trains.
+    """
     with open(Path(config.log_dir) / "metrics/progress.csv", newline="") as file:
         rows = list(csv.DictReader(file))
     std = [
@@ -269,23 +304,23 @@ def logged(config: TrainConfig, scored: Sequence[int]) -> dict[str, Any]:
         for r in rows
         if r.get("train/action_std")
     ]
-    updates = np.array([r for r in rows if r.get("train/approx_kl")], dtype=object)
     noise: dict[str, Any] = {
         str(at): next(value for step, value in std if step >= at) for at in scored[:-1]
     }
     noise[str(scored[-1])] = std[-1][1]
     floor = (config.action_noise_floor or 0) * 1.0001
     noise["first_at_floor"] = next((s for s, x in std if x <= floor), None)
-    return {
-        "noise": noise,
-        "updates": {
-            name: [
-                round(float(np.mean([float(r[f"train/{name}"]) for r in third])), 4)
-                for third in np.array_split(updates, 3)
-            ]
-            for name in ("approx_kl", "clip_fraction")
-        },
-    }
+    updates = {}
+    for name, column in (
+        ("approx_kl", "train/approx_kl"),
+        ("clip_fraction", "train/clip_fraction"),
+        ("explained_variance", "train/explained_variance"),
+        ("reward", "rollout/ep_rew_mean"),
+    ):
+        values = [float(r[column]) for r in rows if r.get(column)]
+        thirds = [third for third in np.array_split(values, 3) if len(third)]
+        updates[name] = [round(float(np.mean(third)), 4) for third in thirds]
+    return {"noise": noise, "updates": updates}
 
 
 def problem(study: Study) -> str | None:
@@ -308,6 +343,77 @@ def problem(study: Study) -> str | None:
     except ValueError as error:
         return str(error)
     return None
+
+
+def started(
+    study: Study, root: Path, job: str, config: TrainConfig, here: Mapping[str, Any]
+) -> TrainConfig:
+    """Let a warm start read the made job of the same pair, and only as scored."""
+    assert config.warm_start is not None
+    name, form = Path(config.warm_start.source_run_dir).parts
+    source = f"{name}-{job.rsplit('-', 1)[1]}"
+    path = root / source / "score.json"
+    made = records.read_json_object(path) if path.is_file() else {}
+    if [made.get(key) for key in ("schema", "job", "git")] != [study.schema, source, here]:
+        raise SystemExit(
+            f"{job} starts from {source}, and {path.parent} has no score of it "
+            f"from this commit. Run {source} first"
+        )
+    pins = made["forms"][form]
+    start = dataclasses.replace(
+        config.warm_start,
+        source_run_dir=path.parent / form,
+        snapshot_step=pins["step"],
+        # train() compares these before it writes anything.
+        expected_artifact_sha256=pins["sha256"],
+    )
+    return dataclasses.replace(config, warm_start=start)
+
+
+def finished(
+    config: TrainConfig, asked: dict[str, Any], here: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The run record and config.json of ``config``, if that run is finished."""
+    directory = Path(config.log_dir)
+    folder, path = directory.parent, directory / records.RUN_RECORD_NAME
+    record = records.read_json_object(path) if path.is_file() else {}
+    if record.get("status") != "completed" or record["git"] != here:
+        raise SystemExit(
+            f"{folder} is still running, unfinished or from another commit. "
+            "If no process is running it, delete it"
+        )
+    # Another study may have trained this folder. DIR can have another name now.
+    made = records.read_json_object(directory / "config.json")
+    wanted, found = asked["train_config"], made["train_config"]
+    wanted["log_dir"] = found["log_dir"]
+    if wanted["warm_start"] and found["warm_start"]:
+        # The sha256 of the files says what the run started from.
+        wanted["warm_start"]["source_run_dir"] = found["warm_start"]["source_run_dir"]
+    if {key: made.get(key) for key in asked} != asked:
+        raise SystemExit(f"{folder} has a run with other settings. Use another DIR")
+    if record["budget"]["trained_timesteps"] != config.total_timesteps:
+        raise ValueError(f"{folder.name} stopped before {config.total_timesteps} steps")
+    return record, made
+
+
+def snapshots(config: TrainConfig, steps: Sequence[int]) -> dict[int, RunArtifact]:
+    """The run's snapshots at these steps, all there and undamaged."""
+    artifacts, problems = run_artifacts(config.log_dir, ("snapshots",))
+    found = {a.step: a for a in artifacts if a.step is not None and a.step in steps}
+    if problems or len(found) != len(steps):
+        name = Path(config.log_dir).parent.name
+        raise ValueError(f"{name} has missing or damaged snapshots: {problems}")
+    return found
+
+
+def pinned(config: TrainConfig) -> dict[str, Any]:
+    """The step and the sha256 of the files that a warm start from a made run reads."""
+    step = config.total_timesteps
+    saved = snapshots(config, [step])[step]
+    settings_file = records.sha256_file(Path(config.log_dir) / "config.json")
+    sums = (saved.model_sha256, saved.normalizer_sha256, settings_file)
+    names = warm_start_artifact_names(step)
+    return {"step": step, "sha256": dict(zip(names, sums, strict=True))}
 
 
 def run(study: Study, root: Path, job: str) -> None:
@@ -343,51 +449,47 @@ def run(study: Study, root: Path, job: str) -> None:
         result |= {"git": here, "scores": {"0": played}}
         records.write_json_atomic(folder / "score.json", result)
         return
-    directory = folder / "train"
-    config, (*earlier, last) = study.config(job, directory), study.scored
+    arm, (*earlier, last) = study.arm(job), study.scored
+    configs = {f: edit(study.config(job, folder / f)) for f, edit in arm.forms.items()}
+    config = next(iter(configs.values()))
     env: type[PaddleTennisEnv] = config.eval_env_fn.func  # type: ignore[union-attr]
-    rollout = config.n_envs * config.model_kwargs["n_steps"]
-    if (
-        config.total_timesteps != last
-        or last % rollout
-        or any(step % config.eval_freq or not 0 < step < last for step in earlier)
-    ):
-        raise SystemExit(f"no policy is saved at some of the steps {study.scored}")
-    asked = settings(config)
+    if not arm.make:
+        rollout = config.n_envs * config.model_kwargs["n_steps"]
+        if (
+            config.total_timesteps != last
+            or last % rollout
+            or any(step % config.eval_freq or not 0 < step < last for step in earlier)
+        ):
+            raise SystemExit(f"no policy is saved at some of the steps {study.scored}")
+        if config.warm_start:
+            configs["train"] = config = started(study, root, job, config, here)
+    asked = {form: settings(each) for form, each in configs.items()}
     if " at 0x" in json.dumps(asked):
         # The address is new in every process, so no later one can compare it.
         raise SystemExit(f"{job} has a setting without a name, such as a lambda")
     if not folder.exists():
-        train(config)
-    path = directory / records.RUN_RECORD_NAME
-    record = records.read_json_object(path) if path.is_file() else {}
-    if record.get("status") != "completed" or record["git"] != here:
-        raise SystemExit(
-            f"{folder} is still running, unfinished or from another commit. "
-            "If no process is running it, delete it"
-        )
-    # Another study may have trained this folder. DIR can have another name now.
-    made = records.read_json_object(directory / "config.json")
-    asked["train_config"]["log_dir"] = made["train_config"]["log_dir"]
-    if {key: made.get(key) for key in asked} != asked:
-        raise SystemExit(f"{folder} has a run with other settings. Use another DIR")
-    if record["budget"]["trained_timesteps"] != last:
-        raise ValueError(f"{job} stopped before {last} steps")
-    policies = {}
-    if earlier:
-        artifacts, problems = run_artifacts(directory, ("snapshots",))
-        policies = {a.step: directory / a.model for a in artifacts if a.step in earlier}
-        if problems or len(policies) != len(earlier):
-            raise ValueError(f"{job} has missing or damaged snapshots: {problems}")
-    # The last snapshot precedes the last update, so take the final model.
-    policies[last] = directory / "model" / "final_model.zip"
+        if arm.make:
+            arm.make(configs)
+        else:
+            train(config)
+    runs = [finished(each, asked[form], here) for form, each in configs.items()]
+    (record, made), directory = runs[0], Path(config.log_dir)
     result |= {key: record[key] for key in ("git", "versions", "wall_clock")}
-    result |= {
-        "task": record["task"]["task_id"],
-        "seed": made["train_config"]["seed"],
-        "policies": {str(s): records.sha256_file(p) for s, p in policies.items()},
-        **logged(config, study.scored),
-    }
+    result |= {"task": record["task"]["task_id"], "seed": made["train_config"]["seed"]}
+    if arm.make:
+        only = config.total_timesteps
+        policies = {0: directory / snapshots(config, [only])[only].model}
+        forms = {form: pinned(each) for form, each in configs.items()}
+        result |= {"made": made["made"], "forms": forms}
+    else:
+        saved = snapshots(config, earlier) if earlier else {}
+        policies = {step: directory / saved[step].model for step in earlier}
+        # The last snapshot precedes the last update, so take the final model.
+        policies[last] = directory / "model" / "final_model.zip"
+        result |= logged(config, study.scored)
+        if config.warm_start:
+            result["start"] = config.warm_start.expected_artifact_sha256
+    result["policies"] = {str(s): records.sha256_file(p) for s, p in policies.items()}
     result["scores"] = {
         str(step): score(
             CheckpointPolicy(records.resolve_checkpoint(model), env, algo="PPO"),
@@ -474,7 +576,8 @@ class Results:
 
     Every run must have its pair's training seed and the study's episodes. A
     reused run must exist too, with the study's budget and in the layout that
-    ``collect`` writes.
+    ``collect`` writes. A run that started from a made policy must have
+    started from the one that was scored.
     """
 
     def __init__(self, study: Study, evidence: Mapping[str, Any]) -> None:
@@ -492,19 +595,26 @@ class Results:
                 if published.get("steps") != study.scored[-1]:
                     raise ValueError(f"{file.name} has no runs of {study.scored[-1]} steps")
             self.runs[name] = {}
-            for number, seed in study.seeds.items():
-                job = f"{label}-{number}"
+            steps = study.steps(name)
+            for number in study.seeds:
+                job, seed = f"{label}-{number}", study.seed(f"{name}-{number}")
                 if job not in jobs and not arm.source:
                     continue  # not scored yet
                 run = jobs.get(job, {"scores": {}})
-                scores = [run["scores"].get(str(step), {}) for step in study.scored]
+                scores = [run["scores"].get(str(step), {}) for step in steps]
                 played = {(s.get("seed_start"), s.get("pooled")) for s in scores}
                 if run.get("seed") != seed or played != {(start, last - start + 1)}:
                     raise ValueError(
                         f"{file.name} has no {job} with training seed {seed} and "
-                        f"pooled scores on seeds {start}-{last} at {study.scored}"
+                        f"pooled scores on seeds {start}-{last} at {steps}"
                     )
                 self.runs[name][number] = run
+        for number in study.seeds:
+            pair = {name: r[number] for name, r in self.runs.items() if number in r}
+            forms = [f["sha256"] for r in pair.values() for f in r.get("forms", {}).values()]
+            for name, run in pair.items():
+                if "start" in run and run["start"] not in forms:
+                    raise ValueError(f"{name}-{number} did not start from a scored policy")
 
     def values(self, arm: str, key: str, step: int) -> list[float]:
         """One number per finished run. ``noise`` comes from the training log."""
@@ -512,11 +622,31 @@ class Results:
             return [run["noise"][str(step)] for run in self.runs[arm].values()]
         return [rates(run["scores"][str(step)])[key] for run in self.runs[arm].values()]
 
+    def average(self, arm: str, key: str, steps: Sequence[int]) -> dict[str, Fraction]:
+        """Pair -> a number of ``rates``, over all of a run's episodes at ``steps``.
+
+        It is exact, so that rounding never decides a comparison.
+        """
+        role, _, count = key.partition("_")
+        averages = {}
+        for number, run in self.runs[arm].items():
+            top = bottom = 0
+            for scored in (run["scores"][str(step)] for step in steps):
+                (row,), pooled = scored["episodes"], scored["pooled"]
+                if role in ROLES:
+                    top += row[role][COUNTS.index(count)]
+                    bottom += row[role][0]
+                else:
+                    top += round(row[key] * pooled)
+                    bottom += pooled
+            averages[number] = Fraction(top, bottom)
+        return averages
+
     def complete(self) -> bool:
         return all(len(runs) == len(self.study.seeds) for runs in self.runs.values())
 
 
-def wins(low: Sequence[float], high: Sequence[float]) -> int:
+def wins(low: Iterable[float | Fraction], high: Iterable[float | Fraction]) -> int:
     """In how many pairs the second is larger. A tie counts for neither."""
     return sum(b > a for a, b in zip(low, high, strict=True))
 

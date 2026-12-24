@@ -7,6 +7,7 @@ import functools
 import importlib
 import json
 import re
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,9 +17,12 @@ import pytest
 from courtside_dynamics.envs import PaddleTennisEnv
 from courtside_dynamics.experiments import records
 from courtside_dynamics.seed_ledger import LIMIT_RUNS
+from courtside_dynamics.training import WarmStartConfig
 from courtside_dynamics.training.algos import CheckpointPolicy
 from courtside_dynamics.training.train import resolve_seed_plan
+from studies import _copy
 from studies import _kit as kit
+from tests._helpers import shrink_studies
 
 STUDIES = [
     importlib.import_module(f"studies.{path.stem}")
@@ -49,7 +53,7 @@ def _evidence(study, jobs=None):
     start, last = study.score_seeds
     found = {}
     for job in study.jobs if jobs is None else jobs:
-        number = job.rpartition("-")[2]
+        name, _, number = job.rpartition("-")
         hits = 0 if number == next(iter(study.seeds)) else 1
         row = {role: [4, *[hits] * 4] for role in kit.ROLES}
         row |= {"returns": 2 * hits, "rally_returns": hits}
@@ -60,23 +64,34 @@ def _evidence(study, jobs=None):
         if job == kit.SCRIPTED:
             found[job] = {"scores": {"0": score}}
             continue
-        steps = [str(step) for step in study.scored]
+        arm, steps = study.arms[name], [str(step) for step in study.steps(name)]
+        names = ("approx_kl", "clip_fraction", "explained_variance", "reward")
         found[job] = {
-            "seed": study.seeds[number],
-            "noise": dict.fromkeys(steps, 1.0) | {"first_at_floor": None},
-            "updates": {"approx_kl": [0.1] * 3, "clip_fraction": [0.1] * 3},
+            "seed": study.seed(job),
             "wall_clock": {"total_seconds": 3600.0},
             "scores": dict.fromkeys(steps, score),
         }
+        if arm.make:
+            forms = {form: {"sha256": f"{job} {form}"} for form in arm.forms}
+            found[job]["forms"] = forms
+            continue
+        found[job] |= {
+            "noise": dict.fromkeys(steps, 1.0) | {"first_at_floor": None},
+            "updates": dict.fromkeys(names, [0.1] * 3),
+        }
+        if begin := study.config(job, Path("train")).warm_start:
+            source, form = Path(begin.source_run_dir).parts
+            found[job]["start"] = f"{source}-{number} {form}"
     return {"schema": study.schema, "steps": study.scored[-1], "jobs": found}
 
 
 def test_the_report_runs_before_there_are_real_scores(module):
     """Its rule may not change after the results, so it must work before them."""
     study = module.STUDY
+    complete = _evidence(study)
     for done in range(len(study.jobs) + 1):
-        evidence = _evidence(study, study.jobs[:done])
-        text = "\n".join(module.report(kit.Results(study, evidence)))
+        jobs = {job: complete["jobs"][job] for job in study.jobs[:done]}
+        text = "\n".join(module.report(kit.Results(study, complete | {"jobs": jobs})))
         assert ("INCOMPLETE" in text) == (done < len(study.jobs))
 
 
@@ -99,11 +114,13 @@ def test_scoring_and_training_never_share_a_seed(module):
     study = module.STUDY
     first, last = study.score_seeds
     used = set(range(first, last + 1))
-    for number, seed in study.seeds.items():
-        plan = resolve_seed_plan(kit.baseline(Path("train"), seed, study.scored[-1]))
+    # The arms of a pair share their seeds.
+    jobs = {study.seed(job): job for job in study.jobs if job != kit.SCRIPTED}
+    for job in jobs.values():
+        plan = resolve_seed_plan(study.config(job, Path("train")))
         for _label, start, count in plan.allocations():
             seeds = set(range(start, start + count))
-            assert not used & seeds, number
+            assert not used & seeds, job
             used |= seeds
 
 
@@ -297,19 +314,7 @@ class TrialEnv(PaddleTennisEnv):
 
 def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     """The real path, with 2 environments and 384 steps instead of 983,040."""
-    baseline = kit.baseline
-
-    def tiny(directory, seed, steps):
-        base = baseline(directory, seed)
-        return dataclasses.replace(
-            base,
-            total_timesteps=steps,
-            n_envs=2,
-            eval_freq=128,
-            n_eval_episodes=1,
-            eval_env_fn=functools.partial(base.eval_env_fn, episode_len=50),
-            model_kwargs={**base.model_kwargs, "n_steps": 64, "batch_size": 64},
-        )
+    shrink_studies(monkeypatch)
 
     def slow(base):
         return dataclasses.replace(
@@ -324,11 +329,6 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
         evaluation = functools.partial(TrialEnv, **base.eval_env_fn.keywords)
         return dataclasses.replace(slow(base), env_fn=env, eval_env_fn=evaluation)
 
-    trainer = importlib.import_module("courtside_dynamics.training.train")
-    monkeypatch.setattr(trainer, "_git_dirty", lambda: False)
-    monkeypatch.setattr(kit, "problem", lambda study: None)
-    monkeypatch.setattr(kit, "validate_seed_range", lambda *args, **allow: None)
-    monkeypatch.setattr(kit, "baseline", tiny)
     study = dataclasses.replace(
         study,
         arms={"a": kit.Arm(), "a-2": kit.Arm(trial)},
@@ -382,6 +382,156 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     with pytest.raises(ValueError, match="stopped before 384 steps"):
         kit.run(study, runs, job)
     assert not (folder / "score.json").exists()
+
+
+def _from_copy(base):
+    start = WarmStartConfig("copy/plain", reset_log_std=True)
+    return dataclasses.replace(_copy.plain(base), warm_start=start)
+
+
+COPYING = kit.Arm(
+    _copy.copying,
+    make=_copy.make,
+    forms={"held": kit.same, "plain": _copy.plain},
+    shift=10,
+)
+
+
+def test_an_arm_starts_only_from_the_copy_that_was_scored(tmp_path, monkeypatch, study):
+    shrink_studies(monkeypatch)
+    study = dataclasses.replace(
+        study,
+        arms={"copy": COPYING, "a": kit.Arm(_from_copy)},
+        scored=(128,),
+        score_seeds=(70_000_000, 70_000_000),
+    )
+    runs = tmp_path / "runs"
+    with pytest.raises(SystemExit, match="Run copy-1 first"):
+        kit.run(study, runs, "a-1")
+    assert not runs.exists()
+
+    kit.run(study, runs, "copy-1")
+    score, plain = runs / "copy-1" / "score.json", runs / "copy-1" / "plain"
+    copied = json.loads(score.read_text())
+    assert copied["seed"] == 11
+    assert list(copied["scores"]) == list(copied["policies"]) == ["0"]
+    pins = {
+        name: records.sha256_file(plain / folder / name)
+        for folder, name in (
+            ("snapshots", "snapshot_128_steps.zip"),
+            ("snapshots", "snapshot_vecnormalize_128_steps.pkl"),
+            ("", "config.json"),
+        )
+    }
+    assert copied["forms"]["plain"] == {"step": 128, "sha256": pins}
+
+    # Scoring was killed. The same copy is scored again.
+    score.unlink()
+    failing = dataclasses.replace(COPYING, make=lambda forms: pytest.fail("made again"))
+    kit.run(dataclasses.replace(study, arms={"copy": failing}), runs, "copy-1")
+    assert json.loads(score.read_text()) == copied
+    # Copying was killed, or another study made this folder.
+    score.unlink()
+    plain.rename(tmp_path / "plain")
+    with pytest.raises(SystemExit, match="unfinished .* delete it"):
+        kit.run(study, runs, "copy-1")
+    (tmp_path / "plain").rename(plain)
+    with pytest.raises(SystemExit, match="other settings"):
+        kit.run(dataclasses.replace(study, seeds={"1": 2}), runs, "copy-1")
+    for change in ({"schema": "other/1"}, {"git": {"sha": "y", "dirty": False}}):
+        score.write_text(json.dumps(copied | change))
+        with pytest.raises(SystemExit, match="no score of it from this commit"):
+            kit.run(study, runs, "a-1")
+    score.write_text(json.dumps(copied))
+
+    # A damaged or an altered copy, even with a manifest that fits it.
+    for name in pins:
+        (path,) = plain.rglob(name)
+        whole = path.read_bytes()
+        manifest = plain / records.SYNC_MANIFEST_NAME
+        sealed = manifest.read_bytes()
+        path.write_bytes(whole + b" ")
+        with pytest.raises(ValueError, match="sha256"):
+            kit.run(study, runs, "a-1")
+        run_id = json.loads((plain / records.RUN_RECORD_NAME).read_text())["run_id"]
+        records.write_sync_manifest(plain, run_id=run_id)
+        with pytest.raises(ValueError, match="sha256"):
+            kit.run(study, runs, "a-1")
+        path.write_bytes(whole)
+        manifest.write_bytes(sealed)
+    assert not (runs / "a-1").exists()
+
+    kit.run(study, runs, "a-1")
+    saved = json.loads((runs / "a-1" / "score.json").read_text())
+    assert saved["start"] == pins
+    config = json.loads((runs / "a-1" / "train" / "config.json").read_text())
+    begun = config["initialization"]
+    assert Path(begun["source_run_dir"]) == plain
+    assert {n: a["sha256"] for n, a in begun["source_artifacts"].items()} == pins
+
+    # Scoring was killed, and DIR got another name.
+    (runs / "a-1" / "score.json").unlink()
+    runs = runs.rename(tmp_path / "moved")
+    monkeypatch.setattr(kit, "train", lambda config: pytest.fail("trained again"))
+    kit.run(study, runs, "a-1")
+    assert json.loads((runs / "a-1" / "score.json").read_text()) == saved
+
+    # The copy was made again after the run had started from it.
+    kit.Results(study, kit.collect(study, runs))
+    copied["forms"]["plain"]["sha256"]["config.json"] = "0" * 64
+    (runs / "copy-1" / "score.json").write_text(json.dumps(copied))
+    with pytest.raises(ValueError, match="a-1 did not start from a scored policy"):
+        kit.Results(study, kit.collect(study, runs))
+
+
+def test_the_same_seed_gives_the_same_copy_in_both_forms(tmp_path, monkeypatch):
+    shrink_studies(monkeypatch)
+
+    def make(name, seed):
+        base = _copy.copying(kit.baseline(tmp_path / name, seed, 128))
+        forms = {
+            form: dataclasses.replace(change(base), log_dir=str(tmp_path / name / form))
+            for form, change in COPYING.forms.items()
+        }
+        _copy.make(forms)
+        found = {}
+        for form in forms:
+            folder = tmp_path / name / form
+            assert records.verify_run_dir(folder, strict=True).complete
+            config = json.loads((folder / "config.json").read_text())
+            record = json.loads((folder / records.RUN_RECORD_NAME).read_text())
+            assert "imitation" in record["stop_reason"]
+            assert "without PPO" in config["made"]["by"]
+            assert record["budget"]["n_updates"] == 0
+            path = folder / "snapshots" / "snapshot_128_steps.zip"
+            policy = CheckpointPolicy(
+                records.resolve_checkpoint(path), PaddleTennisEnv, algo="PPO"
+            )
+            found[form] = policy, config["made"]["weights_sha256"]
+        return found
+
+    first, again, other = make("first", 1), make("again", 1), make("other", 2)
+    for form in first:
+        assert first[form][1] == again[form][1] != other[form][1]
+    held, plain = (first[form][0] for form in ("held", "plain"))
+    for seen in np.random.default_rng(0).normal(size=(5, 48)):
+        assert np.array_equal(held(seen), plain(seen))
+    weights = [policy._model.policy.state_dict() for policy in (held, plain)]
+    assert [tuple(w.pop("log_std").shape) for w in weights] == [(256, 3), (3,)]
+    for name, value in weights[0].items():
+        assert value.equal(weights[1][name]), name
+
+
+def test_an_average_over_checkpoints_is_exact(study):
+    def scored(shots, landed, points):
+        row = {"rally_returns": shots / 50, "receiving": [points, 9, 9, landed, 0]}
+        return {"episodes": [row], "pooled": 50}
+
+    results = object.__new__(kit.Results)
+    results.runs = {"a": {"7": {"scores": {"1": scored(7, 1, 10), "2": scored(8, 5, 11)}}}}
+    assert results.average("a", "rally_returns", (1, 2)) == {"7": Fraction(15, 100)}
+    assert results.average("a", "rally_returns", (2,)) == {"7": Fraction(8, 50)}
+    assert results.average("a", "receiving_landed", (1, 2)) == {"7": Fraction(6, 21)}
 
 
 def test_the_first_server_alternates_and_roles_are_not_swapped(monkeypatch):
@@ -440,14 +590,21 @@ def test_each_count_has_its_own_meaning(monkeypatch):
 def test_the_log_gives_the_real_noise_and_each_thirds_updates(tmp_path):
     (tmp_path / "metrics").mkdir()
     (tmp_path / "metrics" / "progress.csv").write_text(
-        "time/total_timesteps,train/action_std,train/std,"
-        "train/approx_kl,train/clip_fraction\n"
-        "100,,,,\n200,0.9,9,0.1,0.2\n300,0.5,9,0.3,0.4\n400,0.2,9,0.5,0.6\n"
+        "time/total_timesteps,train/action_std,train/std,train/approx_kl,"
+        "train/clip_fraction,train/explained_variance,rollout/ep_rew_mean\n"
+        "100,,,,,,\n200,0.9,9,0.1,0.2,0.7,1\n"
+        # An evaluation splits a rollout's row in two.
+        "300,0.5,9,0.3,0.4,0.8,\n300,,,,,,2\n400,0.2,9,0.5,0.6,0.9,3\n"
     )
     config = SimpleNamespace(log_dir=tmp_path, action_noise_floor=0.2)
     assert kit.logged(config, (250, 400)) == {
         "noise": {"250": 0.5, "400": 0.2, "first_at_floor": 400},
-        "updates": {"approx_kl": [0.1, 0.3, 0.5], "clip_fraction": [0.2, 0.4, 0.6]},
+        "updates": {
+            "approx_kl": [0.1, 0.3, 0.5],
+            "clip_fraction": [0.2, 0.4, 0.6],
+            "explained_variance": [0.7, 0.8, 0.9],
+            "reward": [1.0, 2.0, 3.0],
+        },
     }
 
 
