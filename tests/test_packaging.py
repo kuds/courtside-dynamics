@@ -43,9 +43,9 @@ def test_mujoco_range_stops_before_the_release_that_moved_the_humanoid_oracle() 
     """MuJoCo 3.16.0's ``mj_setConst`` refreshes the racket body's bounds.
 
     The humanoid Stage-1 oracle was calibrated on the stale pre-3.16
-    bounds and misses its target on 3.16. Lift the cap only once the
-    humanoid code is archived or its oracle is recalibrated (DECISIONS.md,
-    "Humanoid tennis environment").
+    bounds and misses its target on 3.16. Lift the cap only once that
+    oracle is recalibrated and the golden digests are recorded again
+    (DECISIONS.md, "MuJoCo is capped below 3.16").
     """
     dependencies = _pyproject()["project"]["dependencies"]
     specifier = _requirement("mujoco", dependencies).specifier

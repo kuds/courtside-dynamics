@@ -1,9 +1,10 @@
-"""The December run ledger, the published evidence and the version file agree."""
+"""The December run ledger, the evidence, the version file and the index agree."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,16 @@ PAGES = {
     "plain": "paddle_plain_view.md",
     "late": "paddle_late_fall.md",
 }
+#: Page, kind and "Pinned to" of each row in the table of docs/README.md, which
+#: ends at the first empty line. A row in another form counts as missing.
+INDEX = re.findall(
+    r"^\| \[`(.+)`\]\(\1\) \| (.+?) \| (.+?) \| .+ \|$",
+    (DOCS / "README.md")
+    .read_text(encoding="utf-8")
+    .split("\n|---|---|---|---|\n")[1]
+    .split("\n\n")[0],
+    re.MULTILINE,
+)
 
 
 def evidence(study):
@@ -97,6 +108,28 @@ def test_each_page_says_how_to_repeat_its_runs(study):
     assert f"\ngit checkout {commit[:7]}\n" in section
     assert VERSIONS.relative_to(ROOT).as_posix() in section
     assert "OMP_NUM_THREADS=1" in section
+
+
+def test_the_index_has_one_row_for_each_page():
+    pages = {path.name for path in DOCS.glob("*.md")} - {"README.md"}
+    assert sorted(page for page, _, _ in INDEX) == sorted(pages)
+
+
+def test_each_study_is_pinned_to_the_commit_of_its_evidence():
+    commits = set()
+    for path in [*DOCS.glob("paddle_*.json"), *DOCS.glob("paddle_*/plan.json")]:
+        if path.name == "paddle_task_marks.json":
+            continue  # the scripted player's marks, without a commit
+        text = path.read_text(encoding="utf-8")
+        (commit,) = {sha[:7] for sha in re.findall(r'sha": ?"([0-9a-f]{40})"', text)}
+        commits.add(commit)
+        name = (path if path.parent == DOCS else path.parent).name
+        pages = [page for page, _, pin in INDEX if pin == f"`{commit}`"]
+        assert any(
+            name in (DOCS / page).read_text(encoding="utf-8") for page in pages
+        ), f"no row pinned to {commit} belongs to a page that names {name}"
+    plans = {pin.strip("`") for _, kind, pin in INDEX if kind.startswith("Prereg")}
+    assert plans <= commits
 
 
 def test_closed_studies_do_not_change():

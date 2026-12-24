@@ -9,6 +9,9 @@ corrections from a second review.
 **Later the same day** the branch was merged as #108, and the notebooks then
 moved to the new version. The rest of this page is as it was before that.
 
+**2026-12-24:** the tag in point 1 below is no longer needed. Commit `a614266`
+is part of `main` and keeps the old version.
+
 ## In short
 
 - **PPO now makes second hits reliably from scratch.** A second hit means that

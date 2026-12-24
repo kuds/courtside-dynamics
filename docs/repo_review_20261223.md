@@ -9,7 +9,8 @@ centralise. It replaces section 7 of
 **Decisions, 2026-12-24.** The owner approved changes 1, 2, 3 and 6 of section
 7, and a study that starts PPO from a copy of the scripted player. **The
 humanoid environment stays as it is,** robot files included, and is refactored
-when it is needed, so change 4 is off. Change 5 is not decided.
+when it is needed, so **change 4 is off. Change 5 is not decided** and stays
+open.
 
 The rest of this page was written before these decisions. Sections 1 to 3 and
 6 to 8 still remove the humanoid environment, and their numbers count that.
@@ -34,6 +35,16 @@ lists. `config.json` lost three fields, the paddle's movable range, fence, home
 and damping went because only WallBall set them, and environments no longer say
 which settings may change during training. The files of an old run can still
 be read, but the package refuses to play or train it.
+
+**Change 6 is done.** The October plans are closed in one
+[entry of `DECISIONS.md`](DECISIONS.md#close-the-plans-of-october-2026),
+which says what stays open and where it is tracked. Each plan has the state of
+its steps at the top. `DECISIONS.md` has the seven missing studies,
+[`README.md`](README.md) has one row for every page, and a test checks the rows
+and the commits of the studies. Two things differ from section 6. One part of
+M10 was already built, the shared serve draw. And MuJoCo's cap cannot go with
+the humanoid environment, so it waits until that environment's scripted player
+and the golden digests are recalibrated.
 
 **The study from section 8, question 2, is done.** PPO started from copies of
 the scripted player on the current version. No tested setup kept enough of the
@@ -265,10 +276,10 @@ The two designs of 2026-10-16 have 24 steps, M0 to M13 and L0 to L9.
 
 | Status | Steps |
 |---|---|
-| Done | M0 to M3, L0 to L3 |
-| Still worth doing | M8 (retire the humanoid environment: **off, see the note at the top**), L7 (delete finished options), M13 (start PPO from a teacher) with M9's critic warm-up |
+| Done | M0 to M3, L0 to L3 and, as change 6 found, the serve draw of M10 |
+| Still worth doing | M8 (retire the humanoid environment: **off, see the note at the top**), L7 (delete finished options: change 5, open), M13 (start PPO from a teacher) with M9's critic warm-up |
 | Only with the next observation change | M5 (named observations) |
-| Dropped or overtaken | M4, M6, M7, M10, M11, M12, L4, L5, L6, L8, L9 |
+| Dropped or overtaken | M4, M6, M7, the rest of M10, M11, M12, L4, L5, L6, L8, L9 |
 
 **Keep these open questions from the dropped steps:** two time conventions and
 a reward paid at time-outs still bias training by an unknown amount, and
@@ -289,13 +300,13 @@ run.
 
 | # | Change | What it gives | State |
 |---|---|---|---|
-| 1 | The PPO file, the kit with its missing measurements, the one-thread check, the command for killed runs and the weekly BallBalance check. The ledger, the versions and the "Reproduce" blocks | The next study starts from one setup and can be repeated | Kit and file written, 138 targeted tests pass. The full suite was not run with them. The rest is small |
+| 1 | The PPO file, the kit with its missing measurements, the one-thread check, the command for killed runs and the weekly BallBalance check. The ledger, the versions and the "Reproduce" blocks | The next study starts from one setup and can be repeated | **Done.** Before it: kit and file written, 138 targeted tests pass. The full suite was not run with them. The rest is small |
 | — | **Write and start the next training study** | Progress on rallies | Needs the choice in section 8. A start from a copy also needs new code, as one more pull request |
-| 2 | Delete the finished studies: 23 modules in `experiments/` and the December tools. The forward-limit study stays, on the kit | 19 of the 51 files that version 3 touched are gone | Only after change 1, because the run commands are written only in the tools that go. Rehearsed with an earlier kit that still held the plain-view and late-fall studies |
-| 3 | Delete WallBall and its staging code. README and the training notebook stop pointing at it | 8 recipes and 2,161 lines of trainer code nobody uses are gone | Rehearsed |
+| 2 | Delete the finished studies: 23 modules in `experiments/` and the December tools. The forward-limit study stays, on the kit | 19 of the 51 files that version 3 touched are gone | **Done.** Before it: only after change 1, because the run commands are written only in the tools that go. Rehearsed with an earlier kit that still held the plain-view and late-fall studies |
+| 3 | Delete WallBall and its staging code. README and the training notebook stop pointing at it | 8 recipes and 2,161 lines of trainer code nobody uses are gone | **Done** |
 | 4 | **Off, see the note at the top.** Delete the humanoid environment and drop the robot shells. README, `index.html` and the package description call humanoid tennis the long-term goal, not something the package contains | With changes 2 and 3, the package shrinks from 9.35 to 0.46 MB. A cap on the MuJoCo version can be reviewed | Rehearsed, except the text |
-| 5 | Delete finished PaddleTennis options: hold shaping, crossing shaping, demonstration SAC and five one-off tools | A smaller task to carry into the next version | Rehearsed. 16 golden tests fail until the golden file is recorded again, and nothing else fails |
-| 6 | Close the October plans in writing. Add the seven missing studies to `DECISIONS.md` and the test for the index | One place that says what was tried | Text and one small test |
+| 5 | **Open, not decided.** Delete finished PaddleTennis options: hold shaping, crossing shaping, demonstration SAC and five one-off tools | A smaller task to carry into the next version | Rehearsed. 16 golden tests fail until the golden file is recorded again, and nothing else fails |
+| 6 | Close the October plans in writing. Add the seven missing studies to `DECISIONS.md` and the test for the index | One place that says what was tried | **Done** |
 
 **Measured effect of changes 2 to 4 together,** as rehearsed:
 
@@ -359,7 +370,7 @@ one paired run, less than the difference between two runs of the same code.
 **Left over from the overnight report.**
 
 - **The tag is no longer needed.** `paddle-tennis-ground-2-final` was meant to
-  mark commit `a614266`, which is part of `main`. Change 6 puts the commit in
+  mark commit `a614266`, which is part of `main`. Change 6 put the commit in
   the docs instead.
 - **The final check on the sealed seeds is still open.** If you want it, its
   plan should be written before change 5 and name the protocol.
