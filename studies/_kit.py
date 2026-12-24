@@ -102,6 +102,9 @@ def baseline(directory: Path, seed: int, steps: int | None = None) -> TrainConfi
 
 def settings(config: TrainConfig) -> dict[str, Any]:
     """What config.json says about a run before it starts, on any machine."""
+    # train() sorts these before it writes the file.
+    indices = tuple(sorted(config.normalize_obs_excluded_indices))
+    config = dataclasses.replace(config, normalize_obs_excluded_indices=indices)
     with tempfile.TemporaryDirectory() as folder:
         write_run_config(config, folder)
         found = records.read_json_object(Path(folder) / "config.json")
@@ -470,7 +473,8 @@ class Results:
     """A study's evidence joined with the published runs that its arms reuse.
 
     Every run must have its pair's training seed and the study's episodes. A
-    reused run must exist too, in the layout that ``collect`` writes.
+    reused run must exist too, with the study's budget and in the layout that
+    ``collect`` writes.
     """
 
     def __init__(self, study: Study, evidence: Mapping[str, Any]) -> None:
@@ -482,7 +486,11 @@ class Results:
             file, label = arm.source or (study.evidence, name)
             jobs = evidence["jobs"]
             if arm.source:
-                jobs = records.read_json_object(file)["jobs"]
+                published = records.read_json_object(file)
+                jobs = published["jobs"]
+                # In a longer run, a schedule has gone less far at the same step.
+                if published.get("steps") != study.scored[-1]:
+                    raise ValueError(f"{file.name} has no runs of {study.scored[-1]} steps")
             self.runs[name] = {}
             for number, seed in study.seeds.items():
                 job = f"{label}-{number}"

@@ -65,6 +65,7 @@ def _evidence(study, jobs=None):
             "seed": study.seeds[number],
             "noise": dict.fromkeys(steps, 1.0) | {"first_at_floor": None},
             "updates": {"approx_kl": [0.1] * 3, "clip_fraction": [0.1] * 3},
+            "wall_clock": {"total_seconds": 3600.0},
             "scores": dict.fromkeys(steps, score),
         }
     return {"schema": study.schema, "steps": study.scored[-1], "jobs": found}
@@ -221,6 +222,9 @@ def test_a_reused_run_must_be_the_other_half_of_a_pair(tmp_path, study, damage):
     file.write_text(json.dumps(published))
     with pytest.raises(ValueError, match="published.json has no a-2 with"):
         kit.Results(study, own)
+    file.write_text(json.dumps(published | {"steps": 16_384}))
+    with pytest.raises(ValueError, match="published.json has no runs of 8192 steps"):
+        kit.Results(study, own)
 
 
 def test_run_refuses_before_it_writes_anything(tmp_path, monkeypatch, study):
@@ -248,9 +252,9 @@ def test_run_refuses_before_it_writes_anything(tmp_path, monkeypatch, study):
     study.evidence.write_text("{}")
     assert f"is published. {study.page} says how" in refusal()
     study.evidence.unlink()
-    # Its runs have other training seeds, and no policy at 8,192 steps.
+    # Its runs are longer, and have other training seeds.
     old = kit.Arm(source=(kit.DOCS / "paddle_limit_evidence.json", "constant"))
-    assert "has no constant-1 with" in refusal(arms={"a": kit.Arm(), "old": old})
+    assert "evidence.json has no runs of" in refusal(arms={"a": kit.Arm(), "old": old})
     for scored in ((10_000,), (8_192, 983_040), (983_040, 491_520)):
         assert "no policy is saved" in refusal(scored=scored)
     longer = kit.Arm(lambda base: dataclasses.replace(base, total_timesteps=16_384))
@@ -287,6 +291,10 @@ def test_an_unfinished_job_is_not_scored(tmp_path, monkeypatch, study):
             kit.run(study, tmp_path, "a-1")
 
 
+class TrialEnv(PaddleTennisEnv):
+    """An arm can also change the environment, as docs/paddle_plain_view.md did."""
+
+
 def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     """The real path, with 2 environments and 384 steps instead of 983,040."""
     baseline = kit.baseline
@@ -305,15 +313,16 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
 
     def slow(base):
         return dataclasses.replace(
-            base, model_kwargs={**base.model_kwargs, "learning_rate": 1e-4}
+            base,
+            model_kwargs={**base.model_kwargs, "learning_rate": 1e-4},
+            # train() sorts them, which must not look like another study's run.
+            normalize_obs_excluded_indices=(*base.normalize_obs_excluded_indices, 5),
         )
 
     def trial(base):
-        env = type("TrialEnv", (PaddleTennisEnv,), {})
-        settings = base.eval_env_fn.keywords
-        return dataclasses.replace(
-            slow(base), eval_env_fn=functools.partial(env, **settings)
-        )
+        env = functools.partial(TrialEnv, **base.env_fn.keywords)
+        evaluation = functools.partial(TrialEnv, **base.eval_env_fn.keywords)
+        return dataclasses.replace(slow(base), env_fn=env, eval_env_fn=evaluation)
 
     trainer = importlib.import_module("courtside_dynamics.training.train")
     monkeypatch.setattr(trainer, "_git_dirty", lambda: False)
@@ -322,7 +331,7 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     monkeypatch.setattr(kit, "baseline", tiny)
     study = dataclasses.replace(
         study,
-        arms={"a": kit.Arm(), "a-2": kit.Arm(slow)},
+        arms={"a": kit.Arm(), "a-2": kit.Arm(trial)},
         scored=(128, 384),
         score_seeds=(70_000_000, 70_000_000),
     )
@@ -340,9 +349,7 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
         "384": records.sha256_file(final),
     }
     # What was scored is the final policy, which sees normalised observations.
-    policy = CheckpointPolicy(
-        records.resolve_checkpoint(final), PaddleTennisEnv, algo="PPO"
-    )
+    policy = CheckpointPolicy(records.resolve_checkpoint(final), TrialEnv, algo="PPO")
     assert saved["scores"]["384"] == kit.score(policy, study.score_seeds)
     for seen in np.random.default_rng(0).normal(size=(5, 48)):
         assert kit.Watched(policy)(seen) == pytest.approx(policy(seen), abs=1e-5)
@@ -350,18 +357,19 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     # Scoring was killed. Only the study that trained this folder may go on.
     (folder / "score.json").unlink()
     monkeypatch.setattr(kit, "train", lambda config: pytest.fail("trained again"))
-    monkeypatch.setattr(kit, "score", lambda *arguments: {"episodes": []})
+    monkeypatch.setattr(kit, "score", lambda policy, seeds, env: {"played": env.__name__})
     for other in (
         {"seeds": {"1": 3}},
         {"arms": {"a-2": kit.Arm()}},
-        {"arms": {"a-2": kit.Arm(trial)}},
+        {"arms": {"a-2": kit.Arm(slow)}},
     ):
         with pytest.raises(SystemExit, match="other settings"):
             kit.run(dataclasses.replace(study, **other), runs, job)
     monkeypatch.chdir(tmp_path)
     kit.run(study, Path("runs"), job)
     again = json.loads((folder / "score.json").read_text())
-    assert again == saved | {"scores": dict.fromkeys(("128", "384"), {"episodes": []})}
+    scores = dict.fromkeys(("128", "384"), {"played": "TrialEnv"})
+    assert again == saved | {"scores": scores}
 
     (folder / "score.json").unlink()
     snapshot.write_bytes(snapshot.read_bytes()[:-1])
@@ -387,6 +395,46 @@ def test_the_first_server_alternates_and_roles_are_not_swapped(monkeypatch):
             {"returns": 6, "rally_returns": 5, "receiving": [1] * 5, "serving": [0] * 5},
         ],
     }
+
+
+def test_each_count_has_its_own_meaning(monkeypatch):
+    """Invented points, because the scripted player wins almost all of its own."""
+
+    def point(serving, hits, crossed=False, landed=False, depth=None):
+        shot = {"crossed": crossed, "landed_in": landed}
+        shot |= {"paddle_forward_m_s": 3.0 + hits, "landing_x_m": depth}
+        return SimpleNamespace(
+            serve_side_is_policy=serving,
+            policy_hits=hits,
+            first_return=shot if hits else None,
+            episode_end="timeout",
+            episode_valid_return_count_a=9,
+            episode_rally_returns_a=4,
+        )
+
+    points = [
+        point(False, 0),
+        point(False, 1),
+        point(False, 1, True, depth=9.0),
+        point(False, 1, True, True, depth=5.0),
+        point(False, 2, True, True, depth=6.0),
+        point(True, 0),
+        point(True, 1, True, depth=8.0),
+    ]
+    monkeypatch.setattr(kit, "validate_seed_range", lambda *args, **allow: None)
+    monkeypatch.setattr(kit, "run_episode", lambda *args, **server: (points, None))
+    monkeypatch.setattr(kit, "CheckpointPolicy", SimpleNamespace)
+    policy = SimpleNamespace(_model=SimpleNamespace(policy=None), _normalizer=None)
+    assert kit.score(policy, (1, 1))["episodes"] == [
+        {
+            "returns": 9,
+            "rally_returns": 4,
+            "receiving": [5, 4, 3, 2, 1],
+            "serving": [2, 1, 1, 0, 0],
+            "balls": [],
+            "shots": [[4.0, None], [4.0, 9.0], [4.0, 5.0], [5.0, 6.0]],
+        }
+    ]
 
 
 def test_the_log_gives_the_real_noise_and_each_thirds_updates(tmp_path):

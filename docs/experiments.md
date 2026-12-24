@@ -706,8 +706,10 @@ the numbers in `seeds` may not.
 `run` refuses to start when torch uses more than one CPU thread, when code is
 not committed, when the setup no longer gives `paddle-ppo/1`, or when no
 policy would be saved at a scored step. Two threads give other results than
-one, from the first policy update on. It does not score a folder that another
-study trained with other settings, so give each study its own `DIR`.
+one, from the first policy update on. It also refuses a setting without a
+name, such as a lambda as the learning rate. Use SB3's `LinearSchedule`. It
+does not score a folder that another study trained with other settings, so
+give each study its own `DIR`.
 
 If a job dies while it trains, delete its folder and run it again. The kit
 does not accept a run that was closed with `seal`. Closing it only lets you
@@ -718,8 +720,8 @@ If a job dies while it scores, run it again as it is.
 study plays the episodes of `paddle-npoint@v5` and counts them the same way,
 but on seeds of its own. An arm can also reuse the published runs of another
 study: `kit.Arm(source=(kit.DOCS / "paddle_limit_evidence.json", "constant"))`.
-Then use that study's training seeds, evaluation seeds and scored steps. The
-kit refuses anything else before the first run.
+Then use that study's training seeds, evaluation seeds, scored steps and
+budget. The kit refuses anything else before the first run.
 
 The evidence has one row per scored policy:
 
