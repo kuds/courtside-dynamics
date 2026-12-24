@@ -65,6 +65,20 @@ policies. Rebuild normalization statistics on the new task.
   study. The kit refuses a run that does not use one CPU thread, and never
   replaces published evidence.
   [How to add a study](docs/experiments.md#adding-a-paddletennis-study).
+- **A warm start can keep its source's input scaling.**
+  `WarmStartConfig(freeze_normalizer=True)` holds the observation statistics
+  at the source run's values for the whole run, for PPO and for SAC. The
+  default is off, and then they keep moving as before. A run that normalizes
+  rewards is refused, because the same switch would stop the reward
+  statistics. `config.json` records the option under `initialization` and
+  `train_config.warm_start`.
+- **A study can start PPO from a copy of the scripted player.**
+  [`docs/paddle_copy_start.md`](docs/paddle_copy_start.md) is the first one.
+  No tested setup keeps enough of the copied skill, so none is adopted.
+  `studies/_copy.py` makes the copies by imitation. The kit makes and scores
+  such a job once, pins its files for the runs that start from it, and can
+  average a score over several checkpoints. New evidence also has the explained
+  variance and the training reward.
 - **Run records name the CPU threads.** `config.json` and
   `run_record.json` have a `cpu_threads` block: the number torch used,
   `OMP_NUM_THREADS` and `MKL_NUM_THREADS`. Two threads instead of one

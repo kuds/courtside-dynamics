@@ -35,6 +35,10 @@ and damping went because only WallBall set them, and environments no longer say
 which settings may change during training. The files of an old run can still
 be read, but the package refuses to play or train it.
 
+**The study from section 8, question 2, is done.** PPO started from copies of
+the scripted player on the current version. No tested setup kept enough of the
+copied skill: see [`paddle_copy_start.md`](paddle_copy_start.md#results).
+
 Six reviewers each measured one part of the repository in scratch copies.
 Four more then attacked their claims, and one of the four carried out the
 removals together and ran the full test suite. Numbers come from commands run

@@ -556,6 +556,7 @@ def write_run_config(
                     "reset_log_std": cfg.warm_start.reset_log_std,
                     "allow_legacy": cfg.warm_start.allow_legacy,
                     "snapshot_step": cfg.warm_start.snapshot_step,
+                    "freeze_normalizer": cfg.warm_start.freeze_normalizer,
                     "expected_artifact_sha256": (
                         dict(cfg.warm_start.expected_artifact_sha256)
                         if cfg.warm_start.expected_artifact_sha256 is not None

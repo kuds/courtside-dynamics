@@ -14,8 +14,12 @@ before::
 """
 from __future__ import annotations
 
+import importlib
 from collections.abc import Iterator
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import mujoco
@@ -192,3 +196,44 @@ def tiny_paddle_config(algo: str, log_dir: Path) -> TrainConfig:
         model_kwargs=model_kwargs,
         **extra,
     )
+
+
+def shrink_studies(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let ``studies._kit`` run whole jobs in seconds, from any checkout.
+
+    Two environments, rollouts of 128 steps, a copy from 128 steps, and
+    scored episodes of 100 steps instead of 1,500.
+    """
+    from courtside_dynamics.experiments.protocols import get_protocol
+    from studies import _copy
+    from studies import _kit as kit
+
+    named = kit.baseline
+
+    def baseline(directory: Path, seed: int, steps: int) -> TrainConfig:
+        base = named(directory, seed)
+        assert base.eval_env_fn is not None
+        return replace(
+            base,
+            total_timesteps=steps,
+            n_envs=2,
+            eval_freq=128,
+            n_eval_episodes=1,
+            eval_env_fn=partial(base.eval_env_fn, episode_len=50),
+            model_kwargs={**base.model_kwargs, "n_steps": 64, "batch_size": 64},
+        )
+
+    def short(name: str) -> SimpleNamespace:
+        played = {**get_protocol(name).env_kwargs, "episode_len": 100}
+        return SimpleNamespace(env_kwargs=played)
+
+    trainer = importlib.import_module("courtside_dynamics.training.train")
+    monkeypatch.setattr("torch.get_num_threads", lambda: 1)
+    monkeypatch.setattr(trainer, "_git_dirty", lambda: False)
+    monkeypatch.setattr(_copy, "_git_dirty", lambda: False)
+    monkeypatch.setattr(kit, "problem", lambda study: None)
+    monkeypatch.setattr(kit, "validate_seed_range", lambda *args, **allow: None)
+    monkeypatch.setattr(kit, "baseline", baseline)
+    monkeypatch.setattr(kit, "get_protocol", short)
+    for name, value in (("ROUNDS", 2), ("STEPS", 32), ("PASSES", 1)):
+        monkeypatch.setattr(_copy, name, value)

@@ -857,6 +857,17 @@ class WarmStartConfig:
     of its best one, for example to start every arm of a comparison from the
     same trained policy.
 
+    ``freeze_normalizer=True`` keeps the observation scaling at the source's
+    statistics for the whole run. Without it the statistics keep moving with
+    the new run's play, so the transferred policy sees changed inputs even
+    where its weights stay the same. Every normalizer that the run evaluates
+    with or saves has the source's statistics, and SAC's replayed
+    observations use them too. Fields in ``reset_observation_indices`` keep
+    the values they were reset to. The same SB3 switch would also stop the
+    reward statistics, so a run that normalizes rewards (the PPO default) is
+    refused. The choice is this run's own: in a later warm start from it, the
+    statistics move again unless that run sets the option too.
+
     ``allow_legacy=True`` permits a historical run that predates checkpoint
     bindings. Use this only for a trusted source, ideally with artifact
     pins. It never overrides an invalid or interrupted save.
@@ -878,6 +889,7 @@ class WarmStartConfig:
     reset_log_std: bool = False
     allow_legacy: bool = False
     snapshot_step: int | None = None
+    freeze_normalizer: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_run_dir, (str, os.PathLike)):
@@ -900,6 +912,8 @@ class WarmStartConfig:
             raise TypeError("reset_log_std must be a bool")
         if not isinstance(self.allow_legacy, bool):
             raise TypeError("allow_legacy must be a bool")
+        if not isinstance(self.freeze_normalizer, bool):
+            raise TypeError("freeze_normalizer must be a bool")
         if self.snapshot_step is not None and not _positive_int(self.snapshot_step):
             raise ValueError(
                 f"snapshot_step must be a positive integer or None, got "
@@ -3212,6 +3226,12 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
         )
     if not cfg.normalize_obs:
         raise ValueError("policy-only warm start requires normalize_obs=True")
+    if warm_start.freeze_normalizer and _resolved_norm_reward(cfg):
+        raise ValueError(
+            "freeze_normalizer=True would also stop the reward statistics, "
+            "which start fresh in every run. Set normalize_reward=False, "
+            "here and in the source run (PPO normalizes rewards by default)"
+        )
 
     source_dir = Path(warm_start.source_run_dir).expanduser().resolve()
     target_dir = Path(cfg.log_dir).expanduser().resolve()
@@ -3394,6 +3414,10 @@ def _load_warm_start_normalizer(
     pickled value) replaces the source normalizer's return discount, so
     the target's fresh return statistics accumulate at the target
     model's horizon rather than whatever the source pickled.
+
+    With ``freeze_normalizer`` no statistic moves after this function. The
+    flag is set either way, because a source that was frozen itself pickled
+    ``training=False``.
     """
     normalizer = VecNormalize.load(str(artifacts.normalizer_path), base_env)
     check_task_identity(
@@ -3441,7 +3465,8 @@ def _load_warm_start_normalizer(
     normalizer.returns = np.zeros(normalizer.num_envs)
     normalizer.old_reward = np.array([])
     normalizer.old_obs = np.array([])
-    normalizer.training = True
+    frozen = cfg.warm_start is not None and cfg.warm_start.freeze_normalizer
+    normalizer.training = not frozen
     if gamma is not None:
         normalizer.gamma = gamma
     return normalizer
@@ -4307,6 +4332,7 @@ def _train_in_log_dir(
                     warm_start_artifacts.reset_observation_values
                 ),
                 "observation_rms_count": float(train_env.obs_rms.count),
+                "freeze_normalizer": cfg.warm_start.freeze_normalizer,
                 "reward_statistics_reset": True,
                 "optimizer_state_transferred": False,
                 # "verified", or why only the shape check stood.

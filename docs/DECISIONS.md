@@ -86,6 +86,41 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Adopt no setup for PPO from a copied player yet · Tested 2026-12-24
+
+**Decision.** No setup is adopted for training on from a copy of the scripted
+player. `paddle-ppo/1` stays the setup for training from scratch.
+
+**Evidence.** [Eight pairs](paddle_copy_start.md#results), with a rule fixed
+before the first run. The copies make 4.39 rally returns per episode.
+`paddle-ppo/1` erases the skill in all eight. With `use_sde` false PPO keeps
+3.53 on average, but only three pairs stay within 0.5 of their copy, and seven
+were needed. Freezing the input scaling on top is not shown to help.
+
+**What to know when working on it**
+
+- **The noise setting depends on the start.** After a copy, noise drawn at
+  every step beats the held noise of `paddle-ppo/1` in eight of eight pairs.
+  From scratch it looks worse: one of eight runs makes second hits on at least
+  10% of the points it receives, against six of six with `paddle-ppo/1`. The
+  study had no rule for this second comparison, because the six runs have other
+  seeds and other scored episodes.
+- **Score a policy with its training noise too when it gets worse.** With the
+  noise that PPO starts with, the copies make 0.98 rally returns instead of
+  4.39. The 16 final policies of `fresh` and `frozen` all beat their copy when
+  both play with the run's noise. Without noise 14 of them are below their
+  copy. So a run can beat its copy at what PPO trains and still lose at what
+  the study scores.
+- **The cause of the loss is not known.** Most of it comes in the first 122,880
+  steps, when the play with noise has hardly improved. After that both get
+  better together.
+- **Two things to test next: less noise, and the first updates.** These runs
+  start at a noise of 0.37 and end near 0.3. The copies lose 0.7 rally returns
+  at 0.10 and 1.8 at 0.20. `paddle-ppo/1` never lets the noise go below 0.2, so
+  such a test must lower both `log_std_init` and `action_noise_floor`. It should
+  score earlier policies too. The value network is untrained at the start, and
+  the size of the updates is untested as well.
+
 ### Replace the task by `paddle-tennis-ground/3` with a forward limit · Implemented 2026-12-23
 
 **Decision.** PaddleTennis changes in place, for both players:
