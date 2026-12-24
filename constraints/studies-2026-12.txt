@@ -1,0 +1,73 @@
+# Exact library versions of the December 2026 PaddleTennis studies, taken from
+# the environment that ran them. docs/paddle_december_runs.md explains them.
+#
+# Use Python 3.13.18 on Ubuntu 24.04 (glibc 2.39). A newer C library changes
+# some PaddleTennis results (docs/DECISIONS.md, 2026-12-23). Give every run one
+# CPU thread: OMP_NUM_THREADS=1 MKL_NUM_THREADS=1.
+#
+# torch is the CPU build. It comes from the index below, not from PyPI.
+#
+#   python -m pip install -r constraints/studies-2026-12.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+absl-py==2.5.1
+ast_serialize==0.13.1
+cloudpickle==3.1.3
+contourpy==1.4.0
+coverage==7.18.0
+cycler==0.12.1
+decorator==5.3.2
+etils==1.15.0
+execnet==2.1.2
+Farama-Notifications==0.0.6
+filelock==4.6.1
+fonttools==4.69.1
+fsspec==2026.9.0
+glfw==2.11.1
+grpcio==1.86.1
+gymnasium==1.4.0
+ImageIO==2.39.0
+imageio-ffmpeg==0.8.2
+iniconfig==2.3.1
+Jinja2==3.1.6
+kiwisolver==1.5.1
+librt==0.17.0
+Markdown==3.11.4
+MarkupSafe==3.0.3
+matplotlib==3.11.2
+moviepy==2.2.1
+mpmath==1.3.0
+mujoco==3.15.0
+mypy==2.5.0
+mypy_extensions==1.2.0
+networkx==3.7
+numpy==2.5.5
+packaging==26.4
+pandas==3.1.2
+pathspec==1.1.1
+pillow==11.3.0
+pluggy==1.7.0
+proglog==0.1.12
+protobuf==7.37.1
+Pygments==2.21.0
+PyOpenGL==4.0.0
+pyparsing==3.3.4
+pytest==9.2.0
+pytest-cov==7.1.0
+pytest-timeout==2.4.0
+pytest-xdist==3.9.0
+python-dateutil==4.0.0
+python-dotenv==1.2.4
+ruff==0.17.8
+setuptools==78.1.0
+stable_baselines3==2.9.2
+sympy==1.14.0
+tensorboard==2.22.0
+tensorboard-data-server==0.7.2
+torch==2.16.0+cpu
+tqdm==4.70.2
+typing_extensions==4.16.0
+tzdata==2026.6
+websockets==17.4
+Werkzeug==3.1.9
+zipp==4.1.2

@@ -1,6 +1,6 @@
 # Spec: TOML run-configuration files
 
-Status: implemented (v1.2). Decisions: `warm_start` deferred to v2; one
+Status: implemented (v1.3). Decisions: `warm_start` deferred to v2; one
 file per experiment. v1 required the config path to always be explicit
 (never auto-discovered); v1.1 (0.13.0) softens this to
 *assisted-explicit* for the notebook only: `CONFIG_FILE = "auto"` calls
@@ -12,7 +12,8 @@ anything -- it only receives the path the notebook visibly resolved.
 v1.2 (PPO plan Step 2, 2026-10-17) adds per-algorithm-family tables,
 `[train.algo.sac]` and `[train.algo.ppo]` (see Format and Merge
 semantics). The section "Per-family settings" (PPO plan Step 14) lists
-what belongs in each.
+what belongs in each. v1.3 (2026-12-24) adds the optional key
+`requires_algo` (see Format).
 
 ## Motivation
 
@@ -65,6 +66,12 @@ serve_vy_max = 1.1
                              # eval_env_overrides (this layer wins)
 ```
 
+- `requires_algo = "PPO"`, above the first table, says that the file is for
+  one algorithm only. `build_train_config` then refuses every other algorithm,
+  even if it is the recipe's default. A file cannot choose the algorithm, so
+  the caller still passes `algo=`. Without the key a file works with any
+  algorithm. Use it for a file whose budget or reward was tuned for one
+  algorithm, as in `paddle_tennis_ppo.toml`.
 - `[train]` keys must be `TrainConfig` field names. Callable-valued,
   runtime-only, and builder-owned fields are **rejected**: `env_fn`,
   `eval_env_fn`, `extra_callbacks`, `info_row_fn`, `warm_start` (v1; see
@@ -221,6 +228,8 @@ therefore fails loudly on everything:
   field names (`difflib.get_close_matches`).
 - A rejected field (`env_fn`, ...) → `ValueError` explaining why.
 - Unknown top-level table → `ValueError` (only `train`, `env`, `eval_env`).
+- `requires_algo` that names no registered algorithm, or another one than
+  the run's → `ValueError`.
 - Unknown family table under `[train.algo]`, or a non-table there →
   `ValueError` naming the families (`sac`, `ppo`).
 - `[train.performance_gate]` is validated structurally at load: the four
@@ -303,6 +312,7 @@ class RunFileConfig:
     eval_env: dict[str, Any]
     raw: dict[str, Any]
     train_algo: dict[str, dict[str, Any]]  # family ("SAC"/"PPO") -> table
+    requires_algo: str | None              # None: any algorithm
 
 def load_run_config(path: str | Path) -> RunFileConfig: ...
 ```

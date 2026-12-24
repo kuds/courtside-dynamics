@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import courtside_dynamics
 from courtside_dynamics.recipes import RECIPES, build_train_config
 from courtside_dynamics.run_config import load_run_config
 
@@ -1149,6 +1150,46 @@ class TestArtifacts:
         assert not (tmp_path / "run_config.toml").exists()
 
 
+class TestRequiresAlgo:
+    """A file for one algorithm is refused for every other one."""
+
+    PPO_SETUP = (
+        Path(courtside_dynamics.__file__).parent / "run_configs/paddle_tennis_ppo.toml"
+    )
+
+    @pytest.mark.parametrize("algo", [None, "SAC", "DemoSAC"])
+    def test_the_ppo_setup_never_trains_anything_else(self, tmp_path, algo):
+        with pytest.raises(ValueError, match="requires PPO.*pass algo='PPO'"):
+            build_train_config(
+                "PaddleTennis",
+                algo=algo,
+                log_dir=str(tmp_path),
+                config_file=self.PPO_SETUP,
+            )
+
+    def test_the_named_algorithm_is_accepted(self, tmp_path):
+        config = build_train_config(
+            "PaddleTennis",
+            algo="ppo",
+            log_dir=str(tmp_path),
+            seed=0,
+            config_file=self.PPO_SETUP,
+        )
+        assert config.total_timesteps == 983_040
+        assert config.run_config_file.requires_algo == "PPO"
+
+    def test_a_file_without_the_key_allows_any(self, tmp_path):
+        path = _write(tmp_path, "[train]\nn_envs = 8\n")
+        assert load_run_config(path).requires_algo is None
+
+    @pytest.mark.parametrize(
+        "text", ['requires_algo = "PP0"', "requires_algo = 1", "[requires_algo]"]
+    )
+    def test_anything_but_an_algorithm_fails_at_load(self, tmp_path, text):
+        with pytest.raises(ValueError, match="requires_algo must be one of"):
+            load_run_config(_write(tmp_path, text + "\n"))
+
+
 def _starter_params():
     from courtside_dynamics.run_config import available_run_configs
 
@@ -1181,7 +1222,9 @@ class TestStarterConfigs:
         # And no orphan TOMLs ship without a recipe to consume them.
         package_dir = next(iter(catalog.values())).parent
         stems = {path.stem for path in package_dir.glob("*.toml")}
-        orphans = stems - {r.name_prefix for r in RECIPES.values()}
+        # A named setup of a recipe, tested in tests/test_studies.py.
+        named = {"paddle_tennis_ppo"}
+        orphans = stems - {r.name_prefix for r in RECIPES.values()} - named
         assert not orphans, f"starters without a recipe: {orphans}"
 
     @pytest.mark.parametrize("toml_path, recipe_name", _starter_params())

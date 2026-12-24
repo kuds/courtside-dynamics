@@ -7,10 +7,11 @@ a partial one (``repo_review_20261016.md`` R3). Two files close that:
 
 ``run_record.json`` (:data:`RUN_RECORD_SCHEMA`)
     One JSON object per run: its identity, budget, algorithm, task,
-    comparability key, seeds, git state, library versions, warm start,
-    selection, evaluation snapshots, wall clock, and how it ended. ``train()`` writes it with
-    status ``"running"`` right after ``config.json`` and rewrites it on
-    every terminal path (:data:`TERMINAL_STATUSES`).
+    comparability key, seeds, git state, library versions, CPU threads,
+    warm start, selection, evaluation snapshots, wall clock, and how it
+    ended. ``train()`` writes it with status ``"running"`` right after
+    ``config.json`` and rewrites it on every terminal path
+    (:data:`TERMINAL_STATUSES`).
 ``sync_manifest.json`` (:data:`SYNC_MANIFEST_SCHEMA`)
     The relative path, size and sha256 of every other file in the run
     directory. ``train()`` writes it last, after the final run record,
@@ -37,7 +38,8 @@ ended -- a crashed or interrupted run included, its status says how it
 ended -- not that the run succeeded. Without a manifest (a SIGKILL, a
 dead Colab VM, a run still training, a directory from before run
 records), or with one that does not verify, it is incomplete by
-definition. A complete directory is also **clean** when its record
+definition (:mod:`courtside_dynamics.experiments.seal` closes a killed
+run). A complete directory is also **clean** when its record
 reports nothing wrong with the files it seals (:func:`record_warnings`:
 an unbound best model, unindexed snapshot files); the verify CLI fails
 a complete directory that is not clean unless told to accept it.
@@ -52,7 +54,7 @@ import json
 import os
 import re
 import zipfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -561,6 +563,7 @@ _CONFIG_OBJECTS = (
     "initialization",
     "initialization.source_artifacts",
     "versions",
+    "cpu_threads",
 )
 
 #: The ``best_model_meta.json`` fields the selection block reads, with
@@ -648,7 +651,8 @@ def build_run_record(
     canonical JSON. ``task.eval_protocol`` is the comparability key's
     (the in-loop selection protocol's id and fingerprint,
     ``experiments.protocols.eval_protocol_record``), ``None`` for a run
-    recorded before protocols were versioned. The ``experiment`` block
+    recorded before protocols were versioned. ``cpu_threads`` is ``None``
+    for a run from before it was recorded. The ``experiment`` block
     holds the placeholders the spec system will fill. A ``config.json``
     object of the wrong type is read as missing (:func:`shape_problems`).
 
@@ -676,6 +680,7 @@ def build_run_record(
     algorithm = _mapping(config.get("algorithm"))
     eval_protocol = _mapping(config.get("comparability_key")).get("eval_protocol")
     versions = config.get("versions")
+    cpu_threads = config.get("cpu_threads")
     seed_plan = config.get("seed_plan")
     selection = selection_from_best_model_meta(
         best_model_meta, directory=best_model_dir
@@ -731,6 +736,9 @@ def build_run_record(
         },
         "git": {"sha": config.get("git_sha"), "dirty": git_dirty},
         "versions": dict(versions) if isinstance(versions, Mapping) else None,
+        "cpu_threads": (
+            dict(cpu_threads) if isinstance(cpu_threads, Mapping) else None
+        ),
         "warm_start": _warm_start_section(config),
         "selection": selection,
         "wall_clock": dict(wall_clock) if wall_clock else None,
@@ -817,18 +825,24 @@ def manifest_payload(
 
 
 def write_sync_manifest(
-    run_dir: str | os.PathLike[str], *, run_id: str | None = None
+    run_dir: str | os.PathLike[str],
+    *,
+    run_id: str | None = None,
+    leave_out: Collection[str] = (),
 ) -> dict[str, Any]:
     """Hash every file in ``run_dir`` and atomically write its manifest.
 
     Call it last: a file written afterwards is not listed (see
     :func:`verify_run_dir` for how unlisted files are reported).
-    ``run_id`` defaults to the directory's name.
+    ``run_id`` defaults to the directory's name. ``leave_out`` names
+    files not to list (a killed run's half-written ones,
+    ``experiments.seal``).
     """
     root = Path(run_dir)
     entries = {
         relative: ((root / relative).stat().st_size, sha256_file(root / relative))
         for relative in run_files(root)
+        if relative not in leave_out
     }
     payload = manifest_payload(run_id or root.name, entries)
     write_json_atomic(root / SYNC_MANIFEST_NAME, payload)
@@ -1377,7 +1391,9 @@ def verify_run_dir(
                 f"{record_status!r}: the directory was never sealed -- a "
                 f"mirror pass that did not finish (re-run "
                 f"experiments.sync.sync_run_dir from the sealed local run "
-                f"directory), or a run that died while sealing itself"
+                f"directory), or a run that died while sealing itself. If "
+                f"experiments.seal was stopped while it closed this run, run "
+                f"the same seal command again"
             )
         else:
             cause = (
@@ -1388,7 +1404,8 @@ def verify_run_dir(
             problem = (
                 f"no {SYNC_MANIFEST_NAME} ({cause}): the run never reached a "
                 f"terminal path (still training, killed, a disconnected "
-                f"runtime) or predates run records"
+                f"runtime) or predates run records. For a killed run: python "
+                f"-m courtside_dynamics.experiments.seal"
             )
         return RunDirVerification(
             run_dir=str(root),

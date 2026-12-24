@@ -10,7 +10,8 @@ on:
   # break users while pushes are paused mid-campaign (the glfw-stub
   # mypy override records one such breakage). The weekly run re-resolves
   # the whole matrix between pushes; workflow_dispatch allows an
-  # on-demand check after an upstream release announcement.
+  # on-demand check after an upstream release announcement. These two
+  # also run the ppo-learning job, which pushes and pull requests skip.
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
@@ -129,12 +130,14 @@ jobs:
       # CPU torch first, as in the typecheck job.
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[train,dev]"
-      # -n 2 with the thread pools pinned. Measured on 4 cores: 209s
-      # serial -> 88-133s. The pinning is not optional -- the same -n with
-      # torch's default thread count exceeded 600s, a >3x REGRESSION,
-      # because every xdist worker oversubscribes threads. That is also
-      # why -n is not in addopts: a default that is catastrophic unless
-      # paired with an env var does not belong there.
+      # -n 2 with the thread pools pinned. The pinning is not optional.
+      # Measured on 4 cores when the suite was smaller: 209s serial,
+      # 88-133s with -n 2, and over 600s with -n 2 and torch's default
+      # thread count, because every xdist worker oversubscribes threads.
+      # (On 2026-12-24 the serial suite took 945s of CPU time; -n 2 was
+      # not measured again.) That is also why -n is not in addopts: a
+      # default that is catastrophic unless paired with an env var does
+      # not belong there.
       - name: pytest
         if: matrix.python-version != '3.13'
         env:
@@ -160,6 +163,41 @@ jobs:
           OMP_NUM_THREADS: 1
           MKL_NUM_THREADS: 1
         run: xvfb-run -a pytest -q tests/test_humanoid_tennis_env.py::test_rgb_array_render_smoke
+
+  # Does PPO still learn? Trains BallBalance with its recipe's PPO profile
+  # and fails when the best model balances for less than 700 of 750 steps
+  # on 20 held-out seeds. Minutes of training, so only on the Monday
+  # schedule and on request, never on a push or a pull request.
+  # The tool stops after 330 s by default, so a slow runner would train
+  # for fewer steps and could fail without a regression. Here the
+  # profile's own budget of 1,000,000 steps ends the run, and --seconds is
+  # only a safety net below the job's timeout. If the net does end the
+  # run, the tool says so. The bar is the same either way.
+  ppo-learning:
+    name: PPO still learns BallBalance
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      # CPU torch first, as in the typecheck job.
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[train]"
+      - name: Train and score
+        env:
+          OMP_NUM_THREADS: 1
+          MKL_NUM_THREADS: 1
+        run: >
+          python tools/ppo_learning_probe.py --seconds 2700
+          --log-dir probe --json probe.json
+      - name: Print the result and the run's summary
+        if: failure()
+        run: cat probe.json probe/stage_summary.txt || true
 
   # Not a gate: the CI golden set on the floating ubuntu-latest image,
   # checked against that image's known drift. The baseline is the set

@@ -352,9 +352,55 @@ is wrong.
   with the gradual start is the setting to try. It has not been tried with
   the speed control.
 
-The scores are in [`paddle_bound_evidence.json`](paddle_bound_evidence.json).
-This prints them:
+## Reproduce
+
+The 24 runs trained for 0.5 to 0.6 hours each on one CPU thread, 13.5 hours in
+all. Scoring took about 12 more minutes per run. Use Python 3.13.18 on Ubuntu
+24.04. If you do not have this Python, or if you already have the clone from
+another study, first read [`paddle_december_runs.md`](paddle_december_runs.md).
+It also says what was checked.
+
+**This study needs two policies that are not in git:** those of the long runs
+`seed-3` and `seed-4` at 983,040 steps. The owner has them. Put the folders
+`seed-3` and `seed-4` in `../long-jobs`.
+
+**Without them, train these two jobs first.** Follow the commands in
+[`paddle_long_runs.md`](paddle_long_runs.md#reproduce) up to "One job", and run
+that line with `seed-3` and with `seed-4` instead of `seed-1`. When both have
+finished, skip the first three lines below: in the clone, run
+`. ../study-venv/bin/activate` and go on with `git checkout 673ef00`.
 
 ```bash
+git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
+python -m pip install -r constraints/studies-2026-12.txt
+git checkout 673ef00
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+
+# One job:
+python tools/paddle_bound_cost.py run ../bound-jobs s3-w0.1-1 --long ../long-jobs
+# Or all 26 jobs, four at a time:
+printf '%s\n' s{3,4}-start s{3,4}-w{0,0.01,0.03,0.1}-{1,2,3} |
+  xargs -P 4 -I{} python tools/paddle_bound_cost.py run ../bound-jobs {} --long ../long-jobs
+
+# After the last job, collect the scores and compare them with the published file:
+git checkout dfe644a
+python tools/paddle_bound_cost.py report ../bound-jobs --write ../bound.json
+cmp ../bound.json docs/paddle_bound_evidence.json && echo equal
+
+# The tables alone, from the published scores:
+git checkout dfe644a
 python tools/paddle_bound_cost.py report --read docs/paddle_bound_evidence.json
 ```
+
+- **Jobs.** The names are the seed of the long run that is continued, the
+  weight of the cost and the training seed. `s3-start` and `s4-start` only
+  score the policies that the runs start from. A job directory is used once, so
+  remove it before you repeat a job.
+- **Compare with** [`paddle_bound_evidence.json`](paddle_bound_evidence.json),
+  which holds the published scores. An exact repeat gives the same file. If you
+  trained the two long runs yourself, only the first hash under each `source`
+  should differ, because a saved model contains the time of saving. That was
+  not tried.
+- **The trained policies are not in git.** The owner holds them. Their hashes
+  are in [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl).

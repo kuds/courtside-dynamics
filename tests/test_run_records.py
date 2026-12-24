@@ -26,6 +26,7 @@ from typing import Any
 import gymnasium as gym
 import numpy as np
 import pytest
+import torch
 from stable_baselines3.common.callbacks import BaseCallback
 
 from courtside_dynamics.envs import BallBalanceEnv
@@ -66,6 +67,7 @@ def test_experiments_package_imports_without_sb3_or_torch():
         sys.modules["torch"] = None
         import courtside_dynamics.experiments
         import courtside_dynamics.experiments.records
+        import courtside_dynamics.experiments.seal
         import courtside_dynamics.experiments.sync
         import courtside_dynamics.experiments.verify
         print("ok")
@@ -172,6 +174,32 @@ def test_backfill_cannot_infer_effective_seeds_from_the_request(evidence):
     }
     if evidence:
         assert "seed_plan" in records.shape_problems(config)[0]
+
+
+def test_cpu_threads_are_recorded_and_older_runs_do_without(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMP_NUM_THREADS", "3")
+    monkeypatch.delenv("MKL_NUM_THREADS", raising=False)
+    log_dir = tmp_path / "run"
+    train(_cfg(log_dir, total_timesteps=200))
+    config = json.loads((log_dir / "config.json").read_text())
+    # The count torch uses, and each variable as it was set.
+    assert config["cpu_threads"] == {
+        "torch": torch.get_num_threads(),
+        "OMP_NUM_THREADS": "3",
+        "MKL_NUM_THREADS": None,
+    }
+    record = _record(log_dir)
+    assert record["cpu_threads"] == config["cpu_threads"]
+
+    # A run directory from before the field: neither file has it.
+    del config["cpu_threads"], record["cpu_threads"]
+    write_json_atomic(log_dir / "config.json", config)
+    write_run_record(log_dir, record)
+    write_sync_manifest(log_dir, run_id=record["run_id"])
+    assert verify_run_dir(log_dir, strict=True).clean
+    assert records.resolve_best_checkpoint(log_dir).verified
+    old = build_run_record(config, run_id="r", created_at="t", status="completed")
+    assert old["cpu_threads"] is None
 
 
 def test_run_record_is_built_from_config_json_and_the_outcome():

@@ -294,9 +294,40 @@ were not started, and the paddle speed control is next.
 - **Judge a run by first shots in and rally returns as well,** not only by
   second hits.
 
-The scores are in [`paddle_long_evidence.json`](paddle_long_evidence.json).
-This prints them:
+## Reproduce
+
+The six runs trained for about 1.8 hours each on one CPU thread, 10.9 hours in
+all. Scoring took about 12 more minutes per run. Use Python 3.13.18 on Ubuntu
+24.04. If you do not have this Python, or if you already have the clone from
+another study, first read [`paddle_december_runs.md`](paddle_december_runs.md).
+It also says what was checked.
 
 ```bash
+git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
+python -m pip install -r constraints/studies-2026-12.txt
+git checkout b7ba000
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+
+# One job:
+python tools/paddle_long_runs.py run ../long-jobs seed-1
+# Or all 7 jobs, four at a time:
+printf '%s\n' scripted seed-{1..6} |
+  xargs -P 4 -I{} python tools/paddle_long_runs.py run ../long-jobs {}
+
+# After the last job, collect the scores and compare them with the published file:
+git checkout dfe644a
+python tools/paddle_long_runs.py report ../long-jobs --write ../long.json
+cmp ../long.json docs/paddle_long_evidence.json && echo equal
+
+# The tables alone, from the published scores:
+git checkout dfe644a
 python tools/paddle_long_runs.py report --read docs/paddle_long_evidence.json
 ```
+
+- **Jobs.** There is one job for each seed. `scripted` only scores the scripted
+  player. A job directory is used once, so remove it before you repeat a job.
+- **Compare with** [`paddle_long_evidence.json`](paddle_long_evidence.json),
+  which holds the published scores. An exact repeat gives the same file.
+- **The trained policies are not in git.** The owner holds them. Their hashes
+  are in [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl).

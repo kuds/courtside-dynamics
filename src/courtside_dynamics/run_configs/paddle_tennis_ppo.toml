@@ -1,0 +1,64 @@
+# paddle-ppo/1 -- the PPO setup that PaddleTennis studies start from.
+#
+# With it, all six seeds made second hits on at least 10% of the points they
+# received on paddle-tennis-ground/3 (docs/paddle_limit_runs.md, "constant").
+# The budget is where docs/paddle_late_fall.md found that more steps stop
+# paying. It is not a solved task: the policies hardly rally.
+#
+#   build_train_config("PaddleTennis", algo="PPO", seed=SEED, log_dir=...,
+#                      config_file=<this file>)
+#
+# Pass algo="PPO" with it. A file cannot choose the algorithm, and the recipe
+# trains SAC by default, so any other algorithm, or none, is an error.
+#
+# Every value is written out, so that a change of the recipe cannot change
+# this setup unnoticed. tests/test_studies.py pins what the file resolves
+# to. To change it, raise the number in the first line, and say in
+# docs/DECISIONS.md which study justifies it.
+
+requires_algo = "PPO"
+
+[train]
+total_timesteps = 983_040
+n_envs = 8
+vec_env = "dummy"
+# Rare and short, because evaluation at the recipe's rate took 62-74% of a
+# run. It only makes the trainer save a policy. Score the policies afterwards.
+eval_freq = 491_520
+n_eval_episodes = 2
+eval_n_envs = 1
+snapshot_evals = true
+early_stop_patience = "none"
+early_stop_degenerate_evals = 0
+checkpoint_freq = 0
+checkpoint_diagnosis = "none"
+record_video = false
+video_freq = 0
+
+[train.algo.ppo]
+action_noise_floor = 0.2
+normalize_reward = false
+
+[train.algo.ppo.model_kwargs]
+n_steps = 1024
+batch_size = 1024
+n_epochs = 10
+learning_rate = 3e-4
+gamma = 0.995
+gae_lambda = 0.95
+clip_range = 0.2
+target_kl = "none"
+ent_coef = 0.0
+use_sde = true
+sde_sample_freq = 64
+device = "cpu"
+
+[train.algo.ppo.model_kwargs.policy_kwargs]
+log_std_init = -1.0
+ortho_init = true
+net_arch = [256, 256]
+
+[env]
+reach_mode = "approach"
+reach_shaping = 0.25
+contact_shaping = 0.25

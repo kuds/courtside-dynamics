@@ -126,6 +126,7 @@ from courtside_dynamics.training.artifacts import (
     artifact_path,
     is_empty_directory,
     locate_artifact,
+    present_artifacts,
     update_run_config_with_initialization,
     update_run_config_with_model,
     write_run_config,
@@ -528,19 +529,6 @@ class _RunLifecycle:
         self.model = model
         self.noted_error = error
 
-    def _artifacts(self) -> list[dict[str, str]]:
-        """The layout artifacts present (an empty directory is not one)."""
-        present = []
-        for name in RUN_LAYOUT:
-            if name in ("run_record", "sync_manifest"):
-                continue
-            path = locate_artifact(self.log_dir, name)
-            if path is not None and not is_empty_directory(path):
-                present.append(
-                    {"name": name, "path": os.path.relpath(path, self.log_dir)}
-                )
-        return present
-
     def _write_record(
         self,
         status: str,
@@ -606,7 +594,7 @@ class _RunLifecycle:
             ),
             wall_clock=wall_clock,
             preflight_warnings=self.preflight_warnings,
-            artifacts=self._artifacts(),
+            artifacts=present_artifacts(self.log_dir),
             sync=sync,
             progress=progress,
             snapshots=snapshot_summary(self.log_dir),

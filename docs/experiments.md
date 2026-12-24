@@ -17,7 +17,7 @@ wrong).
 
 | File | Written | Says |
 |---|---|---|
-| `run_record.json` | By `train()` at start (`running`), rewritten on every terminal path | What ran and how it ended (`courtside-run-record/2`): status `completed`, `early_stop`, `interrupted` or `crashed` with a `stop_reason`; budget; algorithm; task fingerprints; comparability key (its `eval_protocol` with the device the in-loop evaluation ran on); seeds; git; versions; warm start; selection (on both selection paths), checked against `best_model_meta.json`'s sha256 bindings and the saves `train()` committed; the evaluation `snapshots`, unindexed files named; wall clock |
+| `run_record.json` | By `train()` at start (`running`), rewritten on every terminal path | What ran and how it ended (`courtside-run-record/2`): status `completed`, `early_stop`, `interrupted` or `crashed` with a `stop_reason`; budget; algorithm; task fingerprints; comparability key (its `eval_protocol` with the device the in-loop evaluation ran on); seeds; git; versions; CPU threads; warm start; selection (on both selection paths), checked against `best_model_meta.json`'s sha256 bindings and the saves `train()` committed; the evaluation `snapshots`, unindexed files named; wall clock |
 | `sync_manifest.json` | Last, after the final record | Path, size and sha256 of every other file (`courtside-sync-manifest/1`) |
 
 A directory is **complete** when its manifest verifies, the record it
@@ -67,6 +67,77 @@ run's keys are `["mean_reward"]`. The summary's best evaluation and
 Best Checkpoint Evaluation section, the notebooks' best-checkpoint
 marker and the harness's best step all read the bound meta's step.
 
+### CPU threads
+
+`config.json` and `run_record.json` hold a `cpu_threads` block: the
+number of threads torch used (`torch`), and `OMP_NUM_THREADS` and
+`MKL_NUM_THREADS` as they were set. A variable that was not set is
+`null`. A run from before this block has none. Its record still
+verifies and its policies still score.
+
+The number matters because it can change a run. Two PaddleTennis PPO
+runs with the same seed and one thread logged the same values. With two
+threads the values differed from the first policy update on. With the
+study setup `paddle-ppo/1`, most of them then differed in the third to
+fifth digit. The effect on final scores was not measured. So compare
+runs only at the same number of threads. `train()` records the number
+and refuses nothing.
+
+### Closing a killed run
+
+A run that is killed from outside (SIGKILL, out of memory, a power cut)
+keeps a record that says `running` and gets no `sync_manifest.json`.
+Every reader then refuses its files, good snapshots included. If the
+directory is still there, close it with
+
+```bash
+python -m courtside_dynamics.experiments.seal <run_dir>
+# Only if the first refuses because a file changed in the last 15 minutes,
+# and you know that the process is gone:
+python -m courtside_dynamics.experiments.seal --dead <run_dir>
+```
+
+The command marks the run as `crashed` in `run_record.json`, with a
+`stop_reason` that names the command, and then writes the manifest. It
+changes and deletes nothing else. `finished_at` is the time of the last
+write to the run, or of the copy, if the copy did not keep file times.
+The number of steps trained stays `null`, because only the dead process
+knew it. The snapshots, the best model and the periodic checkpoints can
+then be loaded and scored like those of any other run. The command needs
+the `train` extra.
+
+It refuses, and writes nothing, when
+
+- the record says that the run ended, or a manifest exists already. A
+  mirror that `sync_dir` keeps has one. Its files can be scored as they
+  are, unless the process died while it was copying. Then close the local
+  directory and copy it again with `sync_run_dir`;
+- the run was sealed before and its files have changed since. That is how
+  an unfinished or damaged copy looks. Copy it again from the original;
+- a process on this machine has a file of the run open for writing. This
+  check works on Linux only. Stop that process first;
+- a file of the run changed in the last 15 minutes. Pass `--dead` if you
+  know that the process is gone. Think of other machines too: the
+  command cannot see a process there.
+
+If the command itself is stopped halfway, for example by a full disk, run
+it again. It then only adds the manifest.
+
+A process that dies while it writes a snapshot leaves one of two things.
+Neither is ever scored:
+
+- **A temporary file** (`.snapshot_<N>_steps.zip.tmp-<pid>`). It is left
+  out of the manifest and named in the output. `verify` calls the
+  directory incomplete until you delete that file.
+- **A snapshot that `snapshots/index.json` does not name.** The record
+  lists it, and `verify` calls the directory not clean.
+
+`rescore` refuses the whole run when one file that it would score is
+damaged. `seal` warns about damaged snapshots, best-model files and
+checkpoint zips. Leave the damaged file out: `--steps` takes the steps of
+the good snapshots and checkpoints, and `--which` the kinds to score, for
+example `--which best,snapshots`.
+
 ### Reading training reports
 
 A timestep counts environment transitions. A callback can finish the
@@ -109,7 +180,8 @@ snapshot against `snapshots/index.json`, and compares the step to the
 model's own counter. Unrelated output such as videos can be absent.
 For a partial sync, restore the original files from the producer before
 retrying. Creating a replacement manifest from the damaged copy would
-erase evidence of the mismatch.
+erase evidence of the mismatch. A killed run never had a manifest:
+[close it](#closing-a-killed-run) first.
 
 The checkpoint reader requires `courtside-run-record/2` for runs with a
 record. Use the producing revision to inspect a version 1 run. Changing
@@ -553,6 +625,133 @@ python -m courtside_dynamics.experiments.probe --recipe PaddleTennis --policy or
 The same witness under `--protocol paddle-npoint@v5` scores the bare
 task. The lever "audit mode" (a reward term logged but not paid)
 arrives with the levers (design L6).
+
+## Adding a PaddleTennis study
+
+[`studies/_kit.py`](../studies/_kit.py) trains, scores and reports PPO runs.
+A study file only names its arms, its seeds and its rule. Every arm starts
+from the setup `paddle-ppo/1`, which is the file
+[`paddle_tennis_ppo.toml`](../src/courtside_dynamics/run_configs/paddle_tennis_ppo.toml).
+The kit needs a clone of the repository, because the installed package does
+not have `studies/`.
+
+1. **Write the plan** in `docs/paddle_start_noise.md`: the question, the arms,
+   the seeds, the budget and the rule for the verdict. Add its row to
+   `docs/README.md`.
+2. **Reserve the evaluation seeds.** Add a constant and a row for a new block
+   to [`seed_ledger.py`](../src/courtside_dynamics/seed_ledger.py), as
+   `LIMIT_RUNS` has. Pick training seeds that no other study used.
+3. **Write the study** as `studies/start_noise.py`:
+
+```python
+"""PPO that starts with more exploration noise.
+
+The plan, its decision rule and the results are in docs/paddle_start_noise.md.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+
+from courtside_dynamics.seed_ledger import START_NOISE
+from courtside_dynamics.training import TrainConfig
+from studies import _kit as kit
+
+
+def loud(base: TrainConfig) -> TrainConfig:
+    policy = {**base.model_kwargs["policy_kwargs"], "log_std_init": -0.5}
+    return dataclasses.replace(
+        base, model_kwargs={**base.model_kwargs, "policy_kwargs": policy}
+    )
+
+
+STUDY = kit.Study(
+    name="start_noise",
+    page=kit.DOCS / "paddle_start_noise.md",
+    evidence=kit.DOCS / "paddle_start_noise.json",
+    schema="paddle-start-noise/1",
+    arms={"base": kit.Arm(), "loud": kit.Arm(loud)},
+    seeds={"1": 15_021_000, "2": 15_022_000, "3": 15_023_000},
+    score_seeds=START_NOISE,
+)
+COLUMNS = [
+    ("First hit, receiving", "receiving_k1", ".1%"),
+    ("First shot in", "receiving_landed", ".1%"),
+    ("Shots landed per episode", "returns", ".2f"),
+    ("Real noise", "noise", ".2f"),
+]
+
+
+def report(results: kit.Results) -> list[str]:
+    better = kit.pair_rule(results, "returns", kit.FIRST, enough=3)
+    return [
+        *kit.seed_table(results, "base", COLUMNS, updates=True),
+        *kit.seed_table(results, "loud", COLUMNS, updates=True),
+        *kit.average_table(results, COLUMNS),
+        f"More shots landed, by the rule: **{better}**",
+    ]
+
+
+if __name__ == "__main__":
+    kit.main(STUDY, report)
+```
+
+4. **Test and commit.** `pytest tests/test_studies.py` finds the new file by
+   itself. It also runs the report on invented scores. While runs are missing,
+   the verdict must say `INCOMPLETE`, as `pair_rule` does. Commit the plan and
+   the code before the first run.
+5. **Run every job** from a clean clone, one CPU thread each:
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+python -m studies.start_noise run DIR base-1
+python -m studies.start_noise report DIR          # the tables so far
+python -m studies.start_noise report DIR --write  # after the last job
+```
+
+6. **Publish.** `--write` saves the scores in the study's evidence file. It
+   never replaces one. Copy the printed report to the page. You can add text
+   before a heading, but not between a heading and its tables. The test
+   compares the page with the evidence file. When the question is answered,
+   delete the study's code and keep the page and the evidence.
+
+A job is called arm, hyphen, number. An arm's name may have hyphens too, but
+the numbers in `seeds` may not.
+
+`run` refuses to start when torch uses more than one CPU thread, when code is
+not committed, when the setup no longer gives `paddle-ppo/1`, or when no
+policy would be saved at a scored step. Two threads give other results than
+one, from the first policy update on. It also refuses a setting without a
+name, such as a lambda as the learning rate. Use SB3's `LinearSchedule`. It
+does not score a folder that another study trained with other settings, so
+give each study its own `DIR`.
+
+If a job dies while it trains, delete its folder and run it again. The kit
+does not accept a run that was closed with `seal`. Closing it only lets you
+score its snapshots by hand (see [Closing a killed run](#closing-a-killed-run)).
+If a job dies while it scores, run it again as it is.
+
+**Compare the numbers of studies and protocols only on the same seeds.** A
+study plays the episodes of `paddle-npoint@v5` and counts them the same way,
+but on seeds of its own. An arm can also reuse the published runs of another
+study: `kit.Arm(source=(kit.DOCS / "paddle_limit_evidence.json", "constant"))`.
+Then use that study's training seeds, evaluation seeds, scored steps and
+budget. The kit refuses anything else before the first run.
+
+The evidence has one row per scored policy:
+
+| Field | What it holds |
+|---|---|
+| `returns`, `rally_returns` | Shots landed per episode, and those after the first of a point |
+| `receiving`, `serving` | Points in that role. Then the points with a hit, with a first shot over the net, with one that landed in, and with a second hit |
+| `balls`, `swings` | Balls the policy had to play, and those at which the paddle moved forward at 0.5 m/s or more |
+| `top_speed`, `command` | For each of these balls: the paddle's top forward speed in m/s, and the mean forward command before it is clipped to -1 and 1 |
+| `hit_speed`, `depth` | For the first shot of each receiving point: the paddle's forward speed at the hit, and how many metres past the net it landed, in or out |
+
+`top_speed`, `command`, `hit_speed` and `depth` each hold three numbers: the
+10%, 50% and 90% points. The scripted player has only the first two rows of
+this table. Each trained job also has its setup, protocol, seed, library
+versions, number of CPU threads and the sha256 of its policies.
 
 ## On Colab
 

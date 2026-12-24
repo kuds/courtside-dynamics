@@ -26,6 +26,9 @@
 # Usage: build_train_config("PaddleTennis", log_dir=..., config_file=<this file>)
 # Everything here matches the recipe today; edit a value to diverge.
 # (docs/run_config_file_spec.md for merge semantics.)
+#
+# For PPO, start from paddle_tennis_ppo.toml beside this file instead. The
+# recipe's PPO profile below did worse than the settings it builds on.
 
 [train]
 total_timesteps = 2_000_000
@@ -55,8 +58,8 @@ eval_freq = 25_000        # env steps (summed across workers) between evals
 eval_freq = 32_768
 # Keep the real action noise from falling below a value, and log it as
 # train/action_std. 0 only logs. The std that SB3 logs is several times
-# smaller than the real noise (docs/paddle_shot_reward.md). Tried only with
-# a lower starting noise, which gained nothing over three seeds.
+# smaller than the real noise (docs/paddle_shot_reward.md).
+# paddle_tennis_ppo.toml sets it. It has not been compared by itself.
 # action_noise_floor = 0.2
 # Charge the policy for commands beyond the action limits, and log the cost
 # as train/action_bound_cost. 0 only logs. In a test on two stuck seeds no
@@ -65,9 +68,12 @@ eval_freq = 32_768
 # Raise it gradually when a run continues a policy trained without the cost.
 # action_bound_ramp_steps = 131_072
 
-# The recipe's PPO profile (not yet probed): rollout 1024, minibatch
-# 256, target_kl 0.02, gSDE resampled every 64 steps, log_std_init -2
-# without orthogonal init, ent_coef 0, CPU. Uncomment to tune.
+# The recipe's PPO profile: rollout 1024, minibatch 256, target_kl 0.02,
+# gSDE resampled every 64 steps, log_std_init -2 without orthogonal init,
+# ent_coef 0, CPU. On paddle-tennis-ground/2 it reached fewer serves than
+# the settings that paddle_tennis_ppo.toml builds on, with either reach
+# reward (docs/paddle_reach_reward.md). It is untested on the current
+# version. Uncomment to tune.
 # [train.algo.ppo.model_kwargs]
 # target_kl = 0.02
 # sde_sample_freq = 64
@@ -89,8 +95,8 @@ eval_freq = 32_768
 # the recipe's: once, by distance to the bounce spot, refunded without a
 # legal hit. "approach" pays for closing in on the ball after its bounce
 # and keeps what it paid. Evaluation is unaffected. It passed its
-# comparison only with other PPO settings than the recipe's. Copy them from
-# docs/paddle_reach_reward.md. SAC is untested.
+# comparison only with other PPO settings than the recipe's. Those are in
+# paddle_tennis_ppo.toml. SAC is untested.
 # reach_mode = "approach"
 #
 # Pay for a shot that gets over the net, graded by where it lands

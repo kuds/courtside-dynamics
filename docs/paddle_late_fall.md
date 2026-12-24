@@ -212,3 +212,43 @@ Reported without a rule, averages of the final policies:
 | late, 2M | 2.63 | 1.31 | 0.73 | 41.4% |
 | constant, 3M | 2.36 | 1.12 | 0.47 | 32.5% |
 | late, 3M | 2.75 | 1.44 | 0.80 | 47.8% |
+
+## Reproduce
+
+The six runs trained for 1.9 to 2.0 hours each on one CPU thread, 11.6 hours in
+all. Scoring took about 15 more minutes per run. Use Python 3.13.18 on Ubuntu
+24.04. If you do not have this Python, or if you already have the clone from
+another study, first read [`paddle_december_runs.md`](paddle_december_runs.md).
+It also says what was checked.
+
+```bash
+git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
+python -m pip install -r constraints/studies-2026-12.txt
+git checkout 16e376c
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+
+# One job:
+python tools/paddle_late_fall.py run ../late-jobs flags-1
+# Or all 6 jobs, four at a time:
+printf '%s\n' flags-{1..6} |
+  xargs -P 4 -I{} python tools/paddle_late_fall.py run ../late-jobs {}
+
+# After the last job, collect the scores and compare them with the published file:
+git checkout dfe644a
+python tools/paddle_late_fall.py report ../late-jobs --write ../late.json
+cmp ../late.json docs/paddle_late_evidence.json && echo equal
+
+# The tables alone, from the published scores:
+git checkout dfe644a
+python tools/paddle_late_fall.py report --read docs/paddle_late_evidence.json
+```
+
+- **Jobs.** There is one job for each seed. The `constant` runs are those of
+  [`paddle_limit_runs.md`](paddle_limit_runs.md#reproduce). The tool also
+  offers `plain-1` to `plain-6`, which were never run. A job directory is used
+  once, so remove it before you repeat a job.
+- **Compare with** [`paddle_late_evidence.json`](paddle_late_evidence.json),
+  which holds the published scores. An exact repeat gives the same file.
+- **The trained policies are not in git.** The owner holds them. Their hashes
+  are in [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl).

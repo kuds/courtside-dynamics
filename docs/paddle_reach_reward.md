@@ -209,10 +209,42 @@ reach_mode = "approach"
   [`paddle_long_runs.md`](paddle_long_runs.md#recommendation).
 - **Still open:** which of the reward's three changes matters.
 
-The scores behind the two results tables are in
-[`paddle_reach_evidence.json`](paddle_reach_evidence.json). This prints
-them, with the policies saved at 491,520 steps:
+## Reproduce
+
+The 12 runs trained for 0.2 to 0.3 hours each on one CPU thread, 3.1 hours in
+all. Scoring took about 5 more minutes per run. Use Python 3.13.18 on Ubuntu
+24.04. If you do not have this Python, or if you already have the clone from
+another study, first read [`paddle_december_runs.md`](paddle_december_runs.md).
+It also says what was checked.
 
 ```bash
+git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
+python -m pip install -r constraints/studies-2026-12.txt
+git checkout 08f9f3c
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+
+# One job:
+python tools/paddle_reach_comparison.py run ../reach-jobs tuned-approach-1
+# Or all 13 jobs, four at a time:
+printf '%s\n' scripted {tuned,recipe}-{bounce,approach}-{1,2,3} |
+  xargs -P 4 -I{} python tools/paddle_reach_comparison.py run ../reach-jobs {}
+
+# After the last job, collect the scores and compare them with the published file:
+git checkout dfe644a
+python tools/paddle_reach_comparison.py report ../reach-jobs --write ../reach.json
+cmp ../reach.json docs/paddle_reach_evidence.json && echo equal
+
+# The tables alone, from the published scores:
+git checkout dfe644a
 python tools/paddle_reach_comparison.py report --read docs/paddle_reach_evidence.json
 ```
+
+- **Jobs.** The names are PPO settings, reward and seed. `scripted` only scores
+  the scripted player. A job directory is used once, so remove it before you
+  repeat a job.
+- **Compare with** [`paddle_reach_evidence.json`](paddle_reach_evidence.json),
+  which holds the published scores. An exact repeat gives the same file. The
+  printed tables also have the policies saved at 491,520 steps.
+- **The trained policies are not in git.** The owner holds them. Their hashes
+  are in [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl).

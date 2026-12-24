@@ -1,7 +1,7 @@
 # Run-configuration starter files
 
-One TOML per registered recipe (`courtside_dynamics.recipes.RECIPES`),
-shipped as package data so pip installs (Colab included) carry them.
+One TOML per registered recipe (`courtside_dynamics.recipes.RECIPES`) and one
+PPO setup, shipped as package data so pip installs (Colab included) carry them.
 Discover and use them via:
 
 ```python
@@ -18,6 +18,18 @@ cfg = build_train_config("WallBallTrueBaseline", log_dir=LOG_DIR, seed=SEED,
 
 Full format, precedence, and merge semantics:
 `docs/run_config_file_spec.md`.
+
+`paddle_tennis_ppo.toml` is not a starter. It is `paddle-ppo/1`, the PPO
+setup that PaddleTennis studies start from, and it differs from the recipe on
+purpose. It works only with `algo="PPO"`:
+
+```python
+from importlib.resources import files
+
+setup = files("courtside_dynamics") / "run_configs" / "paddle_tennis_ppo.toml"
+cfg = build_train_config("PaddleTennis", algo="PPO", log_dir=LOG_DIR, seed=SEED,
+                         config_file=str(setup))
+```
 
 Conventions for these starters:
 

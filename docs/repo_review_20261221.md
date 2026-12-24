@@ -5,6 +5,11 @@ Kind: **Review snapshot**, pinned to `main`@`2df2f21` (the merge of PR
 [`repo_review_20261127.md`](repo_review_20261127.md) and does not repeat
 that review's open items unless something new was measured.
 
+**Update, 2026-12-23.** Section 7 is replaced by
+[`repo_review_20261223.md`](repo_review_20261223.md). It tried this
+section's plan and advises deleting finished studies instead of moving them,
+and not splitting `experiments/`.
+
 **Update, 2026-12-22.** The first part of next step 2 is done: the new
 reach reward is an option, compared over three seeds in
 [`paddle_reach_reward.md`](paddle_reach_reward.md). It holds up with the

@@ -12,6 +12,38 @@ statistics with their producing revision. Follow the
 [spin migration](docs/paddle_tennis_world_spin.md) before transferring
 policies. Rebuild normalization statistics on the new task.
 
+- **One PPO setup and one kit for PaddleTennis studies.**
+  `run_configs/paddle_tennis_ppo.toml`, named `paddle-ppo/1`, has the
+  settings of the constant-rate runs in
+  [the forward-limit study](docs/paddle_limit_runs.md), for 983,040 steps.
+  Its new key `requires_algo = "PPO"` makes any other algorithm an error. Run
+  configuration files without the key work as before. The recipe still trains
+  SAC by default. `studies/_kit.py` runs, scores and reports a study, and
+  `studies/limit_runs.py` gives the published report of the forward-limit
+  study. The kit refuses a run that does not use one CPU thread, and never
+  replaces published evidence.
+  [How to add a study](docs/experiments.md#adding-a-paddletennis-study).
+- **Run records name the CPU threads.** `config.json` and
+  `run_record.json` have a `cpu_threads` block: the number torch used,
+  `OMP_NUM_THREADS` and `MKL_NUM_THREADS`. Two threads instead of one
+  changed the logged values of a PPO run from its first policy update on.
+  Older runs without the block verify and score as before.
+- **A killed run can be closed.**
+  `python -m courtside_dynamics.experiments.seal <run_dir>` marks it as
+  crashed and writes its manifest, so its snapshots can be loaded and
+  scored. It refuses a run that ended by itself or may still be alive. See
+  [Closing a killed run](docs/experiments.md#closing-a-killed-run).
+- **CI checks every Monday that PPO still learns BallBalance.** The new job
+  runs `tools/ppo_learning_probe.py` on the weekly schedule and on request,
+  never on a pull request. It trains for the full 1,000,000 steps, so a slow
+  runner takes longer instead of training less. The tool now uses the same
+  pinned CPU numerics as every other run.
+- **The December studies have the commands and versions to repeat them.** The
+  eight PaddleTennis study pages end with a "Reproduce" section.
+  [`docs/paddle_december_runs.md`](docs/paddle_december_runs.md) lists all
+  102 runs, and `constraints/studies-2026-12.txt` has the exact library
+  versions. The first 49,152 steps or more of ten runs were repeated exactly.
+  No run was repeated in full. This entry changes no code.
 - **BallBounce.** Match the pre-impact and release samples and check
   drops at the final pose. Seed 3 no longer earns a bounce bonus on
   a downward rebound.

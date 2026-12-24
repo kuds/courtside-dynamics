@@ -171,6 +171,25 @@ def _workflow_jobs(text: str | None = None) -> dict[str, list[str]]:
     return jobs
 
 
+def test_ci_checks_that_ppo_learns_weekly_and_never_on_a_pull_request():
+    """The step budget must end the run, so a slow runner cannot fail it."""
+    text = (REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    job = text.split("\n  ppo-learning:\n")[1].split("\n\n")[0]
+    assert (
+        "    if: github.event_name == 'schedule' || "
+        "github.event_name == 'workflow_dispatch'\n"
+    ) in job
+    assert "OMP_NUM_THREADS: 1\n" in job
+    [command] = [
+        command
+        for command in _workflow_jobs()["ppo-learning"]
+        if "ppo_learning_probe.py" in command
+    ]
+    cap = int(re.search(r"--seconds (\d+)", command)[1])
+    timeout = 60 * int(re.search(r"timeout-minutes: (\d+)", job)[1])
+    assert 330 < cap < timeout
+
+
 def _pip_install(command: str) -> tuple[list[str], dict[str, list[str]]] | None:
     """``(requirements, options)`` of a ``pip install`` command, else None.
 

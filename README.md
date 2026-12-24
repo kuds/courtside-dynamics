@@ -179,9 +179,9 @@ that keeps SAC and PPO runs of one task apart. A PPO run's
 `stage_summary.txt` also flags trust-region and exploration trouble
 under Training Health. Two learning bars guard PPO: a CI test learns a
 1-D reach through `train()` in about 11 s, and
-`tools/ppo_learning_probe.py` (minutes; run by hand, a nightly job is
-planned) must balance BallBalance for at least 700 of 750 steps on 20
-held-out seeds. See [`docs/design_ppo_first_class_20261016.md`](docs/design_ppo_first_class_20261016.md).
+`tools/ppo_learning_probe.py` (minutes; every Monday in CI) must balance
+BallBalance for at least 700 of 750 steps on 20 held-out seeds. See
+[`docs/design_ppo_first_class_20261016.md`](docs/design_ppo_first_class_20261016.md).
 
 For full control, construct `TrainConfig` directly:
 
@@ -212,6 +212,8 @@ the package (`courtside_dynamics/run_configs/`, see its README): discover them
 with `run_config.available_run_configs()` and copy one for editing with
 `run_config.copy_starter_config(env_name, dest_dir)` — so Colab's
 pip-installed sessions can bootstrap a config without cloning the repo.
+For PPO on PaddleTennis, use `paddle_tennis_ppo.toml` in the same folder with
+`algo="PPO"`.
 
 ### Notebooks
 
@@ -414,17 +416,18 @@ python -m mypy
 python -m pytest
 ```
 
-`pytest` runs the suite serially in about 3.5 minutes. To parallelize,
+`pytest` runs the suite serially in 16 to 20 minutes (945 s of CPU time and
+1,172 s in all on a busy 4-core machine, 2026-12-24). To parallelize,
 **always pin the thread pools**:
 
 ```bash
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 pytest -n 2
 ```
 
-Measured on 4 cores: 209s serial → 88–133s across runs. The pinning is
-not optional —
-the same `-n 2` with torch's default thread count exceeded 600s, a >3×
-regression, because each `pytest-xdist` worker oversubscribes threads.
+The pinning is not optional. Measured on 4 cores when the suite was
+smaller: 209s serial, 88–133s with `-n 2`, and over 600s with `-n 2` and
+torch's default thread count, because each `pytest-xdist` worker
+oversubscribes threads.
 That is why `-n` is deliberately absent from `addopts`; CI pairs the two
 explicitly.
 
@@ -549,12 +552,13 @@ courtside-dynamics/
 │   ├── training/                # SAC/PPO training, artifacts, and promotion
 │   ├── experiments/             # Run records, sync manifests, verification, run index,
 │   │                            #   snapshots, eval protocols, re-scoring harness, select, probe
-│   ├── run_configs/             # Packaged starter TOMLs, one per recipe
+│   ├── run_configs/             # Packaged starter TOMLs, one per recipe, and the PPO setup
 │   ├── digests.py               # Golden env-stream digests (the refactor gate)
 │   ├── recipes.py               # Curated environment/training presets
 │   ├── run_config.py            # TOML run-config loading, merge, provenance
 │   ├── notebook_utils.py        # Colab setup, plots, replay, and audits
 │   └── scripted_policies.py     # Deterministic validation oracles
+├── studies/                     # Open training studies and the kit that runs them
 ├── tools/                       # Calibration sweeps, packaging checks, refactor gates
 ├── notebooks/
 └── tests/                       # golden/: the recorded digests and snapshot
