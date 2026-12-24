@@ -84,6 +84,31 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
+### Adopt no setup for PPO from a copied player yet · Tested 2026-12-24
+
+**Decision.** No setup is adopted for training on from a copy of the scripted
+player. `paddle-ppo/1` stays the setup for training from scratch.
+
+**Evidence.** [Eight pairs](paddle_copy_start.md#results), with a rule fixed
+before the first run. The copies make 4.39 rally returns per episode.
+`paddle-ppo/1` erases the skill in all eight. With `use_sde` false PPO keeps
+3.53 on average, but only three pairs stay within 0.5 of their copy, and seven
+were needed. Freezing the input scaling on top is not shown to help.
+
+**What to know when working on it**
+
+- **The noise setting depends on the start.** After a copy, noise drawn at
+  every step beats the held noise of `paddle-ppo/1` in eight of eight pairs.
+  From scratch it looks worse: one of eight runs makes second hits, against
+  six of six with `paddle-ppo/1`. That second comparison was not planned.
+- **Score a policy with its training noise too when it gets worse.** With the
+  noise that PPO starts with, the copies make 0.98 rally returns instead of
+  4.39. All 16 runs learned to play better with noise, and 14 of them play
+  worse without it. A rising training reward says nothing about play without
+  noise.
+- **The next thing to test is less noise.** These runs start at 0.37 and end
+  near 0.3. Whether less noise keeps the skill is not tested.
+
 ### Replace the task by `paddle-tennis-ground/3` with a forward limit · Implemented 2026-12-23
 
 **Decision.** PaddleTennis changes in place, for both players:

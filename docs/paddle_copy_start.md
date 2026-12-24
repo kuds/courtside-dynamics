@@ -1,7 +1,13 @@
 # PaddleTennis: PPO that trains on from a copy of the scripted player
 
-Kind: **Planned**, 2026-12-24. The plan is committed before the first run.
-There are no [results](#results) yet.
+Kind: **Measured**, 2026-12-24. The plan was committed before the first run.
+
+**No tested setup keeps enough of the copied skill, so none is adopted.** The
+tuned setup `paddle-ppo/1` erases it. With noise drawn at every step PPO keeps
+most of it: 3.53 rally returns per episode, against 4.39 for the copies. Eight
+runs from scratch with the same noise make 0.09. Freezing the input scaling is
+not shown to help. A check after the runs points to the training noise as the
+main cause of the loss. The [results](#results) are below the plan.
 
 Can PPO train on from a copy of the scripted player without losing its
 rallies, and what does it need for that?
@@ -180,11 +186,12 @@ run 20 MB of disk.
 
 Use Python 3.13.18 on Ubuntu 24.04. If you do not have this Python, first read
 [`paddle_december_runs.md`](paddle_december_runs.md). The clone must stay
-untouched until the last job has started. The commit of the runs will be named
-here with the results.
+untouched until the last job has started. The runs used commit `d7d3f68`. A
+later commit has the published evidence, and then the kit refuses to run.
 
 ```bash
 git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+git checkout d7d3f68
 python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
 python -m pip install -r constraints/studies-2026-12.txt
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
@@ -210,4 +217,313 @@ python -m studies.copy_start report ../copy-jobs --write  # after the last job
 
 ## Results
 
-None yet.
+Run on 2026-12-24 at commit `d7d3f68`. All 41 jobs finished in about 6 hours,
+with no crash or rerun. Each policy played 50 episodes.
+
+| Arm | Pairs that keep the skill | Verdict | Pairs above their copy | Above its copy | Average change from the copy | Pairs whose training reward rose |
+|---|---|---|---|---|---|---|
+| held | 0 of 8 | **DOES NOT KEEP** | 0 of 8 | not shown | -4.29 | 8 of 8 |
+| fresh | 3 of 8 | **DOES NOT KEEP** | 1 of 8 | not shown | -0.87 | 8 of 8 |
+| frozen | 3 of 8 | **DOES NOT KEEP** | 1 of 8 | not shown | -0.64 | 8 of 8 |
+
+The setup to train on from a copy: **NOTHING**
+
+| Change | Compared | Pairs above | Verdict | Average difference |
+|---|---|---|---|---|
+| Noise drawn at every step | `fresh` over `held` | 8 of 8 | **HELPS** | +3.42 |
+| Frozen input scaling | `frozen` over `fresh` | 3 of 8 | **NOT SHOWN TO HELP** | +0.23 |
+| Start from the copy | `fresh` over `scratch` | 8 of 8 | **HELPS** | +3.44 |
+
+- **No arm keeps the skill, by the rule.** `fresh` and `frozen` stay within 0.5
+  of their copy in three of eight pairs each, and seven were needed. On average
+  they still make 80% and 85% of the copies' rally returns.
+- **`paddle-ppo/1` erases a copy.** After the first 122,880 steps all eight
+  runs of `held` make 0.00 rally returns. In the second half of training the
+  best one makes 0.73.
+- **Noise drawn at every step helps after a copy.** `fresh` is above `held` in
+  all eight pairs. The switch changes three things at once, and the study
+  cannot say which of them matters.
+- **Starting from the copy helps.** `fresh` is above `scratch` in all eight
+  pairs, by 3.44 rally returns on average.
+- **Frozen input scaling is not shown to help.** `frozen` is above `fresh` in
+  three pairs, below it in four and equal in one. Its higher average comes from
+  pairs 1 and 8.
+- **No arm improves on its copy.** One pair in `fresh` and one in `frozen` end
+  above their copy.
+- **All three arms learned.** Their training reward rose in all eight pairs,
+  while their rally returns fell. [The check below](#why-the-skill-gets-worse)
+  looks into this.
+- **By the plan** no setup is adopted for training from a copy. `paddle-ppo/1`
+  stays the setup for training from scratch.
+
+### Noticed after the runs
+
+The plan did not set out to test these points. They are not evidence of the
+same strength.
+
+- **The noise of `fresh` looks worse from scratch.** Only one of the eight
+  `scratch` runs makes second hits on at least 10% of the points it receives
+  at the end. With `paddle-ppo/1` all six runs of
+  [`paddle_limit_runs.md`](paddle_limit_runs.md) did after the same number of
+  steps. They have other seeds and other scored episodes. So the noise that
+  keeps a copied skill is not a better setup for finding one.
+- **The first steps cost the most.** At 122,880 steps `fresh` averages 2.95
+  rally returns and `frozen` 2.20. By 491,520 steps they are back at 4.01 and
+  3.95. After that they stop rising. The value network is untrained at the
+  start, which could be a reason. Nothing here tests it.
+- **The losses are mostly on the first shot.** When receiving, the copies land
+  94.7% of their first shots. `fresh` lands 76.2% and `frozen` 82.1%.
+
+#### Why the skill gets worse
+
+PPO learns while noise is added to its actions, but the study scores policies
+without noise. To see what that does, the copies and the final policies played
+the same 50 episodes again, with the noise of their training. Without noise the
+replays give exactly the published scores.
+
+| Rally returns per episode, average of the 8 pairs | Copy | `fresh` | `frozen` |
+|---|---|---|---|
+| Without noise, as the study scores | 4.39 | 3.87 | 3.70 |
+| With the noise at the end of its training | 1.47 and 1.56 | 3.49 | 3.27 |
+| With the noise at the start, 0.37 | 0.98 | – | – |
+
+- **The training noise breaks the copied play.** At the noise PPO starts with,
+  a copy makes about one rally return per episode instead of more than four.
+- **PPO learned what it was trained on.** Each of the 16 final policies plays
+  better with its own noise than its copy does with that same noise.
+- **Most of the same policies play worse without noise.** In 14 of the 16 runs
+  the final policy makes fewer rally returns than its copy. In five of the 14
+  the gap is less than 0.2, which is within the noise of 50 episodes.
+
+The reward itself does not prefer the new play. Without noise the copies also
+earn more of the training reward, shaping included:
+
+| Training reward per episode, average of the 8 pairs | Copy | `fresh` | `frozen` |
+|---|---|---|---|
+| Without noise | 13.99 | 12.66 | 12.43 |
+| With the noise at the end of its training | 8.01 and 8.21 | 12.07 | 11.86 |
+
+So the runs seem to give up precise play for play that survives noise. That
+does not prove that the noise causes the loss. Only runs with less noise can
+show it.
+
+How much noise a copy can take, as an average over the eight copies:
+
+| Noise added to each action | none | 0.05 | 0.10 | 0.15 | 0.20 | 0.37 |
+|---|---|---|---|---|---|---|
+| Rally returns per episode | 4.39 | 4.11 | 3.73 | 3.15 | 2.58 | 0.98 |
+| Lowest and highest copy | 4.14-4.60 | 3.96-4.34 | 3.52-3.88 | 3.02-3.28 | 2.32-2.78 | 0.92-1.04 |
+
+Even a noise of 0.10 costs a copy about 0.7 rally returns, and 0.20 costs 1.8.
+The eight final `fresh` policies hardly mind such noise. They make 3.87 rally
+returns without noise, 3.92 at 0.10 and 3.73 at 0.20.
+
+The script is in the [appendix](#appendix-play-with-noise).
+
+### Every pair and every run
+
+#### Rally returns of every pair (runs: average of the last 4 checkpoints)
+
+| Pair | copy | held | fresh | frozen | scratch |
+|---|---|---|---|---|---|
+| 1 | 4.34 | 0.05 | 3.33 | 4.52 | 0.00 |
+| 2 | 4.34 | 0.00 | 3.08 | 3.08 | 0.01 |
+| 3 | 4.48 | 0.01 | 4.08 | 3.52 | 0.06 |
+| 4 | 4.38 | 0.04 | 3.87 | 3.29 | 0.00 |
+| 5 | 4.14 | 0.04 | 4.38 | 4.12 | 0.62 |
+| 6 | 4.46 | 0.00 | 3.27 | 3.47 | 0.01 |
+| 7 | 4.60 | 0.73 | 4.16 | 4.00 | 0.00 |
+| 8 | 4.42 | 0.00 | 2.04 | 4.04 | 0.01 |
+| average | 4.39 | 0.11 | 3.53 | 3.75 | 0.09 |
+
+#### Shots by role, averages over the pairs (runs: last 4 checkpoints)
+
+| Player | First shot in, receiving | Second hit, receiving | First shot in, serving | Second hit, serving | Shots landed per episode | Rally returns per episode |
+|---|---|---|---|---|---|---|
+| copy | 94.7% | 90.1% | 89.2% | 87.5% | 5.68 | 4.39 |
+| held | 46.3% | 18.6% | 12.8% | 4.9% | 1.47 | 0.11 |
+| fresh | 76.2% | 69.5% | 80.4% | 74.8% | 5.01 | 3.53 |
+| frozen | 82.1% | 75.6% | 83.1% | 76.0% | 5.22 | 3.75 |
+| scratch | 17.3% | 5.8% | 9.3% | 2.2% | 0.74 | 0.09 |
+| scripted player | 91.7% | 83.3% | 93.8% | 87.5% | 5.78 | 4.52 |
+
+#### `held`
+
+| Pair, rally returns at step | 122,880 | 245,760 | 368,640 | 491,520 | 614,400 | 737,280 | 860,160 | 983,040 | Worst |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.00 | 0.00 | 0.02 | 0.00 | 0.06 | 0.06 | 0.04 | 0.04 | 0.00 |
+| 2 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| 3 | 0.00 | 0.00 | 0.00 | 0.00 | 0.02 | 0.00 | 0.00 | 0.00 | 0.00 |
+| 4 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.04 | 0.08 | 0.06 | 0.00 |
+| 5 | 0.00 | 0.00 | 0.00 | 0.02 | 0.04 | 0.02 | 0.04 | 0.06 | 0.00 |
+| 6 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| 7 | 0.00 | 0.00 | 0.00 | 0.10 | 0.34 | 0.72 | 1.14 | 0.74 | 0.00 |
+| 8 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+
+| Pair, training | Real noise, first and last | `approx_kl`, each third | Explained variance, each third | Training reward, each third |
+|---|---|---|---|---|
+| 1 | 4.02 / 0.80 | 0.048 / 0.080 / 0.125 | 0.93 / 0.95 / 0.94 | -2.3 / -0.6 / 3.0 |
+| 2 | 4.21 / 0.90 | 0.037 / 0.069 / 0.097 | 0.97 / 0.99 / 0.96 | -2.2 / -1.2 / 1.9 |
+| 3 | 4.04 / 0.83 | 0.037 / 0.073 / 0.109 | 0.97 / 0.98 / 0.95 | -2.3 / -1.2 / 1.1 |
+| 4 | 4.21 / 0.84 | 0.051 / 0.076 / 0.118 | 0.96 / 0.96 / 0.96 | -2.3 / -0.5 / 1.6 |
+| 5 | 4.18 / 0.93 | 0.043 / 0.075 / 0.121 | 0.95 / 0.99 / 0.96 | -2.1 / -1.2 / 0.6 |
+| 6 | 4.14 / 0.81 | 0.037 / 0.074 / 0.112 | 0.95 / 0.98 / 0.95 | -2.3 / -1.3 / 1.0 |
+| 7 | 4.14 / 0.82 | 0.049 / 0.080 / 0.116 | 0.94 / 0.96 / 0.95 | -2.2 / 0.2 / 5.4 |
+| 8 | 4.15 / 0.93 | 0.044 / 0.069 / 0.119 | 0.94 / 0.99 / 0.98 | -2.2 / -1.4 / -0.4 |
+
+#### `fresh`
+
+| Pair, rally returns at step | 122,880 | 245,760 | 368,640 | 491,520 | 614,400 | 737,280 | 860,160 | 983,040 | Worst |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 4.24 | 3.20 | 3.46 | 3.32 | 2.44 | 3.08 | 3.62 | 4.20 | 2.44 |
+| 2 | 2.46 | 4.06 | 3.54 | 3.44 | 3.76 | 2.58 | 2.66 | 3.34 | 2.46 |
+| 3 | 2.38 | 3.04 | 3.24 | 4.52 | 4.48 | 4.20 | 3.78 | 3.88 | 2.38 |
+| 4 | 3.66 | 3.96 | 3.84 | 4.68 | 3.46 | 3.60 | 4.06 | 4.36 | 3.46 |
+| 5 | 3.46 | 3.52 | 4.52 | 4.92 | 4.74 | 4.06 | 4.62 | 4.12 | 3.46 |
+| 6 | 2.04 | 3.74 | 3.26 | 4.64 | 3.14 | 2.66 | 2.98 | 4.28 | 2.04 |
+| 7 | 2.34 | 2.88 | 3.86 | 4.56 | 4.48 | 3.50 | 3.98 | 4.66 | 2.34 |
+| 8 | 3.02 | 2.58 | 2.36 | 2.02 | 1.84 | 2.00 | 2.24 | 2.10 | 1.84 |
+
+| Pair, training | Real noise, first and last | `approx_kl`, each third | Explained variance, each third | Training reward, each third |
+|---|---|---|---|---|
+| 1 | 0.36 / 0.28 | 0.010 / 0.012 / 0.013 | 0.89 / 0.94 / 0.94 | 8.1 / 9.9 / 10.4 |
+| 2 | 0.37 / 0.30 | 0.011 / 0.012 / 0.013 | 0.90 / 0.93 / 0.94 | 7.4 / 10.2 / 11.3 |
+| 3 | 0.35 / 0.26 | 0.011 / 0.012 / 0.013 | 0.90 / 0.95 / 0.95 | 7.3 / 11.5 / 11.7 |
+| 4 | 0.35 / 0.30 | 0.011 / 0.011 / 0.012 | 0.87 / 0.95 / 0.95 | 8.0 / 10.6 / 11.5 |
+| 5 | 0.35 / 0.27 | 0.011 / 0.011 / 0.013 | 0.89 / 0.96 / 0.97 | 7.7 / 11.2 / 12.0 |
+| 6 | 0.35 / 0.29 | 0.011 / 0.012 / 0.013 | 0.88 / 0.96 / 0.96 | 6.4 / 10.9 / 12.2 |
+| 7 | 0.35 / 0.28 | 0.011 / 0.012 / 0.013 | 0.90 / 0.94 / 0.95 | 7.8 / 11.6 / 11.7 |
+| 8 | 0.36 / 0.27 | 0.011 / 0.011 / 0.013 | 0.88 / 0.95 / 0.97 | 7.2 / 8.7 / 8.6 |
+
+#### `frozen`
+
+| Pair, rally returns at step | 122,880 | 245,760 | 368,640 | 491,520 | 614,400 | 737,280 | 860,160 | 983,040 | Worst |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1.42 | 2.64 | 4.20 | 4.10 | 4.10 | 4.64 | 4.70 | 4.64 | 1.42 |
+| 2 | 3.12 | 2.82 | 3.72 | 3.80 | 4.12 | 2.40 | 2.86 | 2.96 | 2.40 |
+| 3 | 2.42 | 3.50 | 2.72 | 3.02 | 3.76 | 4.20 | 2.96 | 3.14 | 2.42 |
+| 4 | 2.92 | 3.14 | 3.96 | 4.10 | 4.10 | 2.54 | 3.42 | 3.08 | 2.54 |
+| 5 | 2.76 | 3.86 | 4.06 | 4.82 | 4.58 | 3.72 | 4.42 | 3.76 | 2.76 |
+| 6 | 1.66 | 3.22 | 4.28 | 3.58 | 3.42 | 3.36 | 3.46 | 3.64 | 1.66 |
+| 7 | 2.46 | 3.92 | 3.28 | 4.14 | 3.84 | 3.70 | 4.02 | 4.46 | 2.46 |
+| 8 | 0.84 | 3.62 | 4.28 | 4.06 | 3.96 | 4.02 | 4.22 | 3.94 | 0.84 |
+
+| Pair, training | Real noise, first and last | `approx_kl`, each third | Explained variance, each third | Training reward, each third |
+|---|---|---|---|---|
+| 1 | 0.35 / 0.27 | 0.011 / 0.012 / 0.013 | 0.88 / 0.95 / 0.96 | 7.3 / 10.4 / 12.3 |
+| 2 | 0.36 / 0.28 | 0.011 / 0.012 / 0.013 | 0.90 / 0.95 / 0.94 | 7.8 / 10.6 / 11.0 |
+| 3 | 0.35 / 0.28 | 0.011 / 0.012 / 0.013 | 0.91 / 0.95 / 0.95 | 7.8 / 10.2 / 10.9 |
+| 4 | 0.35 / 0.26 | 0.011 / 0.012 / 0.013 | 0.86 / 0.96 / 0.95 | 7.7 / 11.2 / 12.4 |
+| 5 | 0.36 / 0.26 | 0.011 / 0.013 / 0.014 | 0.89 / 0.96 / 0.95 | 7.6 / 10.9 / 11.9 |
+| 6 | 0.35 / 0.29 | 0.011 / 0.012 / 0.013 | 0.89 / 0.94 / 0.95 | 7.5 / 10.6 / 11.2 |
+| 7 | 0.36 / 0.28 | 0.010 / 0.012 / 0.013 | 0.90 / 0.95 / 0.95 | 6.8 / 11.0 / 12.6 |
+| 8 | 0.36 / 0.29 | 0.011 / 0.012 / 0.013 | 0.88 / 0.94 / 0.95 | 7.3 / 10.8 / 11.4 |
+
+#### `scratch`
+
+| Pair, rally returns at step | 122,880 | 245,760 | 368,640 | 491,520 | 614,400 | 737,280 | 860,160 | 983,040 | Worst |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| 2 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.02 | 0.00 |
+| 3 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.02 | 0.10 | 0.12 | 0.00 |
+| 4 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| 5 | 0.00 | 0.00 | 0.00 | 0.00 | 0.06 | 0.46 | 0.86 | 1.10 | 0.00 |
+| 6 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.04 | 0.00 |
+| 7 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
+| 8 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.04 | 0.00 |
+
+| Pair, training | Real noise, first and last | `approx_kl`, each third | Explained variance, each third | Training reward, each third |
+|---|---|---|---|---|
+| 1 | 0.35 / 0.25 | 0.009 / 0.012 / 0.014 | 0.95 / 1.00 / 0.99 | -3.5 / -2.7 / -2.3 |
+| 2 | 0.35 / 0.24 | 0.009 / 0.011 / 0.014 | 0.95 / 0.99 / 0.98 | -3.5 / -2.6 / -1.5 |
+| 3 | 0.35 / 0.25 | 0.009 / 0.013 / 0.013 | 0.96 / 0.98 / 0.94 | -3.7 / -1.9 / 1.3 |
+| 4 | 0.37 / 0.24 | 0.009 / 0.012 / 0.013 | 0.95 / 0.99 / 0.99 | -3.5 / -2.6 / -2.1 |
+| 5 | 0.37 / 0.25 | 0.009 / 0.011 / 0.012 | 0.94 / 0.96 / 0.95 | -3.5 / -0.8 / 4.5 |
+| 6 | 0.35 / 0.25 | 0.009 / 0.011 / 0.013 | 0.93 / 1.00 / 0.97 | -3.5 / -2.4 / -1.4 |
+| 7 | 0.35 / 0.23 | 0.009 / 0.011 / 0.014 | 0.93 / 1.00 / 1.00 | -3.9 / -2.7 / -2.1 |
+| 8 | 0.35 / 0.25 | 0.009 / 0.011 / 0.013 | 0.94 / 0.98 / 0.95 | -3.5 / -2.3 / 0.4 |
+
+## Appendix: play with noise
+
+Exploratory, written after the results. Save it outside the clone as
+`noisy_play.py`. Run it from the clone at `d7d3f68`, with the same three
+variables as above and `PYTHONPATH=$PWD/src:$PWD`:
+
+```bash
+python ../noisy_play.py ../copy-jobs copy-1:0             # without noise
+python ../noisy_play.py ../copy-jobs copy-1:0.1           # with this much noise
+python ../noisy_play.py ../copy-jobs copy-1:own           # as PPO starts from it
+python ../noisy_play.py ../copy-jobs copy-1:fresh         # as fresh-1 ends
+python ../noisy_play.py ../copy-jobs fresh-1@983040:own   # as fresh-1 ends
+```
+
+It needs the policies of the runs, which are not in git. One call takes about
+two minutes.
+
+```python
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
+from courtside_dynamics.seed_ledger import COPY_START
+from studies import _kit as kit
+
+LAST = 983_040
+jobs, (name, noise) = Path(sys.argv[1]), sys.argv[2].split(":")
+
+
+def load(name):
+    """The policy that the study scored as ``name``, and those scores."""
+    job, _, step = name.partition("@")
+    if not step:  # the form that `fresh` starts from; its network is the same
+        (model,) = (jobs / job / "plain/snapshots").glob("snapshot_*_steps.zip")
+    elif int(step) == LAST:
+        model = jobs / job / "train/model/final_model.zip"
+    else:
+        model = jobs / job / f"train/snapshots/snapshot_{step}_steps.zip"
+    saved = kit.records.resolve_checkpoint(model)
+    score = kit.records.read_json_object(jobs / job / "score.json")
+    policy = kit.CheckpointPolicy(saved, PaddleTennisEnv, algo="PPO")
+    return policy, score["scores"][step or "0"]["episodes"]
+
+
+def own_noise(policy):
+    return np.exp(policy._model.policy.log_std.detach().numpy().astype(np.float64))
+
+
+class Paid(PaddleTennisEnv):
+    paid = 0.0
+
+    def step(self, action):
+        result = super().step(action)
+        self.paid += result[1]
+        return result
+
+
+policy, published = load(name)
+if noise == "own":
+    std = own_noise(policy)
+elif noise[0].isdigit():
+    std = np.full(3, float(noise))
+else:
+    std = own_noise(load(f"{noise}-{name.split('@')[0][-1]}@{LAST}")[0])
+watched, rallies, reward = kit.Watched(policy), [], []
+task = kit.get_protocol(kit.PROTOCOL).env_kwargs
+shaping = {"reach_mode": "approach", "reach_shaping": 0.25, "contact_shaping": 0.25}
+with Paid(**{**task, **shaping}) as env:
+    for index, seed in enumerate(range(COPY_START[0], COPY_START[1] + 1)):
+        rng = np.random.default_rng([seed, 1])
+
+        def act(observation, rng=rng):
+            return np.clip(watched.command(observation) + std * rng.normal(size=3), -1, 1)
+
+        env.paid = 0.0
+        points, _ = kit.run_episode(env, act, seed, first_server="ab"[index % 2])
+        rallies.append(points[-1].episode_rally_returns_a)
+        reward.append(env.paid)
+if not std.any():
+    assert rallies == [episode["rally_returns"] for episode in published]
+print(sys.argv[2], "rally returns", np.mean(rallies), "reward", round(np.mean(reward), 4))
+```
