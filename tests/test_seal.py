@@ -286,7 +286,11 @@ def test_a_seal_that_was_stopped_halfway_can_be_finished(killed, monkeypatch, ca
     assert "then run the same command again" in capsys.readouterr().err
     record = read_json_object(killed / RUN_RECORD_NAME)
     assert record["status"] == "crashed"
-    assert seal_killed_run(killed)[0] == record
+    # What a kill during the manifest's write leaves does not count as a change.
+    leftover = killed / f".{SYNC_MANIFEST_NAME}.tmp-1"
+    leftover.write_text("half")
+    assert seal_killed_run(killed) == (record, [leftover.name])
+    leftover.unlink()
     assert verify_run_dir(killed).clean
 
 

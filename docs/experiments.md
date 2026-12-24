@@ -78,7 +78,7 @@ verifies and its policies still score.
 The number matters because it can change a run. Two PaddleTennis PPO
 runs with the same seed and one thread logged the same values. With two
 threads the values differed from the first policy update on. With the
-study setup `paddle-ppo/1` the difference was already in the third to
+study setup `paddle-ppo/1`, most of them then differed in the third to
 fifth digit. The effect on final scores was not measured. So compare
 runs only at the same number of threads. `train()` records the number
 and refuses nothing.
@@ -132,10 +132,11 @@ Neither is ever scored:
 - **A snapshot that `snapshots/index.json` does not name.** The record
   lists it, and `verify` calls the directory not clean.
 
-`rescore` refuses the whole run when one file in it is damaged, and names
-that file. `seal` warns about files that were cut short. Leave the damaged
-file out: `--steps` takes the steps of the good snapshots and checkpoints,
-and `--which` the kinds to score, for example `--which best,snapshots`.
+`rescore` refuses the whole run when one file that it would score is
+damaged. `seal` warns about damaged snapshots, best-model files and
+checkpoint zips. Leave the damaged file out: `--steps` takes the steps of
+the good snapshots and checkpoints, and `--which` the kinds to score, for
+example `--which best,snapshots`.
 
 ### Reading training reports
 
