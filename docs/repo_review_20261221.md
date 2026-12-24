@@ -8,7 +8,8 @@ that review's open items unless something new was measured.
 **Update, 2026-12-24.** The teacher start, next step 5, has its first study on
 the current version: [`paddle_copy_start.md`](paddle_copy_start.md). PPO started
 from copies of the scripted player, without a value warm-up. No tested setup kept
-enough of the copied skill.
+enough of the copied skill. The humanoid environment stays: section 6 calls it
+retired and step 5 of section 7 archives it, and neither holds any more.
 
 **Update, 2026-12-23.** Section 7 is replaced by
 [`repo_review_20261223.md`](repo_review_20261223.md). It tried this
