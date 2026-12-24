@@ -13,6 +13,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from stable_baselines3 import PPO
+from stable_baselines3.common.env_util import make_vec_env
 
 from courtside_dynamics.envs import PaddleTennisEnv
 from courtside_dynamics.experiments import records
@@ -197,6 +199,8 @@ def test_evidence_is_saved_once_and_only_when_complete(
         return capsys.readouterr().out
 
     runs = tmp_path / "runs"
+    assert "nothing is published yet" in report()
+    assert f"there is no folder {runs}" in report(runs)
     _save(runs, study)
     last = (runs / "b-2" / "score.json").rename(tmp_path / "last")
     assert report(runs) == "complete: False\n"
@@ -332,7 +336,7 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     study = dataclasses.replace(
         study,
         arms={"a": kit.Arm(), "a-2": kit.Arm(trial)},
-        scored=(128, 384),
+        scored=(128, 256, 384),
         score_seeds=(70_000_000, 70_000_000),
     )
     job, runs = "a-2-1", tmp_path / "runs"
@@ -342,10 +346,13 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     config = json.loads((folder / "train" / "config.json").read_text())
     assert saved["seed"] == config["seed_plan"]["trainer"] == 1
     assert config["train_config"]["model_kwargs"]["learning_rate"] == 1e-4
-    snapshot = folder / "train" / "snapshots" / "snapshot_128_steps.zip"
+    early, snapshot = (
+        folder / "train" / "snapshots" / f"snapshot_{step}_steps.zip" for step in (128, 256)
+    )
     final = folder / "train" / "model" / "final_model.zip"
     assert saved["policies"] == {
-        "128": records.sha256_file(snapshot),
+        "128": records.sha256_file(early),
+        "256": records.sha256_file(snapshot),
         "384": records.sha256_file(final),
     }
     # What was scored is the final policy, which sees normalised observations.
@@ -368,7 +375,7 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     monkeypatch.chdir(tmp_path)
     kit.run(study, Path("runs"), job)
     again = json.loads((folder / "score.json").read_text())
-    scores = dict.fromkeys(("128", "384"), {"played": "TrialEnv"})
+    scores = dict.fromkeys(("128", "256", "384"), {"played": "TrialEnv"})
     assert again == saved | {"scores": scores}
 
     (folder / "score.json").unlink()
@@ -440,7 +447,8 @@ def test_an_arm_starts_only_from_the_copy_that_was_scored(tmp_path, monkeypatch,
         kit.run(dataclasses.replace(study, seeds={"1": 2}), runs, "copy-1")
     for change in ({"schema": "other/1"}, {"git": {"sha": "y", "dirty": False}}):
         score.write_text(json.dumps(copied | change))
-        with pytest.raises(SystemExit, match="no score of it from this commit"):
+        # "Run copy-1 first" would only say that it is already scored.
+        with pytest.raises(SystemExit, match="another study or commit, .* that commit out"):
             kit.run(study, runs, "a-1")
     score.write_text(json.dumps(copied))
 
@@ -484,6 +492,43 @@ def test_an_arm_starts_only_from_the_copy_that_was_scored(tmp_path, monkeypatch,
         kit.Results(study, kit.collect(study, runs))
 
 
+def test_every_arm_takes_the_copy_of_its_own_pair(tmp_path, study):
+    study = dataclasses.replace(study, arms={"copy": COPYING, "a": kit.Arm(_from_copy)})
+    here = {"sha": "x", "dirty": False}
+    for number in study.seeds:
+        forms = {"plain": {"step": 128, "sha256": {"config.json": number * 64}}}
+        made = {"schema": study.schema, "job": f"copy-{number}", "git": here, "forms": forms}
+        folder = tmp_path / f"copy-{number}"
+        folder.mkdir()
+        (folder / "score.json").write_text(json.dumps(made))
+    for number in study.seeds:
+        job = f"a-{number}"
+        config = kit.started(study, tmp_path, job, study.config(job, tmp_path), here)
+        assert config.warm_start.source_run_dir == tmp_path / f"copy-{number}" / "plain"
+        pins = config.warm_start.expected_artifact_sha256
+        assert pins == {"config.json": number * 64}
+
+
+def test_a_copy_learns_the_scripted_player(tmp_path, monkeypatch):
+    """Small, but large enough that a wrong target or raw inputs fail."""
+    shrink_studies(monkeypatch)
+    monkeypatch.setattr(_copy, "STEPS", 400)
+    monkeypatch.setattr(_copy, "PASSES", 30)
+    config = _copy.copying(kit.baseline(tmp_path / "copy", 97_540_000, 128))
+    _copy.make({"copy": config})
+    steps = config.total_timesteps
+    path = tmp_path / "copy" / "snapshots" / f"snapshot_{steps}_steps.zip"
+    copy = CheckpointPolicy(records.resolve_checkpoint(path), PaddleTennisEnv, algo="PPO")
+    errors = []
+    with config.env_fn() as env:
+        seen, _ = env.reset(seed=97_550_000)
+        for _ in range(300):
+            wanted = np.clip(env.scripted_player(seen), -1.0, 1.0)
+            errors.append(np.abs(copy(seen) - wanted).mean())
+            seen, *_ = env.step(wanted)
+    assert np.mean(errors) < 0.15
+
+
 def test_the_same_seed_gives_the_same_copy_in_both_forms(tmp_path, monkeypatch):
     shrink_studies(monkeypatch)
 
@@ -520,6 +565,18 @@ def test_the_same_seed_gives_the_same_copy_in_both_forms(tmp_path, monkeypatch):
     assert [tuple(w.pop("log_std").shape) for w in weights] == [(256, 3), (3,)]
     for name, value in weights[0].items():
         assert value.equal(weights[1][name]), name
+
+    # Imitation trains the actor only. PPO starts with its own new value network.
+    base = kit.baseline(tmp_path / "new", 1, 128)
+    env = make_vec_env(base.env_fn, n_envs=base.n_envs)
+    new = PPO(base.policy, env, seed=base.seed, **base.model_kwargs).policy.state_dict()
+    env.close()
+    unchanged = {name for name, value in weights[0].items() if value.equal(new[name])}
+    assert unchanged == {name for name in weights[0] if "value" in name}
+
+    # The network takes over part of the play, which changes what it learns from.
+    monkeypatch.setattr(_copy, "SHARE", 1.0)
+    assert make("watching", 1)["held"][1] != first["held"][1]
 
 
 def test_an_average_over_checkpoints_is_exact(study):
@@ -597,8 +654,8 @@ def test_the_log_gives_the_real_noise_and_each_thirds_updates(tmp_path):
         "300,0.5,9,0.3,0.4,0.8,\n300,,,,,,2\n400,0.2,9,0.5,0.6,0.9,3\n"
     )
     config = SimpleNamespace(log_dir=tmp_path, action_noise_floor=0.2)
-    assert kit.logged(config, (250, 400)) == {
-        "noise": {"250": 0.5, "400": 0.2, "first_at_floor": 400},
+    assert kit.logged(config, (300, 400)) == {
+        "noise": {"300": 0.5, "400": 0.2, "first_at_floor": 400},
         "updates": {
             "approx_kl": [0.1, 0.3, 0.5],
             "clip_fraction": [0.2, 0.4, 0.6],

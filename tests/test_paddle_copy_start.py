@@ -67,6 +67,7 @@ def test_the_grid_and_the_seeds():
 
 
 FOUR, HALF_BELOW, LESS = Fraction(4), Fraction(7, 2), Fraction(7, 2) - Fraction(1, 200)
+FLOOR, LOW = Fraction(5, 2), Fraction(5, 2) - Fraction(1, 50)
 
 
 @pytest.mark.parametrize(
@@ -94,6 +95,29 @@ FOUR, HALF_BELOW, LESS = Fraction(4), Fraction(7, 2), Fraction(7, 2) - Fraction(
         ({"held": [4] * 8}, {"held": "KEEPS", "adopt": "NOTHING"}),
         ({"fresh": [5] * 7 + [4]}, {"fresh improves": "IMPROVES"}),
         ({"fresh": [5] * 6 + [4] * 2}, {"fresh improves": "not shown"}),
+        # A copy that hardly rallies has no skill to keep. It is the one bad pair.
+        (
+            {"copy": [HALF_BELOW] * 7 + [LOW], "fresh": [3] * 8},
+            {"fresh": "KEEPS", "adopt": "FRESH"},
+        ),
+        (
+            {"copy": [LOW] * 7 + [FOUR]},
+            {"held": "DOES NOT KEEP", "fresh": "DOES NOT KEEP", "adopt": "NOTHING"},
+        ),
+        ({"copy": [FLOOR] * 8, "fresh": [2] * 8}, {"fresh": "KEEPS"}),
+        ({"copy": [FLOOR] * 6 + [LOW] * 2, "fresh": [4] * 8}, {"fresh": "DOES NOT KEEP"}),
+        # Frozen is adopted because fresh just misses. That is no comparison.
+        (
+            {"fresh": [5] * 6 + [3] * 2, "frozen": [HALF_BELOW] * 7 + [1]},
+            {"adopt": "FROZEN", "scaling": "NOT SHOWN TO HELP", "noise": "HELPS"},
+        ),
+        # Nothing keeps the skill, but the noise switch saves most of it.
+        (
+            {"fresh": [4] * 6 + [3] * 2, "frozen": [4] * 6 + [3] * 2},
+            {"adopt": "NOTHING", "scaling": "NOT SHOWN TO HELP", "noise": "HELPS"},
+        ),
+        ({"held": [1] * 8, "fresh": [2] * 6 + [1] * 2}, {"noise": "NOT SHOWN TO HELP"}),
+        ({"frozen": [1] * 7 + [0]}, {"scaling": "HELPS", "adopt": "NOTHING"}),
         ({"fresh": [1] * 7 + [0]}, {"copy": "HELPS"}),
         ({"fresh": [1] * 6 + [0] * 2}, {"copy": "NOT SHOWN TO HELP"}),
         ({"fresh": [1] * 8, "scratch": [2] * 8}, {"copy": "NOT SHOWN TO HELP"}),
@@ -114,7 +138,7 @@ def test_one_missing_job_means_no_verdict(missing):
         jobs = [job for job in jobs if job[-2:] != "-8"]
     results = kit.Results(study.STUDY, _evidence(study.STUDY, jobs))
     text = "\n".join(study.report(results))
-    assert text.count("INCOMPLETE") == 8
+    assert text.count("INCOMPLETE") == 10
     for verdict in ("KEEP", "FRESH", "FROZEN", "NOTHING", "HELP", "IMPROVES"):
         assert verdict not in text
 
@@ -125,11 +149,21 @@ def test_a_measure_is_the_average_of_the_last_four_checkpoints():
         scored = evidence["jobs"]["fresh-2"]["scores"]
         row = scored[str(step)]["episodes"][0] | {"rally_returns": rallies}
         scored[str(step)] = scored[str(step)] | {"episodes": [row]}
+    evidence["jobs"]["fresh-2"]["updates"]["reward"] = [1.0, 3.0, 2.0]
     text = "\n".join(study.report(kit.Results(study.STUDY, evidence)))
     # The pair's copy makes 1, and all other runs equal theirs.
     assert "| 2 | 1.00 | 1.00 | 2.75 | 1.00 | 1.00 |" in text
     row = " | ".join(f"{x:.2f}" for x in (9, 9, 9, 9, 1, 2, 3, 5, 1))
     assert f"| 2 | {row} |" in text
+    # 1.75 more in one of eight pairs. Its training reward rose too.
+    assert "| fresh | 0 of 8 | **DOES NOT KEEP** | 1 of 8 | not shown | +0.22 | 1 of 8 |" in text
+    assert "| held | 0 of 8 | **DOES NOT KEEP** | 0 of 8 | not shown | +0.00 | 0 of 8 |" in text
+    for compared, above, change in (
+        ("`fresh` over `held`", 1, "+0.22"),
+        ("`frozen` over `fresh`", 0, "-0.22"),
+        ("`fresh` over `scratch`", 1, "+0.22"),
+    ):
+        assert f"| {compared} | {above} of 8 | **NOT SHOWN TO HELP** | {change} |" in text
 
 
 def test_a_whole_pair_from_the_copy_to_the_report(tmp_path, monkeypatch):

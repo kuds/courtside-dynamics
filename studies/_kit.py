@@ -354,11 +354,13 @@ def started(
     name, form = Path(config.warm_start.source_run_dir).parts
     source = f"{name}-{job.rsplit('-', 1)[1]}"
     path = root / source / "score.json"
-    made = records.read_json_object(path) if path.is_file() else {}
+    if not path.is_file():
+        raise SystemExit(f"{job} starts from {source}, and there is no {path}. Run {source} first")
+    made = records.read_json_object(path)
     if [made.get(key) for key in ("schema", "job", "git")] != [study.schema, source, here]:
         raise SystemExit(
-            f"{job} starts from {source}, and {path.parent} has no score of it "
-            f"from this commit. Run {source} first"
+            f"{job} starts from {source}, and {path} is from another study or commit, "
+            f"{made['git']['sha']}. Check that commit out, or use another DIR"
         )
     pins = made["forms"][form]
     start = dataclasses.replace(
@@ -728,6 +730,10 @@ def main(study: Study, report: Callable[[Results], list[str]]) -> None:
     else:
         if args.write and study.evidence.exists():
             parser.error(f"{study.evidence} exists, and evidence is never replaced")
+        if args.root is None and not study.evidence.exists():
+            parser.error("nothing is published yet, so name the folder with the jobs")
+        if args.root is not None and not args.root.is_dir():
+            parser.error(f"there is no folder {args.root}")
         found = (
             collect(study, args.root)
             if args.root

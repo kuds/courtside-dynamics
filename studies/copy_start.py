@@ -20,7 +20,11 @@ EVERY = 122_880
 SCORED = tuple(range(EVERY, kit.FIRST + 1, EVERY))
 #: A run's measure is its average over the last checkpoints.
 LAST = 4
-MARGIN, ENOUGH = Fraction(1, 2), 7
+#: An arm keeps a pair's skill if it is at most ``MARGIN`` below the pair's
+#: copy, and the copy itself makes at least ``FLOOR`` rally returns.
+MARGIN, FLOOR = Fraction(1, 2), Fraction(5, 2)
+#: A verdict needs this many of the eight pairs.
+ENOUGH = 7
 
 
 def held(base: TrainConfig) -> TrainConfig:
@@ -65,13 +69,19 @@ STUDY = kit.Study(
     scripted=True,
 )
 STARTED = ("held", "fresh", "frozen")
+#: Each change that an arm tests: the arm without it, and the arm with it.
+CHANGES = {
+    "noise": ("Noise drawn at every step", "held", "fresh"),
+    "scaling": ("Frozen input scaling", "fresh", "frozen"),
+    "copy": ("Start from the copy", "scratch", "fresh"),
+}
 SHOTS = [
     ("First shot in, receiving", "receiving_landed", ".1%"),
     ("Second hit, receiving", "receiving_k2", ".1%"),
     ("First shot in, serving", "serving_landed", ".1%"),
     ("Second hit, serving", "serving_k2", ".1%"),
-    ("A's returns", "returns", ".2f"),
-    ("Rally returns", "rally_returns", ".2f"),
+    ("Shots landed per episode", "returns", ".2f"),
+    ("Rally returns per episode", "rally_returns", ".2f"),
 ]
 #: From the training log: the mean of each third of a run.
 THIRDS = [
@@ -82,20 +92,25 @@ THIRDS = [
 
 
 def kept(copies: Iterable[Fraction], arm: Iterable[Fraction]) -> int:
-    """In how many pairs the arm is no more than the margin below its copy."""
-    return sum(b >= a - MARGIN for a, b in zip(copies, arm, strict=True))
+    """In how many pairs the arm keeps the skill. A weak copy has none to keep."""
+    return sum(a >= FLOOR and b >= a - MARGIN for a, b in zip(copies, arm, strict=True))
 
 
 def decide(measures: Mapping[str, Sequence[Fraction]]) -> dict[str, str]:
     """The rule, from the measure of every copy and every run, in pair order."""
-    copies, helped = measures["copy"], kit.wins(measures["scratch"], measures["fresh"])
+    copies = measures["copy"]
     keeps = {arm: kept(copies, measures[arm]) >= ENOUGH for arm in STARTED}
-    better = kit.wins(measures["fresh"], measures["frozen"]) >= ENOUGH
-    if keeps["frozen"] and (better or not keeps["fresh"]):
+    helps = {
+        change: kit.wins(measures[without], measures[having]) >= ENOUGH
+        for change, (_, without, having) in CHANGES.items()
+    }
+    if keeps["frozen"] and (helps["scaling"] or not keeps["fresh"]):
         adopt = "FROZEN"
     else:
         adopt = "FRESH" if keeps["fresh"] else "NOTHING"
-    verdict = {"adopt": adopt, "copy": "HELPS" if helped >= ENOUGH else "NOT SHOWN TO HELP"}
+    verdict = {"adopt": adopt}
+    for change, found in helps.items():
+        verdict[change] = "HELPS" if found else "NOT SHOWN TO HELP"
     for arm in STARTED:
         above = kit.wins(copies, measures[arm]) >= ENOUGH
         verdict[arm] = "KEEPS" if keeps[arm] else "DOES NOT KEEP"
@@ -116,10 +131,18 @@ def report(results: kit.Results) -> list[str]:
     if results.complete() and results.scripted:
         verdict = decide({arm: [*found.values()] for arm, found in measures.items()})
 
-    rules = []
+    def compare(low: str, high: str) -> tuple[list[Fraction], list[Fraction], str]:
+        """Two arms in the pairs that have both, and the average difference."""
+        shared = [n for n in study.seeds if n in measures[low] and n in measures[high]]
+        one, two = ([measures[arm][n] for n in shared] for arm in (low, high))
+        return one, two, mean([b - a for a, b in zip(one, two, strict=True)], "+.2f")
+
+    rules, changes = [], []
     for arm in STARTED:
-        after = measures[arm].values()
-        before = [measures["copy"][number] for number in measures[arm]]
+        before, after, change = compare("copy", arm)
+        # The mean of each third. A test run may finish no episode and have none.
+        rewards = [run["updates"]["reward"] for run in results.runs[arm].values()]
+        rose = sum(reward[-1:] > reward[:1] for reward in rewards)
         rules.append(
             [
                 arm,
@@ -127,11 +150,18 @@ def report(results: kit.Results) -> list[str]:
                 f"**{verdict[arm]}**",
                 f"{kit.wins(before, after)} of {len(after)}",
                 verdict[f"{arm} improves"],
-                mean([b - a for a, b in zip(before, after, strict=True)], "+.2f"),
+                change,
+                f"{rose} of {len(rewards)}",
             ]
         )
+    for name, (title, low, high) in CHANGES.items():
+        before, after, change = compare(low, high)
+        above = f"{kit.wins(before, after)} of {len(after)}"
+        row = [title, f"`{high}` over `{low}`", above, f"**{verdict[name]}**", change]
+        changes.append(row)
     head = "Arm|Pairs that keep the skill|Verdict|Pairs above their copy|"
-    head += "Above its copy|Average change from the copy"
+    head += "Above its copy|Average change from the copy|Pairs whose training reward rose"
+    compared = "Change|Compared|Pairs above|Verdict|Average difference"
     pairs = [
         [number, *(mean([m[number]] if number in m else [], ".2f") for m in measures.values())]
         for number in study.seeds
@@ -149,13 +179,13 @@ def report(results: kit.Results) -> list[str]:
         "",
         f"The setup to train on from a copy: **{verdict['adopt']}**",
         "",
-        f"The copy, against a new network: **{verdict['copy']}**",
+        *kit.table(compared.split("|"), changes),
         "",
-        "#### Rally returns of every pair",
+        f"#### Rally returns of every pair (runs: average of the last {LAST} checkpoints)",
         "",
         *kit.table(["Pair", *study.arms], pairs),
         "",
-        "#### Shots by role, averages over the pairs",
+        f"#### Shots by role, averages over the pairs (runs: last {LAST} checkpoints)",
         "",
         *kit.table(["Player", *(title for title, _, _ in SHOTS)], shots),
         "",

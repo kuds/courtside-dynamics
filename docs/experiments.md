@@ -712,8 +712,10 @@ python -m studies.start_noise report DIR --write  # after the last job
 6. **Publish.** `--write` saves the scores in the study's evidence file. It
    never replaces one. Copy the printed report to the page. You can add text
    before a heading, but not between a heading and its tables. The test
-   compares the page with the evidence file. When the question is answered,
-   delete the study's code and keep the page and the evidence.
+   compares the page with the evidence file. From then on `run` refuses, so
+   name the commit of the runs on the page and put `git checkout COMMIT` before
+   its run commands. When the question is answered, delete the study's code and
+   keep the page and the evidence.
 
 A job is called arm, hyphen, number. An arm's name may have hyphens too, but
 the numbers in `seeds` may not.

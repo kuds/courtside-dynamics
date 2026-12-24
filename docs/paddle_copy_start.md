@@ -6,6 +6,9 @@ There are no [results](#results) yet.
 Can PPO train on from a copy of the scripted player without losing its
 rallies, and what does it need for that?
 
+A **rally return** is a shot that lands in, after the policy has already landed
+one in the same point. An episode is 15 seconds of play with several points.
+
 PPO from scratch hardly rallies. After 983,040 steps the six runs of
 [`paddle_limit_runs.md`](paddle_limit_runs.md) make 0.60 rally returns per
 episode on average, and the best makes 2.00. The scripted player makes about
@@ -24,14 +27,15 @@ They chose the arms of this study. They are not evidence.
   and 1.
 - Switching only `use_sde` to false kept most of the skill in both copies.
   The noise is then 0.37 and drawn at every step.
-- The input scaling keeps moving during training. Freezing it helped in the
-  one pair of runs that tested it.
+- PPO shifts and scales every observation value by its running average and
+  spread. This input scaling keeps moving during training. Freezing it helped
+  in the one pair of runs that tested it.
 - Scores without noise swing a lot between checkpoints. One run made 0.97
   rally returns at one checkpoint and 4.47 at the next.
 
 **Trial of the finished code.** It is exploratory too, with other copies and
-other scratch seeds. It came after the plan was made and changed nothing in
-it. Two pairs ran for 49,152 steps, with 20 episodes per policy:
+other scratch seeds. It came after the plan was made. Two pairs ran for 49,152
+steps, with 20 episodes per policy:
 
 | Rally returns, pairs 1 and 2 | Copy | At 16,384 steps | At 32,768 | At 49,152 |
 |---|---|---|---|---|
@@ -50,6 +54,12 @@ but this is a single run.
 The rule uses only the second half of each run. It asks whether the skill is
 there at the end of training, not whether it was ever lost.
 
+**A review after the trial** added four things to the plan, before the first
+run of the study: the floor of 2.5 for a copy, the test of each change, the
+test of the training reward, and what happens when a job fails twice. The
+reviewers knew the trial's scores. None of the four makes it easier for an arm
+to keep the skill.
+
 ## Plan
 
 - **Task.** `paddle-tennis-ground/3`, with the setup
@@ -60,8 +70,8 @@ there at the end of training, not whether it was ever lost.
   plays.
 - **The copies.** The scripted player and the network share 72,000 steps of
   play, and the network takes over more of them in each round. It learns the
-  scripted player's action for every observation. No PPO update is made, and
-  the value network stays untrained.
+  scripted player's action for every observation. No PPO update is made. The
+  value network, which predicts the reward for PPO, stays untrained.
   [`studies/_copy.py`](../studies/_copy.py) has the recipe. It comes from the
   Appendix of [`repo_review_20261221.md`](repo_review_20261221.md).
 - **Arms.** Each differs in one thing from the arm it is compared with.
@@ -69,74 +79,91 @@ there at the end of training, not whether it was ever lost.
 | Arm | What it is | Compared with |
 |---|---|---|
 | `held` | `paddle-ppo/1`, started from the copy | its copy |
-| `fresh` | `held` with `use_sde` false, so the noise is drawn at every step | its copy, and `scratch` |
+| `fresh` | `held` with `use_sde` false, so the noise is drawn at every step | its copy, `held` and `scratch` |
 | `frozen` | `fresh` with the input scaling frozen at the copy's values | its copy, and `fresh` |
 | `scratch` | `fresh` without the copy, so with a new network | `fresh` |
 
-- **The noise switch changes two things at once.** The noise is no longer
-  held for 64 steps, and it starts at 0.37 instead of about 4.3. The study
-  cannot say which of the two matters.
+- **The noise switch changes three things at once.** The noise is no longer
+  held for 64 steps. It starts at 0.37 instead of about 4.3. And its size is
+  the same in every state, while with `use_sde` it depends on the state. The
+  study cannot say which of them matters.
 - **Seeds.** PPO uses 15031000 to 15038000 in steps of 1000, and the copies
   15041000 to 15048000. No study used them before.
 - **Scoring.** A policy is saved every 122,880 steps, eight per run. Each
-  plays 50 continuous episodes with shaping and noise off, on seeds
-  88000000-88000049, reserved for this, with alternating first servers. The
-  copies before PPO and the scripted player play the same episodes. The first
-  seven policies are saved just before that step's update. The eighth is the
-  final one.
+  plays 50 continuous episodes, without noise and without shaping, the small
+  extra rewards of training. The seeds are 88000000-88000049, reserved for
+  this, and the first server alternates. The copies before PPO and the
+  scripted player play the same episodes. The first seven policies are saved
+  just before that step's update. The eighth is the final one.
 - **Measure.** Rally returns per episode. For a run, this is the average over
   its last four checkpoints, from 614,400 to 983,040 steps. No verdict rests
   on one policy, because the scores swing.
 
 ## Rule
 
-It was fixed before the first run.
+It was fixed before the first run of the study.
 
 - **An arm keeps the skill** if its measure is no more than 0.5 below its own
-  copy in at least 7 of the 8 pairs.
+  copy in at least 7 of the 8 pairs. A pair whose copy makes fewer than 2.5
+  rally returns does not count as kept, because such a copy has little to
+  keep. That limit is the best of the six runs from scratch named above, 2.00,
+  plus the 0.5.
 - **The setup to train on from a copy** is `fresh` if it keeps the skill. It
   is `frozen` instead if `fresh` does not keep the skill and `frozen` does, or
   if both keep it and `frozen` is above `fresh` in at least 7 of 8 pairs. If
   neither keeps it, no setup is adopted.
-- **The copy helps** if `fresh` is above `scratch` in at least 7 of 8 pairs.
+- **A change helps** if the arm with it is above the arm without it in at least
+  7 of 8 pairs. The noise is tested by `fresh` over `held`, the input scaling
+  by `frozen` over `fresh`, and the copy by `fresh` over `scratch`.
 - **An arm improves** if its measure is above its own copy in at least 7 of 8
   pairs. This is reported, but it decides nothing. There is little room: the
   scripted player makes about 4.45 rally returns and never more than 6.
+- **An arm learned** if its training reward is higher in the last third of the
+  run than in the first in at least 7 of 8 pairs. This decides nothing either.
+  But if an arm keeps the skill without it, the results say that PPO may
+  hardly have changed the copy.
 - **A tie is not above.** The comparisons use whole numbers of rally returns,
   so rounding decides nothing.
-- **No verdict before all 41 jobs are scored.** No pair is replaced or left
-  out.
+- **No verdict before all 41 jobs are scored,** or have failed twice as
+  described next. No pair is replaced or left out.
 - **Failed jobs.** A job that crashes or is interrupted starts again with the
   same seed, and the rerun is noted here. If a copy has to be made again, its
-  runs start again too.
+  runs start again too. If a job fails twice in the same way, its pair counts
+  as a miss in every comparison that needs the job, and this is noted here.
 
 **How far to trust it.** If an arm had an even chance in each pair, it would
-reach 7 or more of 8 in 3.5% of studies. An arm that stays within 0.5 with a
-chance of 95% per pair passes 94% of the time, and with a chance of 80% only
-half of the time. So a missed verdict is no proof of a loss. A copy that
-rallies little is also easy to keep, so read the verdicts together with the
-copies' own numbers.
+reach 7 or more of 8 in 3.5% of studies. Two arms can be adopted, so one of
+them would be in about 7%. An arm that stays within 0.5 with a chance of 95%
+per pair passes 94% of the time, and with a chance of 80% only half of the
+time. So a missed verdict is no proof of a loss. And if only one of two arms
+keeps the skill, that does not show that it is the better one. Two equally good
+arms often end like that.
 
-**Also reported, without a rule:** the worst checkpoint of every run, first
-shots in and second hits by role, the real noise, `approx_kl`, explained
-variance, and the training reward. The training reward is about the noisy play
-that PPO really trains. The six published `paddle-ppo/1` runs named above are
-a reference for `scratch`. They have other seeds and other scored episodes, so
-there is no rule for that comparison.
+**Also reported, without a rule:**
+
+- the worst checkpoint of every run;
+- first shots in and second hits by role, serving or receiving. A second hit
+  means that the policy touches the ball a second time in a point;
+- the real noise, which is the measured spread of the actions in training;
+- `approx_kl`, the size of an update, and the explained variance, which says
+  how well the value network predicts the reward (1 is perfect);
+- the training reward. It is about the noisy play that PPO really trains.
+
+The six published `paddle-ppo/1` runs named above are a reference for
+`scratch`. They have other seeds and other scored episodes, so there is no
+rule for that comparison.
 
 ## What each outcome means
 
 | Outcome | What it means | What it does not show |
 |---|---|---|
 | `fresh` or `frozen` keeps the skill | PPO can hold a rally skill that is given to it. The next step is harder play from there | That PPO finds rallies by itself. It does not count toward the goal of second hits from scratch |
-| `frozen` is adopted, not `fresh` | Moving input scaling is part of the problem | That freezing also helps from scratch |
+| `frozen` is adopted, not `fresh` | `frozen` is the setup that is shown to keep the skill | That moving input scaling is part of the problem. Only the test of that change can show it |
+| The noise or the input scaling helps | That change saves rallies after a copy | That it is enough to keep the skill, or that it helps from scratch |
 | `held` keeps the skill | The pilot was wrong about the noise. The rule can still name `fresh` or `frozen`, but keeping the skill does not need the change | That held noise is as good from scratch |
-| No arm keeps the skill | Noise and input scaling do not explain the loss | That it is impossible. The learning rate and the size of a rollout are untested |
+| No arm keeps the skill | Neither change is shown to be enough to stay within 0.5 of the copy. How much each one saves is in the test of the changes | That it is impossible. The learning rate and the number of steps per update are untested |
 | The copy helps | Starting from a copy gives more rallies than the same steps from scratch | How many more steps from scratch would do the same |
 | The copy is not shown to help | From scratch may get as far with this noise | That the copy is useless. The rule misses small gains |
-
-A small change can also come from hardly learning. Compare the training
-reward early and late before calling it a success.
 
 The study says nothing about other opponents, other tasks, or training for
 more than 983,040 steps.
@@ -145,25 +172,29 @@ more than 983,040 steps.
 
 A PPO run takes about 41 minutes with one CPU thread: 26 for the training and
 15 for the scoring. A copy takes about 4 minutes, and the scripted player one.
-Together this is about 22 hours of CPU time, or 6 hours with four jobs at a
-time. This was measured on scratch seeds, on a machine with 4 cores that also
-had other work. A job needs up to 520 MB of memory, and a finished PPO run
-20 MB of disk.
+Together this is about 22 hours of CPU time. The times per job were measured on
+scratch seeds, on a machine with 4 cores that also had other work. With four
+jobs at a time the study should take about 6 hours. That is calculated, and it
+needs four free cores. A job needs up to 550 MB of memory, and a finished PPO
+run 20 MB of disk.
 
-Use Python 3.13.18 on Ubuntu 24.04 with the versions in
-`constraints/studies-2026-12.txt`. If you do not have this Python, first read
-[`paddle_december_runs.md`](paddle_december_runs.md). Run from a clean clone
-that stays untouched until the last job has started.
+Use Python 3.13.18 on Ubuntu 24.04. If you do not have this Python, first read
+[`paddle_december_runs.md`](paddle_december_runs.md). The clone must stay
+untouched until the last job has started. The commit of the runs will be named
+here with the results.
 
 ```bash
+git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
+python -m pip install -r constraints/studies-2026-12.txt
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
 
 # First the scripted player and the copies, four at a time:
-printf '%s\n' scripted copy-{1..8} |
-  xargs -P 4 -I{} python -m studies.copy_start run ../copy-jobs {}
+printf '%s\n' scripted copy-{1..8} | xargs -P 4 -I{} sh -c \
+  'python -m studies.copy_start run ../copy-jobs {} || echo "{} stopped early"'
 # Then the 32 PPO runs. Each needs the scored copy of its pair:
-printf '%s\n' {held,fresh,frozen,scratch}-{1..8} |
-  xargs -P 4 -I{} python -m studies.copy_start run ../copy-jobs {}
+printf '%s\n' {held,fresh,frozen,scratch}-{1..8} | xargs -P 4 -I{} sh -c \
+  'python -m studies.copy_start run ../copy-jobs {} || echo "{} stopped early"'
 
 python -m studies.copy_start report ../copy-jobs          # the tables so far
 python -m studies.copy_start report ../copy-jobs --write  # after the last job
@@ -171,8 +202,11 @@ python -m studies.copy_start report ../copy-jobs --write  # after the last job
 
 - **A run refuses to start** without its copy, or when a file of the copy has
   changed since the copy was scored.
-- **If a job dies while it trains or copies,** delete its folder and run it
-  again. If it dies while it scores, run it again as it is.
+- **If a job dies,** the list says which one stopped early and goes on with the
+  rest. Wait until no job is running and start the same list again. It skips
+  every job that it calls already scored. A job that died while it was scored
+  goes on from there. If a job says that it is unfinished, delete its folder
+  and start the list once more.
 
 ## Results
 
