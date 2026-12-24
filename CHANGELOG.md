@@ -40,6 +40,12 @@ policies. Rebuild normalization statistics on the new task.
   - No environment stream, resolved recipe or training path of the other
     environments changed. `notebooks/sb3_training.ipynb` and the README now
     start with BallBalance.
+- **The plans of October 2026 are closed.** `docs/DECISIONS.md` says what was
+  built, what replaced the rest and what is still open, and has an entry for
+  each of seven December studies that were missing. `docs/README.md` has one row
+  for every page, and a test checks the rows and the commits of the studies.
+  MuJoCo stays below 3.16 until the scripted player of the humanoid environment
+  and the golden digests are recalibrated. No code changed.
 - **Removed: the code of the finished PaddleTennis studies.** Commit
   `dfe644a` has all of it. Every page and every evidence file stays. The
   tables of the closed studies can be counted again at that commit. To play
@@ -764,7 +770,7 @@ policies. Rebuild normalization statistics on the new task.
     definitions, now `digests.scripted_policy`) or a model under a
     protocol, with `--env`/`--episodes` deriving a fingerprinted probe
     protocol. It reproduces the RS1 reach-shaping witness table.
-  - Not yet: the lever audit mode (L6). (`eval_protocol` in the
+  - Not built: the lever audit mode (L6, dropped later). (`eval_protocol` in the
     comparability key and run record was `null` until L3, above.)
 - **The best model is written atomically and the record checks what it
   seals (L1 verifier round 2, 2026-10-17).** No env stream or training

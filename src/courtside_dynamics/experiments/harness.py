@@ -40,9 +40,6 @@ CLI: ``python -m courtside_dynamics.experiments.rescore --protocol
 <id> <run_dir>... [--which best,snapshots,checkpoints] [--steps N,...]
 [--out DIR]``; ``notebooks/rescore_runs.ipynb`` drives it over a Drive
 runs folder.
-
-Not here yet: the lever "audit mode" (scoring with a reward term
-logged but not paid) arrives with the levers themselves (design L6).
 """
 
 from __future__ import annotations

@@ -2,7 +2,8 @@
 
 Kind: **Implemented plan**, 2026-12-23, written against `42c0a15` and approved
 the same day. All five steps are done, and PaddleTennis is
-`paddle-tennis-ground/3` now. The commit for the tag is `a614266`.
+`paddle-tennis-ground/3` now. The old task is at commit `a614266`, which is part
+of `main`, so the tag planned below was not needed.
 The [control test](paddle_control_test.md#results) chose the forward limit.
 Seven of eight runs learned with it, against two with the old control and
 four with the speed command. The final task passes the

@@ -619,8 +619,7 @@ python -m courtside_dynamics.experiments.probe --recipe PaddleTennis --policy or
 ```
 
 The same witness under `--protocol paddle-npoint@v5` scores the bare
-task. The lever "audit mode" (a reward term logged but not paid)
-arrives with the levers (design L6).
+task.
 
 ## Adding a PaddleTennis study
 
@@ -633,7 +632,7 @@ not have `studies/`.
 
 1. **Write the plan** in `docs/paddle_start_noise.md`: the question, the arms,
    the seeds, the budget and the rule for the verdict. Add its row to
-   `docs/README.md`.
+   `docs/README.md`, with the kind "Preregistered" and the date.
 2. **Reserve the evaluation seeds.** Add a constant and a row for a new block
    to [`seed_ledger.py`](../src/courtside_dynamics/seed_ledger.py), as
    `LIMIT_RUNS` has. Pick training seeds that no other study used.
@@ -708,9 +707,10 @@ python -m studies.start_noise report DIR --write  # after the last job
 6. **Publish.** `--write` saves the scores in the study's evidence file. It
    never replaces one. Copy the printed report to the page. You can add text
    before a heading, but not between a heading and its tables. The test
-   compares the page with the evidence file. From then on `run` refuses, so
-   name the commit of the runs on the page and put `git checkout COMMIT` before
-   its run commands.
+   compares the page with the evidence file. Name that file on the page. In the
+   page's row in `docs/README.md`, change the kind to "Measured" and the date to
+   the commit of the runs. From then on `run` refuses, so name that commit on
+   the page too and put `git checkout COMMIT` before its run commands.
 7. **Close the study** when its question is answered. Delete its code and keep
    the page and the evidence. Write on the page which commit has the code. Then
    add both files to [`closed_studies.sha256`](closed_studies.sha256) with

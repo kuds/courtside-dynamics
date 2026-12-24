@@ -1,6 +1,32 @@
 # Env ladder and repository structure toward humanoid doubles (2026-10-16)
 
-Kind: **Adopted design — week 1 in progress (2026-10-16).** A whole-repo design study, run read-only at `main`@`b9585e2`:
+> **Closed on 2026-12-24.** This plan is no longer a list of work. The text
+> below the table is as written in October. The
+> [closing entry](DECISIONS.md#close-the-plans-of-october-2026)
+> says where each open point is tracked. The owner keeps the humanoid
+> environment, so do not follow the passages that archive it (step M8).
+
+| Step | State, checked against the code on 2026-12-24 |
+|---|---|
+| M0 | Done with full commit hashes instead of a tag (`0ffc0df`) |
+| M1 | Done (`4eb86cb`), except that Colab's digests were never recorded: **open** |
+| M2 | Done, see the [PPO plan](design_ppo_first_class_20261016.md) |
+| M3 | Done (`0be8d77`) |
+| M4 | Replaced by one PPO learning check on BallBalance, weekly in CI (`df47f24`) |
+| M5 | Not built. **Open** until the observation next changes. Three positions have names in `_paddle_court.py`, others are still read by number |
+| M6 | Replaced by the names in `task_identity.py` (`bfe0a25`). `main` has one version of the task, and a commit has each old one |
+| M7 | Replaced by [`studies/_kit.py`](../studies/_kit.py) (`668f744`). The seed ledger did move into the package (`be15eeb`) |
+| M8 | **Off.** The owner decided on 2026-12-24 to keep the humanoid environment |
+| M9 | Partly done. The rule that PPO's task changes only between rollouts was built (`dd3c00e`) and left with WallBall (`cac9967`). A floor under the exploration noise (`e208552`) takes the place of the alarm. The warm-up of the critic is **open**, together with M13. Resuming inside a run was not built |
+| M10 | One serve draw is done (`4f347f6`). The rest is dropped |
+| M11 | Dropped |
+| M12 | Replaced by two smaller versions: `paddle-tennis-ground/2` corrected the spin (`bfe0a25`), and `paddle-tennis-ground/3` corrected the bounce (`501ec13`). The forecast was not built. Taking back unearned pay at a time-out stays, as decided on 2026-10-05. How time-outs count is **open**, see the closing entry |
+| M13 | Partly done. PPO can start from a copy of the scripted player, but in the [copy study](paddle_copy_start.md) (`d7d3f68`) no tested setup kept enough of its skill. Which setup does is **open**. The extra loss that pulls PPO toward the scripted player (kickstarting) was not built |
+| S1 to S4 | S1 is built (`95fb930`) and has never run on an L4: **open**. The others were not started |
+| Rungs | P1 is the active task. R0, P2 to P6 and H0 to H4 have no code |
+| Section 7 | Run 3 is spike S1. Nothing records that the other four ran. For run 5, the [plain-view study](paddle_plain_view.md) is the nearest test, and the labels stay |
+
+Kind: **Closed design** (adopted 2026-10-16). A whole-repo design study, run read-only at `main`@`b9585e2`:
 - Three grounding passes covered the current architecture, the project's own lessons, and prior art.
 - Four independent proposals (composable framework, incremental migration, learnability and scale first, experiment system) were scored by three judges: goal fit, engineering risk, and research-process fit.
 - A synthesis built on the incremental proposal, grafting on the others.
