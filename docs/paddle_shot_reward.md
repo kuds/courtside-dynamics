@@ -264,9 +264,40 @@ was tried on those two and did not pass its test
 - **To compare options, start every arm from the same trained policy.**
   From scratch, the spread between seeds hides all but very large effects.
 
-The scores are in [`paddle_shot_evidence.json`](paddle_shot_evidence.json).
-This prints them, with the policies saved at 491,520 steps:
+## Reproduce
+
+The 12 runs trained for about 0.3 hours each on one CPU thread, 3.9 hours in
+all. Scoring took about 5 more minutes per run. Use Python 3.13.18 on Ubuntu
+24.04. [`paddle_december_runs.md`](paddle_december_runs.md) says what was
+checked and what is not known.
 
 ```bash
+git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
+python -m pip install -r constraints/studies-2026-12.txt
+git checkout 7b028c9
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+
+# One job:
+python tools/paddle_shot_comparison.py run ../shot-jobs crossing-1
+# Or all 13 jobs, four at a time:
+printf '%s\n' scripted {control,crossing,quiet,both}-{1,2,3} |
+  xargs -P 4 -I{} python tools/paddle_shot_comparison.py run ../shot-jobs {}
+
+# After the last job, collect the scores and compare them with the published file:
+git checkout dfe644a
+python tools/paddle_shot_comparison.py report ../shot-jobs --write ../shot.json
+cmp ../shot.json docs/paddle_shot_evidence.json && echo equal
+
+# The tables alone, from the published scores:
+git checkout dfe644a
 python tools/paddle_shot_comparison.py report --read docs/paddle_shot_evidence.json
 ```
+
+- **Jobs.** The names are arm and seed. `scripted` only scores the scripted
+  player. A job directory is used once, so remove it before you repeat a job.
+- **Compare with** [`paddle_shot_evidence.json`](paddle_shot_evidence.json),
+  which holds the published scores. An exact repeat gives the same file. The
+  printed tables also have the policies saved at 491,520 steps.
+- **The trained policies are not in git.** The owner holds them. Their hashes
+  are in [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl).

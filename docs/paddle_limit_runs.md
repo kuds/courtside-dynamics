@@ -183,3 +183,40 @@ final policy.
 | 5 | 92.9% | 80.5% | 50.6% | 76.6% | 68.3% | 52.1% | 3.85 | 1.47 |
 | 6 | 86.4% | 59.5% | 23.6% | 71.4% | 0.0% | 0.0% | 1.44 | 0.00 |
 | scripted player | 98.5% | 98.5% | 92.5% | 94.2% | 91.3% | 82.6% | 5.74 | 4.45 |
+
+## Reproduce
+
+The 12 runs trained for 1.2 to 1.8 hours each on one CPU thread, 17.0 hours in
+all. Scoring took about 13 more minutes per run. Use Python 3.13.18 on Ubuntu
+24.04. [`paddle_december_runs.md`](paddle_december_runs.md) says what was
+checked and what is not known.
+
+```bash
+git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
+python -m pip install -r constraints/studies-2026-12.txt
+git checkout eb0d433
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+
+# One job:
+python tools/paddle_limit_runs.py run ../limit-jobs constant-1
+# Or all 13 jobs, four at a time:
+printf '%s\n' scripted {constant,falling}-{1..6} |
+  xargs -P 4 -I{} python tools/paddle_limit_runs.py run ../limit-jobs {}
+
+# After the last job, collect the scores and compare them with the published file:
+git checkout dfe644a
+python tools/paddle_limit_runs.py report ../limit-jobs --write ../limit.json
+cmp ../limit.json docs/paddle_limit_evidence.json && echo equal
+
+# The tables alone, from the published scores:
+git checkout dfe644a
+python tools/paddle_limit_runs.py report --read docs/paddle_limit_evidence.json
+```
+
+- **Jobs.** The names are arm and seed. `scripted` only scores the scripted
+  player. A job directory is used once, so remove it before you repeat a job.
+- **Compare with** [`paddle_limit_evidence.json`](paddle_limit_evidence.json),
+  which holds the published scores. An exact repeat gives the same file.
+- **The trained policies are not in git.** The owner holds them. Their hashes
+  are in [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl).

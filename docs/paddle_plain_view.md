@@ -218,3 +218,41 @@ and misses 32%. It was not replayed with the other labels.
 | plain, 2M | 0.93 | 0.49 | 33.3% | 24.1% | 23.8% |
 | flags, 3M | 1.12 | 0.47 | 58.7% | 32.7% | 32.5% |
 | plain, 3M | 0.95 | 0.52 | 29.8% | 23.0% | 21.5% |
+
+## Reproduce
+
+The six runs trained for 1.9 to 2.0 hours each on one CPU thread, 11.6 hours in
+all. Scoring took about 19 more minutes per run. Use Python 3.13.18 on Ubuntu
+24.04. [`paddle_december_runs.md`](paddle_december_runs.md) says what was
+checked and what is not known.
+
+```bash
+git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
+python -m pip install -r constraints/studies-2026-12.txt
+git checkout f142b50
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+
+# One job:
+python tools/paddle_plain_view.py run ../plain-jobs plain-1
+# Or all 6 jobs, four at a time:
+printf '%s\n' plain-{1..6} |
+  xargs -P 4 -I{} python tools/paddle_plain_view.py run ../plain-jobs {}
+
+# After the last job, collect the scores and compare them with the published file:
+git checkout dfe644a
+python tools/paddle_plain_view.py report ../plain-jobs --write ../plain.json
+cmp ../plain.json docs/paddle_plain_evidence.json && echo equal
+
+# The tables alone, from the published scores:
+git checkout dfe644a
+python tools/paddle_plain_view.py report --read docs/paddle_plain_evidence.json
+```
+
+- **Jobs.** There is one job for each seed. The `flags` runs are the `constant`
+  runs of [`paddle_limit_runs.md`](paddle_limit_runs.md#reproduce). A job
+  directory is used once, so remove it before you repeat a job.
+- **Compare with** [`paddle_plain_evidence.json`](paddle_plain_evidence.json),
+  which holds the published scores. An exact repeat gives the same file.
+- **The trained policies are not in git.** The owner holds them. Their hashes
+  are in [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl).

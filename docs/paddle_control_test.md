@@ -254,10 +254,41 @@ In the second, three numbers in a cell are the 10%, 50% and 90% points. The forw
 - Longer runs with the limit on new seeds, with
   [their own plan](paddle_limit_runs.md).
 
-The scores are in
-[`paddle_control_evidence.json`](paddle_control_evidence.json). This prints
-the tables:
+## Reproduce
+
+The 24 runs trained for 0.3 to 0.4 hours each on one CPU thread, 9.0 hours in
+all. Scoring took about 10 more minutes per run. Use Python 3.13.18 on Ubuntu
+24.04. [`paddle_december_runs.md`](paddle_december_runs.md) says what was
+checked and what is not known.
 
 ```bash
+git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
+python3.13 -m venv ../study-venv && . ../study-venv/bin/activate
+python -m pip install -r constraints/studies-2026-12.txt
+git checkout b37b59b
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+
+# One job:
+python tools/paddle_control_test.py run ../control-jobs limit-1
+# Or all 27 jobs, four at a time:
+printf '%s\n' {position,limit,speed}-{scripted,{1..8}} |
+  xargs -P 4 -I{} python tools/paddle_control_test.py run ../control-jobs {}
+
+# After the last job, collect the scores and compare them with the published file:
+git checkout dfe644a
+python tools/paddle_control_test.py report ../control-jobs --write ../control.json
+cmp ../control.json docs/paddle_control_evidence.json && echo equal
+
+# The tables alone, from the published scores:
+git checkout dfe644a
 python tools/paddle_control_test.py report --read docs/paddle_control_evidence.json
 ```
+
+- **Jobs.** The names are control and seed. The three `scripted` jobs only
+  score the scripted player. A job directory is used once, so remove it before
+  you repeat a job.
+- **Compare with**
+  [`paddle_control_evidence.json`](paddle_control_evidence.json), which holds
+  the published scores. An exact repeat gives the same file.
+- **The trained policies are not in git.** The owner holds them. Their hashes
+  are in [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl).
