@@ -682,28 +682,44 @@ if __name__ == "__main__":
 ```
 
 4. **Test and commit.** `pytest tests/test_studies.py` finds the new file by
-   itself. Commit the plan and the code before the first run.
+   itself. It also runs the report on invented scores. While runs are missing,
+   the verdict must say `INCOMPLETE`, as `pair_rule` does. Commit the plan and
+   the code before the first run.
 5. **Run every job** from a clean clone, one CPU thread each:
 
 ```bash
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
 python -m studies.start_noise run DIR base-1
-python -m studies.start_noise report DIR --write docs/paddle_start_noise.json
+python -m studies.start_noise report DIR          # the tables so far
+python -m studies.start_noise report DIR --write  # after the last job
 ```
 
-6. **Publish.** Copy the printed tables and the verdict to the page. The test
-   compares them with the evidence file. When the question is answered, delete
-   the study's code and keep the page and the evidence.
+6. **Publish.** `--write` saves the scores in the study's evidence file. It
+   never replaces one. Copy the printed report to the page. You can add text
+   before a heading, but not between a heading and its tables. The test
+   compares the page with the evidence file. When the question is answered,
+   delete the study's code and keep the page and the evidence.
+
+A job is called arm, hyphen, number. An arm's name may have hyphens too, but
+the numbers in `seeds` may not.
 
 `run` refuses to start when torch uses more than one CPU thread, when code is
 not committed, when the setup no longer gives `paddle-ppo/1`, or when no
 policy would be saved at a scored step. Two threads give other results than
-one, from the first policy update on. If a job dies while it trains, delete
-its folder and run it again. If it dies while it scores, run it again as it is.
+one, from the first policy update on. It does not score a folder that another
+study trained with other settings, so give each study its own `DIR`.
+
+If a job dies while it trains, delete its folder and run it again. The kit
+does not accept a run that was closed with `seal`. Closing it only lets you
+score its snapshots by hand (see [Closing a killed run](#closing-a-killed-run)).
+If a job dies while it scores, run it again as it is.
 
 **Compare the numbers of studies and protocols only on the same seeds.** A
 study plays the episodes of `paddle-npoint@v5` and counts them the same way,
-but on seeds of its own.
+but on seeds of its own. An arm can also reuse the published runs of another
+study: `kit.Arm(source=(kit.DOCS / "paddle_limit_evidence.json", "constant"))`.
+Then use that study's training seeds, evaluation seeds and scored steps. The
+kit refuses anything else before the first run.
 
 The evidence has one row per scored policy:
 
@@ -715,10 +731,10 @@ The evidence has one row per scored policy:
 | `top_speed`, `command` | For each of these balls: the paddle's top forward speed in m/s, and the mean forward command before it is clipped to -1 and 1 |
 | `hit_speed`, `depth` | For the first shot of each receiving point: the paddle's forward speed at the hit, and how many metres past the net it landed, in or out |
 
-Three numbers are the 10%, 50% and 90% points. The scripted player has only
-the first two rows of this table. Each trained job also has its setup,
-protocol, seed, library versions, number of CPU threads and the sha256 of its
-policies.
+`top_speed`, `command`, `hit_speed` and `depth` each hold three numbers: the
+10%, 50% and 90% points. The scripted player has only the first two rows of
+this table. Each trained job also has its setup, protocol, seed, library
+versions, number of CPU threads and the sha256 of its policies.
 
 ## On Colab
 

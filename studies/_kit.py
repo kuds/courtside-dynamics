@@ -3,13 +3,14 @@
 A study file names its arms, its training seeds and its rules. See
 studies/limit_runs.py. An arm is one change to the named setup ``SETUP``, or
 runs that another study has published. docs/experiments.md says how to add a
-study. One CPU thread per job, from a clean clone that stays untouched until
-the last job has started::
+study, with ``start_noise`` as the example. One CPU thread per job, from a
+clean clone that stays untouched until the last job has started::
 
     export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
-    python -m studies.limit_runs run DIR constant-1
-    python -m studies.limit_runs report DIR --write docs/paddle_limit_evidence.json
-    python -m studies.limit_runs report        # recount the published evidence
+    python -m studies.start_noise run DIR base-1
+    python -m studies.start_noise report DIR          # the tables so far
+    python -m studies.start_noise report DIR --write  # also save the evidence
+    python -m studies.start_noise report              # recount the evidence
 """
 
 from __future__ import annotations
@@ -67,6 +68,8 @@ ROLES = ("receiving", "serving")
 COUNTS = ("points", "k1", "crossed", "landed", "k2")
 #: Below this forward speed, in m/s, the paddle did not swing at a ball.
 SWING = 0.5
+#: What config.json says about the machine. ``algorithm`` has SB3's version.
+MACHINE = {"timestamp_utc", "git_sha", "versions", "cpu_threads", "gpu", "algorithm"}
 
 
 # --- the setup -------------------------------------------------------------
@@ -97,16 +100,17 @@ def baseline(directory: Path, seed: int, steps: int | None = None) -> TrainConfi
     )
 
 
+def settings(config: TrainConfig) -> dict[str, Any]:
+    """What config.json says about a run before it starts, on any machine."""
+    with tempfile.TemporaryDirectory() as folder:
+        write_run_config(config, folder)
+        found = records.read_json_object(Path(folder) / "config.json")
+    return {key: value for key, value in found.items() if key not in MACHINE}
+
+
 def setup_digest() -> str:
     """The sha256 of what config.json says about the setup, whatever the seed."""
-    with tempfile.TemporaryDirectory() as folder:
-        write_run_config(baseline(Path("train"), 0), folder)
-        setup = records.read_json_object(Path(folder) / "config.json")
-    # They describe the machine. ``algorithm`` has the version of SB3.
-    machine = ("timestamp_utc", "git_sha", "versions", "cpu_threads", "gpu")
-    for key in (*machine, "algorithm"):
-        setup.pop(key, None)
-    return records.canonical_sha256(setup)
+    return records.canonical_sha256(settings(baseline(Path("train"), 0)))
 
 
 @dataclass(frozen=True)
@@ -127,6 +131,7 @@ class Study:
     schema: str
     arms: Mapping[str, Arm]
     #: Pair number -> training seed. Evaluation streams start 1,000,000 higher.
+    #: A job is called ARM-NUMBER. An arm's name may have hyphens, a number not.
     seeds: Mapping[str, int]
     #: A block of courtside_dynamics.seed_ledger.
     score_seeds: tuple[int, int]
@@ -135,6 +140,10 @@ class Study:
     #: Also score the scripted player.
     scripted: bool = False
 
+    def __post_init__(self) -> None:
+        if any("-" in number for number in self.seeds):
+            raise ValueError(f"a pair number has a hyphen: {list(self.seeds)}")
+
     @property
     def jobs(self) -> tuple[str, ...]:
         own = [name for name, arm in self.arms.items() if not arm.source]
@@ -142,11 +151,11 @@ class Study:
         return ((SCRIPTED,) if self.scripted else ()) + jobs
 
     def arm(self, job: str) -> Arm:
-        return self.arms[job.split("-")[0]]
+        return self.arms[job.rsplit("-", 1)[0]]
 
     def config(self, job: str, directory: Path) -> TrainConfig:
-        base = baseline(directory, self.seeds[job.split("-")[1]], self.scored[-1])
-        return self.arm(job).change(base)
+        seed = self.seeds[job.rsplit("-", 1)[1]]
+        return self.arm(job).change(baseline(directory, seed, self.scored[-1]))
 
 
 # --- run and score ---------------------------------------------------------
@@ -286,12 +295,13 @@ def problem(study: Study) -> str | None:
     if _git_dirty() is not False or subprocess.check_output(new):
         return "commit the code before running a job"
     if study.evidence.exists():
-        return f"{study.name} is published. Run it at the commit in {study.evidence}"
+        return f"{study.name} is published. {study.page} says how to repeat it"
     if setup_digest() != SETUP_SHA256:
         return f"{SETUP.name} no longer gives {SETUP_NAME}. Raise its number"
     start, last = study.score_seeds
     try:
         validate_seed_range(start, last - start + 1, allow=(study.score_seeds,))
+        Results(study, {"jobs": {}})  # checks the published runs that arms reuse
     except ValueError as error:
         return str(error)
     return None
@@ -340,12 +350,24 @@ def run(study: Study, root: Path, job: str) -> None:
         or any(step % config.eval_freq or not 0 < step < last for step in earlier)
     ):
         raise SystemExit(f"no policy is saved at some of the steps {study.scored}")
+    asked = settings(config)
+    if " at 0x" in json.dumps(asked):
+        # The address is new in every process, so no later one can compare it.
+        raise SystemExit(f"{job} has a setting without a name, such as a lambda")
     if not folder.exists():
         train(config)
     path = directory / records.RUN_RECORD_NAME
     record = records.read_json_object(path) if path.is_file() else {}
     if record.get("status") != "completed" or record["git"] != here:
-        raise SystemExit(f"{folder} is unfinished or from another commit. Delete it")
+        raise SystemExit(
+            f"{folder} is still running, unfinished or from another commit. "
+            "If no process is running it, delete it"
+        )
+    # Another study may have trained this folder. DIR can have another name now.
+    made = records.read_json_object(directory / "config.json")
+    asked["train_config"]["log_dir"] = made["train_config"]["log_dir"]
+    if {key: made.get(key) for key in asked} != asked:
+        raise SystemExit(f"{folder} has a run with other settings. Use another DIR")
     if record["budget"]["trained_timesteps"] != last:
         raise ValueError(f"{job} stopped before {last} steps")
     policies = {}
@@ -359,7 +381,7 @@ def run(study: Study, root: Path, job: str) -> None:
     result |= {key: record[key] for key in ("git", "versions", "wall_clock")}
     result |= {
         "task": record["task"]["task_id"],
-        "seed": config.seed,
+        "seed": made["train_config"]["seed"],
         "policies": {str(s): records.sha256_file(p) for s, p in policies.items()},
         **logged(config, study.scored),
     }
@@ -445,20 +467,36 @@ def rates(scored: Mapping[str, Any]) -> dict[str, float]:
 
 
 class Results:
-    """A study's evidence joined with the published runs that its arms reuse."""
+    """A study's evidence joined with the published runs that its arms reuse.
+
+    Every run must have its pair's training seed and the study's episodes. A
+    reused run must exist too, in the layout that ``collect`` writes.
+    """
 
     def __init__(self, study: Study, evidence: Mapping[str, Any]) -> None:
         self.study = study
         self.scripted = evidence["jobs"].get(SCRIPTED)
         self.runs: dict[str, dict[str, Any]] = {}
+        start, last = study.score_seeds
         for name, arm in study.arms.items():
-            jobs, label = evidence["jobs"], name
+            file, label = arm.source or (study.evidence, name)
+            jobs = evidence["jobs"]
             if arm.source:
-                jobs = records.read_json_object(arm.source[0])["jobs"]
-                label = arm.source[1]
-            self.runs[name] = {
-                n: jobs[f"{label}-{n}"] for n in study.seeds if f"{label}-{n}" in jobs
-            }
+                jobs = records.read_json_object(file)["jobs"]
+            self.runs[name] = {}
+            for number, seed in study.seeds.items():
+                job = f"{label}-{number}"
+                if job not in jobs and not arm.source:
+                    continue  # not scored yet
+                run = jobs.get(job, {"scores": {}})
+                scores = [run["scores"].get(str(step), {}) for step in study.scored]
+                played = {(s.get("seed_start"), s.get("pooled")) for s in scores}
+                if run.get("seed") != seed or played != {(start, last - start + 1)}:
+                    raise ValueError(
+                        f"{file.name} has no {job} with training seed {seed} and "
+                        f"pooled scores on seeds {start}-{last} at {study.scored}"
+                    )
+                self.runs[name][number] = run
 
     def values(self, arm: str, key: str, step: int) -> list[float]:
         """One number per finished run. ``noise`` comes from the training log."""
@@ -542,11 +580,15 @@ def main(study: Study, report: Callable[[Results], list[str]]) -> None:
     launch.add_argument("job", choices=study.jobs)
     show = commands.add_parser("report", help="print the tables")
     show.add_argument("root", type=Path, nargs="?", help="default: the evidence")
-    show.add_argument("--write", type=Path, help="save DIR's scores as evidence")
+    show.add_argument(
+        "--write", action="store_true", help="save DIR's scores as the evidence"
+    )
     args = parser.parse_args()
     if args.command == "run":
         run(study, args.root, args.job)
     else:
+        if args.write and study.evidence.exists():
+            parser.error(f"{study.evidence} exists, and evidence is never replaced")
         found = (
             collect(study, args.root)
             if args.root
@@ -554,7 +596,8 @@ def main(study: Study, report: Callable[[Results], list[str]]) -> None:
         )
         if args.write and set(found["jobs"]) != set(study.jobs):
             parser.error("some jobs are not scored yet, so there is nothing to publish")
+        lines = report(Results(study, found))
         if args.write:
             text = json.dumps(found, separators=(",", ":"), sort_keys=True)
-            args.write.write_text(text + "\n")
-        print("\n".join(report(Results(study, found))))
+            study.evidence.write_text(text + "\n")
+        print("\n".join(lines))

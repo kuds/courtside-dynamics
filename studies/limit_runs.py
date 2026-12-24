@@ -58,9 +58,10 @@ def reliable(shares: list[float]) -> str:
 
 
 def report(results: kit.Results) -> list[str]:
+    """The page's order: the verdicts, then each arm under its own heading."""
     lines, rules = [], []
     for arm in STUDY.arms:
-        lines += kit.seed_table(
+        _, *tables = kit.seed_table(
             results,
             arm,
             [
@@ -70,6 +71,7 @@ def report(results: kit.Results) -> list[str]:
             ],
             updates=True,
         )
+        lines += [f"#### `{arm}`", *tables]
         ends = {n: run["scores"][str(kit.THIRD)] for n, run in results.runs[arm].items()}
         if results.scripted:
             ends["scripted player"] = results.scripted["scores"]["0"]
@@ -86,10 +88,11 @@ def report(results: kit.Results) -> list[str]:
     head = "Learning rate|Seeds with 10% second hits or more|Verdict|Average rally returns"
     better = kit.pair_rule(results, "rally_returns", kit.THIRD, PAIRS)
     return [
-        *lines,
         *kit.table(head.split("|"), rules),
         "",
         f"More rally returns, by the pair rule: **{better}**",
+        "",
+        *lines,
     ]
 
 
