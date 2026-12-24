@@ -1,5 +1,8 @@
 # Design: WallBallDepthCurriculum — test serve-landing alignment
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version.
+
 Status: **closed 2026-07-28 — falsified.** The stage-1 training A/B this
 design pre-registered was run (as its cold-start fallback, locally
 scaled) and read "alignment hurts" under the pre-registered rule

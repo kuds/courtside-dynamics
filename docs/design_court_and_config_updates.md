@@ -1,5 +1,8 @@
 # Design: baseline recalibration, auto-resolved run configs, tennis-court replay
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version.
+
 Status: implemented in 0.13.0; **item A falsified by run
 `20260718_213222`** and reverted in 0.14.0 (see
 `design_revert_and_run_layout.md` and `lessons_learned.md` lesson 1):

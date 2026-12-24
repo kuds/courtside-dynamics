@@ -12,7 +12,6 @@ from courtside_dynamics.envs import (
     BallBounceEnv,
     HumanoidTennisCoopEnv,
     PaddleTennisEnv,
-    WallBallEnv,
 )
 
 
@@ -29,7 +28,6 @@ def _capture_draws(monkeypatch, env):
     [
         ("BallBalance", BallBalanceEnv),
         ("BallBounce", BallBounceEnv),
-        ("WallBall", WallBallEnv),
         ("PaddleTennis", PaddleTennisEnv),
         ("HumanoidTennisCoop", HumanoidTennisCoopEnv),
     ],

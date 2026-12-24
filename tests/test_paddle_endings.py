@@ -21,7 +21,7 @@ from tools import paddle_tennis_k2_step0 as replay
 
 @pytest.mark.parametrize(
     "name",
-    ["BallBalance", "BallBounce", "WallBall", "PaddleTennis", "HumanoidTennisCoop"],
+    ["BallBalance", "BallBounce", "PaddleTennis", "HumanoidTennisCoop"],
 )
 def test_registered_limit_is_the_internal_horizon(name):
     env_id = f"CourtsideDynamics/{name}"

@@ -78,7 +78,10 @@ policy and observation normalizer. Both arms completed every seed from
 and raw policy commands through the first changed command. It saved
 [point records](paddle_receiving_evidence/pairs.jsonl) and the
 [report](paddle_receiving_evidence/report.json). The exploratory split
-is checked in [the evidence tests](../tests/test_paddle_receiving_evidence.py).
+is checked in `tests/test_paddle_receiving_evidence.py`.
+
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
 
 From the repository root, verify the digests and recompute all registered
 estimates without running the simulator.

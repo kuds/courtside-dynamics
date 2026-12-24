@@ -1,5 +1,9 @@
 # WallBallDepthCurriculum run 1 review — budget-bound at stage 2, transfer confirmed
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version. To play the policy of this run, check out `1330509`, which
+> trained it.
+
 Status: review of run `WallBallDepthCurriculum/sac/20260721_004722`
 (v0.15.0, git `1330509`, seed 0, 3M steps, 10h24m, completed without
 early stop). **First-round fixes shipped in 0.15.1** (see CHANGELOG):

@@ -56,6 +56,9 @@ cannot establish a training benefit.
 
 ## Reproduce
 
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
+
 From a clean repository root with the original training dependencies,
 use the extracted study folder from `paddle-phase5e.zip` or
 `paddle-phase5f.zip`. Choose a new output directory.

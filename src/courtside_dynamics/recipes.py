@@ -4,7 +4,7 @@ Each :class:`Recipe` knows everything about an environment that the
 notebook would otherwise have to spell out: the env class, its
 constructor kwargs, the per-env extras that go into ``TrainConfig``
 (custom CSV rows, phase labels, ...), and a sane default budget for
-training. The notebook only has to pick a name (``"WallBall"``) and
+training. The notebook only has to pick a name (``"BallBalance"``) and
 an algorithm (``"SAC"``) and call :func:`build_train_config`.
 
 The notebook picks a recipe name and may override its algorithm explicitly;
@@ -18,7 +18,7 @@ import inspect
 import warnings
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
-from dataclasses import MISSING, dataclass, field, fields, replace
+from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -31,9 +31,8 @@ from courtside_dynamics.envs import (
     HumanoidTennisCoopEnv,
     PaddleTennisEnv,
     TennisRewardConfig,
-    WallBallEnv,
 )
-from courtside_dynamics.task_identity import task_identity
+from courtside_dynamics.task_identity import refuse_closed, task_identity
 
 # The training stack (SB3 + torch) is imported by build_train_config
 # itself, not here: the registry and the env factories are read by
@@ -56,9 +55,9 @@ class Recipe:
     extra_cfg: dict[str, Any] = field(default_factory=dict)
     description: str = ""
     # Kept after the original dataclass fields for positional compatibility.
-    # Applied on top of ``env_kwargs`` only for evaluation, final scoring,
-    # videos, and post-training endurance audits. Curriculum recipes use this
-    # to force canonical full-episode resets without changing training.
+    # Applied on top of ``env_kwargs`` only for evaluation, final scoring
+    # and videos. Curriculum recipes use this to force canonical full-episode
+    # resets without changing training.
     eval_env_overrides: dict[str, Any] = field(default_factory=dict)
     # Per-algorithm-family TrainConfig fields, keyed by family ("SAC" for
     # SAC and DemoSAC, "PPO"; ``training.algos.algo_family``). The block
@@ -512,40 +511,6 @@ def _ppo_ball_profile() -> dict[str, Any]:
     }
 
 
-def _ppo_wall_ball_profile(*, degenerate_guard: bool) -> dict[str, Any]:
-    """PPO profile for the WallBall family. Not yet probed.
-
-    n_steps 1024 holds about 11 exchanges per rollout. One rollout is
-    8 x 1,024 = 8,192 env steps (16,384 at 16 workers), so an
-    evaluation every 4 rollouts: patience 20 (extra_cfg; 60 on
-    TrueBaseline) first stops at evaluation 40, 159 updates. A recipe
-    with the degenerate-signal guard gets 6 evaluations instead of SAC's
-    5, so it cannot fire before 23 updates. Reward normalization on
-    (PPO's default, pinned); its gamma follows the model's once PPO plan
-    Step 7 lands.
-    """
-    profile: dict[str, Any] = {
-        "n_envs": 8,
-        "eval_freq": 32_768,  # 4 rollouts (2 at 16 workers)
-        "checkpoint_freq": 245_760,  # 30 rollouts (15 at 16 workers)
-        "normalize_reward": True,
-        "model_kwargs": {
-            "n_steps": 1024,
-            "batch_size": 256,
-            "n_epochs": 10,
-            "learning_rate": 3e-4,
-            "gae_lambda": 0.95,
-            "clip_range": 0.2,
-            "ent_coef": 0.0,
-            "target_kl": 0.03,
-            "policy_kwargs": {"log_std_init": -1.0},
-        },
-    }
-    if degenerate_guard:
-        profile["early_stop_degenerate_evals"] = 6
-    return profile
-
-
 def _tennis_curriculum_algo_cfg(*, episode_len: int) -> dict[str, dict[str, Any]]:
     """Per-family blocks for Stages 0–2 (``Recipe.algo_cfg``).
 
@@ -651,673 +616,6 @@ RECIPES: dict[str, Recipe] = {
         },
         algo_cfg={"PPO": _ppo_ball_profile()},
         description=("Deliberately juggle a ball from the top face of a 6-DOF paddle."),
-    ),
-    "WallBall": Recipe(
-        env_cls=WallBallEnv,
-        # serve_vy_max widened from the 1.8 default: rally forensics on
-        # the 20260712 best model showed a skill cliff at exchange 3
-        # (survival 100%/100%/37%/7%/0%) because angled receive states
-        # only ever arise from the agent's own imprecise returns --
-        # off-distribution until it is too late. Serving up to ~23
-        # degrees off-axis (vy 2.6 vs vx ~6) puts those states in the
-        # training distribution from the first step of every episode.
-        env_kwargs={
-            "render_mode": "rgb_array",
-            "min_force": 20.0,
-            "serve_vy_max": 2.6,
-        },
-        default_total_timesteps=1_500_000,
-        name_prefix="wall_ball",
-        extra_cfg={
-            "n_envs": 8,
-            "early_stop_patience": 20,
-            # An eval episode "succeeds" once it completes a full rally
-            # cycle (a gated wall hit). Surfaces eval_info/success_rate.
-            "success_key": "bounce_count",
-            "success_threshold": 1.0,
-            # Headline metric: rally exchanges per eval episode
-            # (bounce_count_ep_mean). success_rate saturates at 1.0
-            # once every episode completes a single exchange (the
-            # 20260712 run hit that by 250k steps), and eval reward is
-            # dominated by tracking shaping -- the exchange count is
-            # the task-native measure of rally quality. Setting it also
-            # hands best-model selection and early stopping to this
-            # metric (see TrainConfig.headline_key): the 20260712 run's
-            # reward-selected best_model.zip completed zero rallies.
-            "headline_key": "bounce_count",
-            # Episode min/median/p90/max of the exchange count, so the
-            # eval CSV shows whether a mean of 1.0 is "every episode
-            # rallies once" or "one episode rallied ten times".
-            "info_eval_distribution_keys": ("bounce_count",),
-            "phase_key": "rally_phase",
-            "phase_labels": {
-                0: "await_bounce",
-                1: "await_paddle",
-                2: "await_wall",
-            },
-        },
-        algo_cfg={"PPO": _ppo_wall_ball_profile(degenerate_guard=False)},
-        description=(
-            "Rally a ball against a wall with a face-only paddle at a fixed "
-            "10-degree upward pitch, three target-controlled DOFs, and a "
-            "strict gated wall-hit reward."
-        ),
-    ),
-    "WallBallVolley": Recipe(
-        env_cls=WallBallEnv,
-        env_kwargs={
-            "render_mode": "rgb_array",
-            "min_force": 20.0,
-            "serve_vy_max": 2.6,
-            "rally_style": "volley",
-            # World-space values that exactly preserve WallBall's current
-            # XML home pose and full x workspace. This preset changes the
-            # rally rule, not the paddle geometry.
-            "paddle_home_x": -1.7,
-            "paddle_x_target_range": (-4.7, 0.3),
-        },
-        default_total_timesteps=1_500_000,
-        name_prefix="wall_ball_volley",
-        extra_cfg={
-            "n_envs": 8,
-            "early_stop_patience": 20,
-            "success_key": "bounce_count",
-            "success_threshold": 1.0,
-            "headline_key": "bounce_count",
-            "info_eval_distribution_keys": ("bounce_count",),
-            "phase_key": "rally_phase",
-            "phase_labels": {
-                0: "await_bounce",
-                1: "await_paddle",
-                2: "await_wall",
-            },
-        },
-        algo_cfg={"PPO": _ppo_wall_ball_profile(degenerate_guard=False)},
-        description=(
-            "Volley against the wall without letting the ball touch the "
-            "floor, using the full face-only paddle workspace."
-        ),
-    ),
-    "WallBallBaseline": Recipe(
-        env_cls=WallBallEnv,
-        env_kwargs={
-            "render_mode": "rgb_array",
-            "min_force": 20.0,
-            "rally_style": "one_bounce",
-            # Calibrated in world space: the lower, slower serve bounces
-            # around x=-1.72 before reaching a paddle kept near x=-2.7.
-            # The measured bounce -> paddle -> wall sequence succeeded in
-            # 500/500 scripted trials; a parked paddle scored 0/200.
-            "paddle_home_x": -2.7,
-            # Lane front -1.6 was chosen by the 2026-07-16 damping x lane
-            # sweep (paired with paddle_joint_damping 8 below -- the
-            # two only work together: (-1.6, damping 5) collapses to 51%
-            # oracle second returns from OOB/style faults, and
-            # (-2.1, damping 8) to 49% from a too-slow paddle in a narrow
-            # lane). At (-1.6, damping 8) the scripted oracle completes
-            # >=2 returns from 92% of standard serves (n=500), and --
-            # decisive for learnability -- a placement-blind full-swing
-            # tracker recovers a second exchange in 70% of episodes vs
-            # exactly 0% at the old (-3.2, -2.1)/damping-5 geometry,
-            # which is why run 20260714_050506 plateaued at one return.
-            # NOTE: the recoverable_bounce_score projection plane derives
-            # from this front edge, so widening the lane also moved the
-            # placement target forward from -2.1 to -1.6.
-            "paddle_x_target_range": (-3.2, -1.6),
-            # The serve's first bounce lands at x in [-2.01, -1.50], so
-            # most of it is now inside the widened lane and a forward
-            # paddle can touch the ball pre-bounce. Terminal
-            # paddle_before_bounce made that trap as costly as total
-            # passivity (a naive front-camper faults 39% of episodes at
-            # this lane front); the softened fine keeps the gate shut
-            # but lets the rally -- and learning -- continue.
-            "early_touch_penalty": 0.25,
-            # weak_return_penalty deliberately UNSET (terminal rule).
-            # The 0.13.0 fined retry (0.1) was falsified by run
-            # 20260718_213222: terminal weak returns and terminal OOB
-            # are symmetric (-1 each) and push the policy toward
-            # committed swings; the retry made undershooting 10x
-            # cheaper than overshooting and kept the episode alive, so
-            # SAC converged to soft, unchainable returns (82% double
-            # bounce, OOB ~0, recoverable_bounce_score peak 0.44 vs
-            # ~0.99, plateau at one exchange, 1.33 vs 3.23 bounces).
-            # Any future retry must keep the fine near-symmetric with
-            # out_of_bounds_penalty.
-            # Cap saturated swings at 100 N / 8 = 12.5 m/s (~2.3x serve
-            # speed) instead of the shared XML's 20 m/s: bang-bang
-            # full-power returns then rebound shallow enough to recover.
-            # Baseline-only -- open/volley keep the XML's damping 5 and
-            # their existing calibration.
-            "paddle_joint_damping": 8.0,
-            "serve_speed": 5.5,
-            "serve_speed_jitter": 0.5,
-            "serve_lob": 0.0,
-            "serve_vy_min": 0.8,
-            "serve_vy_max": 2.0,
-            # Early training is 40% normal serves, 30% incoming-wall
-            # fragments, and 30% post-bounce fragments. The global-step
-            # schedule below tapers the combined recovery share to 15%.
-            "recovery_reset_probability": 0.6,
-            "post_bounce_reset_fraction": 0.5,
-            # Reward the policy's outgoing shot only when its next bounce
-            # projects inside the paddle's lateral recovery corridor.
-            "recoverable_bounce_bonus": 0.25,
-            "recoverable_bounce_lateral_limit": 2.0,
-        },
-        eval_env_overrides={
-            # Evaluation must never sample recovery-curriculum starts: every
-            # score represents a complete baseline episode from the serve.
-            "recovery_reset_probability": 0.0,
-        },
-        default_total_timesteps=1_500_000,
-        name_prefix="wall_ball_baseline",
-        extra_cfg={
-            "n_envs": 8,
-            "early_stop_patience": 20,
-            # model_kwargs deliberately empty: SB3 defaults (auto
-            # entropy, gamma 0.99) are the configuration both reference
-            # runs (20260717_165358, 20260718_023737) learned with. The
-            # 0.13.0 gamma 0.995 shipped bundled with the weak-return
-            # retry and regressed (run 20260718_213222); it has not
-            # been exonerated in isolation and stays out until it is.
-            "success_key": "bounce_count",
-            # One return was solved by every held-out seed in the first
-            # baseline run; success now means surviving the actual skill
-            # cliff and completing a second return.
-            "success_threshold": 2.0,
-            "headline_key": "bounce_count",
-            # Selection ignores raw eval reward: it was ~88% tracking
-            # shaping in run 20260714_050506 and frozen at the -1.0
-            # penalty in 20260714_211111, where a ~1e-8 reward
-            # difference crowned the best model and reset the early-stop
-            # patience. The survival rate at the success bar breaks ties
-            # between equal exchange means instead.
-            "best_metric_keys": (
-                "bounce_count_ep_mean",
-                # ge_2 saturated at ~100% in runs 20260717_165358 and
-                # 20260718_023737 (a dead tiebreaker); ge_5 is the tail
-                # that actually improved (8% -> 22% long-horizon) while
-                # the 750-step eval cap compresses the mean.
-                "bounce_count_ep_ge_5_rate",
-            ),
-            # Half the granularity of a 30-episode mean/rate: a real
-            # one-episode change (1/30) registers as an improvement,
-            # float noise never does. Both selection keys above are
-            # episode aggregates, so no continuous reward key is blunted
-            # by the threshold.
-            "best_metric_min_delta": 0.5 / 30,
-            # A candidate best must hold on a second, independent eval
-            # batch: run 20260714_050506's best checkpoint beat its
-            # plateau by exactly one lucky 2-bounce episode in 30.
-            "confirm_best_eval": True,
-            # Kill a run whose eval signal is provably dead -- flat
-            # selection score with zero paddle contact. Run
-            # 20260714_211111 spent 750k steps at exactly -1.0 reward
-            # with no ball contact from its second evaluation onward.
-            "early_stop_degenerate_evals": 5,
-            "degenerate_guard_keys": ("paddle_hit_count_ep_mean",),
-            "info_eval_distribution_keys": ("bounce_count",),
-            "info_eval_survival_thresholds": {
-                "bounce_count": (2, 3, 5),
-            },
-            "env_attr_schedules": (
-                {
-                    "attr_name": "recovery_reset_probability",
-                    "start_value": 0.6,
-                    "end_value": 0.15,
-                    "hold_until_timesteps": 250_000,
-                    "end_timesteps": 750_000,
-                },
-            ),
-            "phase_key": "rally_phase",
-            "phase_labels": {
-                0: "await_bounce",
-                1: "await_paddle",
-                2: "await_wall",
-            },
-        },
-        algo_cfg={"PPO": _ppo_wall_ball_profile(degenerate_guard=True)},
-        description=(
-            "Play one-bounce baseline rallies from a rear paddle zone with "
-            "tapered post-wall recovery practice and normal-serve evaluation."
-        ),
-    ),
-    "WallBallBootstrap": Recipe(
-        env_cls=WallBallEnv,
-        env_kwargs={
-            "render_mode": "rgb_array",
-            "min_force": 20.0,
-            "rally_style": "one_bounce",
-            "paddle_home_x": -2.7,
-            "paddle_x_target_range": (-3.2, -1.6),
-            "serve_speed": 5.5,
-            "serve_lob": 0.0,
-            "serve_vy_min": 0.8,
-            # Stage-0 serve shape: a narrow lateral corridor and reduced
-            # speed jitter shrink the tracking burden that run
-            # 20260717_040824's SAC never crossed (zero ball contact in
-            # 125k steps while a scripted y-tracker contacts 100% of
-            # serves). The performance gate widens both back to the
-            # baseline serve distribution as competence is demonstrated;
-            # every stage is a subset of the final distribution, so the
-            # skill transfers upward by construction. serve_vy_min stays
-            # 0.8 at every stage -- the no-op invariant (a parked paddle
-            # can never be hit by the serve) is not a curriculum knob.
-            "serve_vy_max": 1.1,
-            "serve_speed_jitter": 0.2,
-            # Bootstrap reward package, calibrated 2026-07-17: it makes
-            # the competence ladder strictly monotone at episode level
-            # for the first time (stage-0 serve, n=120: parked -1.00 <
-            # weak-swing tracker -0.85 < placement-blind full swing
-            # +7.63 < oracle +12.07; touch-then-deaden possession also
-            # measures -0.85 -- repeat paddle taps no longer reset the
-            # stall clock, so held-ball rides to truncation are dead).
-            # Depth and serve-pace ladders were swept and REJECTED:
-            # close-court play collapses to ~50% oracle second returns
-            # (wall rebounds fly out) and slow serves underpower returns
-            # (oracle first returns drop from 100% to 12% at speed 3.5).
-            "early_touch_penalty": 0.25,
-            "weak_return_penalty": 0.1,
-            "first_hit_bonus": 0.25,
-            "paddle_joint_damping": 8.0,
-            # Whole-task episodes only: runs 20260714_211111 and
-            # 20260717_025611 showed fragment-heavy training masters the
-            # fragments and never learns the serve.
-            "recovery_reset_probability": 0.0,
-            "recoverable_bounce_bonus": 0.25,
-            "recoverable_bounce_lateral_limit": 2.0,
-        },
-        eval_env_overrides={
-            # Canonical evaluation: the full baseline serve distribution.
-            "serve_vy_max": 2.0,
-            "serve_speed_jitter": 0.5,
-        },
-        default_total_timesteps=1_500_000,
-        name_prefix="wall_ball_bootstrap",
-        extra_cfg={
-            "n_envs": 8,
-            "early_stop_patience": 20,
-            "success_key": "bounce_count",
-            "success_threshold": 2.0,
-            "headline_key": "bounce_count",
-            "best_metric_keys": (
-                "bounce_count_ep_mean",
-                "bounce_count_ep_ge_2_rate",
-            ),
-            "best_metric_min_delta": 0.5 / 30,
-            "confirm_best_eval": True,
-            "early_stop_degenerate_evals": 5,
-            "degenerate_guard_keys": ("paddle_hit_count_ep_mean",),
-            "info_eval_distribution_keys": ("bounce_count",),
-            "info_eval_survival_thresholds": {
-                "bounce_count": (2, 3, 5),
-            },
-            # Earned progression through nested serve distributions; the
-            # matched (training-stage) eval drives the gate and model
-            # selection, eval_info_final.csv tracks the canonical serve.
-            "performance_gate": {
-                "metric_key": "bounce_count_ep_mean",
-                "threshold": 1.3,
-                "sustain_evals": 2,
-                "stages": (
-                    {"serve_vy_max": 1.1, "serve_speed_jitter": 0.2},
-                    {"serve_vy_max": 1.4, "serve_speed_jitter": 0.3},
-                    {"serve_vy_max": 1.7, "serve_speed_jitter": 0.4},
-                    {"serve_vy_max": 2.0, "serve_speed_jitter": 0.5},
-                ),
-            },
-            "final_info_eval": True,
-            # gamma is family-neutral; the rest of the bundle is SAC's
-            # (algo_cfg below).
-            "model_kwargs": {"gamma": 0.995},
-            "phase_key": "rally_phase",
-            "phase_labels": {
-                0: "await_bounce",
-                1: "await_paddle",
-                2: "await_wall",
-            },
-        },
-        algo_cfg={
-            "SAC": {
-                # Exploration package the failed runs never tried:
-                # entropy auto-tuning from a safe floor (the historical
-                # collapse to 0.0005 was measured on the legacy 5-action
-                # env), real warm-up before gradient steps, and a buffer
-                # small enough to evict stale early data within a
-                # stage's lifetime.
-                "model_kwargs": {
-                    "ent_coef": "auto_0.02",
-                    "target_entropy": -1.5,
-                    "learning_starts": 10_000,
-                    "buffer_size": 500_000,
-                },
-            },
-            "PPO": _ppo_wall_ball_profile(degenerate_guard=True),
-        },
-        description=(
-            "HISTORICAL: the cold-start problem this recipe targets was "
-            "solved by auto-entropy before it ever trained "
-            "(lessons_learned.md lesson 5), and its reward package "
-            "bundles the since-falsified weak-return retry. Its "
-            "original successor, WallBallDepthCurriculum, was itself "
-            "retired by the 0.24.0 diagnosis. Kept for the record; for "
-            "new work use WallBallGoalRally or WallBallTrueBaseline."
-        ),
-    ),
-    "WallBallDepthCurriculum": Recipe(
-        env_cls=WallBallEnv,
-        env_kwargs={
-            "render_mode": "rgb_array",
-            "min_force": 20.0,
-            # Open scoring, emergent style (design doc
-            # design_wall_ball_depth_curriculum.md): any paddle hit
-            # opens the return gate, volleys are legal paid returns, and
-            # there is no early-touch fine — near the wall the natural
-            # game is volleying, while the sliding deep stages are
-            # intended to make one-bounce baseline play emerge from
-            # geometry instead of a fault taxonomy.
-            # None of the one_bounce-era shaping (first_hit_bonus,
-            # weak_return_penalty, recovery fragments,
-            # recoverable_bounce_*) carries over.
-            "rally_style": "open",
-            # The action mapping stays pinned to the full physical
-            # workspace for the entire run so action *scale* never
-            # drifts across stages; each stage confines position with
-            # paddle_x_fence instead. What each stage does move is the
-            # map's pivot (paddle_home_x), because a fixed pivot outside
-            # a receded fence throws most of the action range away: run
-            # 20260727_004014 finished with home -1.7 against a
-            # (-4.7, -3.0) fence, where 71.7% of the x range -- all of
-            # action 0 and the entire positive half -- clamped onto the
-            # fence's front edge. Holding the pivot at each fence's
-            # midpoint keeps the usable share roughly flat (0.49, 0.43,
-            # 0.42, 0.47, 0.63) instead of collapsing 0.67 -> 0.28.
-            "paddle_home_x": -1.25,
-            "paddle_x_target_range": (-4.7, 0.3),
-            # Dense credit on the outgoing leg; see WallBallEnv's
-            # return_shaping_scale. Deliberately much smaller than
-            # track_shaping_scale (0.5): the outgoing gap is metres wide,
-            # and the 20260727 audit found incoming shaping already
-            # crowding out the flat +1 wall payment (57% -> 73% of the
-            # per-cycle reward as the fence recedes). 0.15 adds about
-            # +1.0 per completed return -- comparable to the wall, not
-            # dominant.
-            "return_shaping_scale": 0.15,
-            # Stage-0 geometry — volley range, where striking is easy.
-            # Run 20260722_124613 exposed a flaw in the original ladder:
-            # every stage shared a front-court interval, so the policy
-            # could advance while keeping its contacts near the same
-            # shallow x position. The replacement ladder below slides the
-            # entire fence backward, preserving adjacent overlap but
-            # removing the all-stage common refuge. This fixed-origin
-            # production baseline passed its 200-episode-per-cell sweep
-            # on 2026-07-23. A separately named aligned recipe preserves
-            # this control while the serve-origin hypothesis is tested.
-            #
-            # 0.22.0 holds every fence 2.1 m wide instead of letting it
-            # narrow 3.0 -> 1.7 with depth. Return pace is set by the
-            # paddle's forward speed at contact, which needs runway: a
-            # swept probe on the old goal fence scored 0 completed
-            # returns from 0.0-0.4 m of travel, 1 from 0.6-0.9 m, and
-            # 2-3 from 1.2-1.6 m. The old ladder left exactly 0.9 m at
-            # the goal, so 100% of audited episodes returned the serve
-            # and then had no runway to re-load -- the measured cause of
-            # the 1.14-return plateau. Every stage now clears >= 1.3 m.
-            # 2.1 m is the widest constant width that still leaves the
-            # ladder without an all-stage refuge: the fence travels 2.4 m
-            # back (-2.3 -> -4.7), so any width >= 2.4 would hand every
-            # stage a shared front-court interval again -- the exact flaw
-            # run 20260722_124613 exposed. 2.1 keeps a 0.3 m separation,
-            # matching the ladder it replaces.
-            "paddle_x_fence": (-2.3, -0.2),
-            "paddle_start_x": -1.6,
-            # Serve energy co-moves with depth via the gate (5.2 -> 7.0)
-            # so the ball reliably reaches the deeper paddle. This
-            # production baseline keeps its serve origin fixed at 1.0.
-            # The flat serve (lob 0) keeps contact at face height —
-            # lofted serves sail over the fixed-height face (sweep
-            # iteration 1).
-            "serve_start_x": 1.0,
-            "serve_speed": 5.2,
-            "serve_lob": 0.0,
-            "serve_speed_jitter": 0.5,
-            "serve_vy_min": 0.8,
-            "serve_vy_max": 2.0,
-            # Baseline-calibrated servo damping (see WallBallBaseline):
-            # caps saturated swings at ~12.5 m/s so full-power returns
-            # rebound shallow enough to recover.
-            "paddle_joint_damping": 8.0,
-        },
-        eval_env_overrides={
-            # The canonical scoring task is the ladder's FINAL stage —
-            # the campaign goal. The gate re-applies the current
-            # training stage to the matched evaluator (selection and
-            # early stopping stay matched-stage), but the final-config
-            # evaluator (eval_info_final.csv), milestone videos, the
-            # reward eval stream, and the post-training long-horizon
-            # audit all use this factory unsynced; leaving it at the
-            # stage-0 defaults would score the easiest geometry for the
-            # whole run and silently inflate apparent competence.
-            # "Deepest stage reached" is not expressible with the
-            # final-eval machinery. Within one recipe this fixed goal
-            # task is comparable across runs; cross-recipe comparison
-            # requires evaluation on both serve geometries. Must equal
-            # the last performance_gate stage (pinned by test).
-            "paddle_x_fence": (-4.7, -2.6),
-            "paddle_start_x": -3.9,
-            "paddle_home_x": -3.65,
-            "serve_start_x": 1.0,
-            "serve_speed": 7.0,
-        },
-        default_total_timesteps=6_000_000,
-        name_prefix="wall_ball_depth_curriculum",
-        extra_cfg={
-            "n_envs": 8,
-            "early_stop_patience": 20,
-            # gamma 0.995, and ONLY gamma: SB3's auto entropy stays.
-            # The exchange cadence in this task is 117-135 env steps
-            # (measured on the calibrated oracle), and at the SB3
-            # default 0.99 the next return is worth 0.99^130 ~ 0.27 of
-            # the one in hand and the third ~0.07 -- the agent cannot
-            # see across an exchange, so cashing out at exchange 2 is
-            # optimal under the discount it is given. The only run that
-            # ever produced a long rally in this project
-            # (WallBall 20260713_192636, bounce_count_ep_mean 12.30 --
-            # absent from every doc, see wall_ball_aligned_patience_review)
-            # used gamma 0.995. The one prior attempt shipped it bundled
-            # with the falsified weak-return retry and was reverted with
-            # it (CHANGELOG 0.13.0), so it has never been tested alone.
-            "model_kwargs": {"gamma": 0.995},
-            "success_key": "bounce_count",
-            # Success mirrors the gate bar: a sustained three-exchange
-            # rally is what earns the next depth stage.
-            "success_threshold": 3.0,
-            "headline_key": "bounce_count",
-            "best_metric_keys": (
-                "bounce_count_ep_mean",
-                "bounce_count_ep_ge_5_rate",
-            ),
-            # Promotion is a threshold crossing on a noisy statistic, so
-            # the gate's precision is what decides it. Per-episode
-            # bounce_count sd is ~0.87, giving a 30-episode batch sd of
-            # ~0.16 and a 3-eval window sd of ~0.092 -- against which
-            # runs 20260724_152530 / 20260725_171747 cleared the 3.0 bar
-            # at stage 1 by 0.011, about a tenth of a standard error. 60
-            # episodes cut the window sd to ~0.065. Deliberately NOT a
-            # lower threshold: 3.0 is demonstrably reachable (a
-            # predictive controller on these same actuators scores 4.39
-            # at stage 0), so the defect was the measurement, not the bar.
-            "n_eval_episodes": 60,
-            # Pin the goal-task stream at its 0.20.0 size. It follows
-            # n_eval_episodes under the merge, and letting it double
-            # would be paid on a run whose eval streams already cost
-            # about as many env steps as training itself.
-            "final_eval_episodes": 30,
-            # Half the 1/60 granularity, per best_metric_min_delta's docs.
-            "best_metric_min_delta": 0.5 / 60,
-            "confirm_best_eval": True,
-            "early_stop_degenerate_evals": 5,
-            "degenerate_guard_keys": ("paddle_hit_count_ep_mean",),
-            "info_eval_distribution_keys": ("bounce_count",),
-            "info_eval_survival_thresholds": {
-                "bounce_count": (2, 3, 5),
-            },
-            # Earned progression from volley range back toward the
-            # workspace baseline. The matched (training-stage) eval
-            # drives the gate and model selection; eval_info_final.csv
-            # and the final long-horizon audit score the ladder's final
-            # stage (see eval_env_overrides). curriculum/stage_index in
-            # TensorBoard is the campaign's real headline: how far back
-            # did it earn its way?
-            #
-            # Run 20260721_004722 (the first campaign run) sharpened
-            # three gate settings without touching the bar itself:
-            #
-            # - window_mean promotion: with 30-episode batches the
-            #   per-eval SE near the bar is ~0.4 bounces, so "two
-            #   consecutive >= 3.0" is a coin flip for a true-3.0
-            #   policy -- stage 2 cleared 3.0 in four separate evals
-            #   without ever promoting. The 2-eval mean estimates the
-            #   same quantity at half the variance.
-            # - Promotion warm-up (pause + clear): each advance
-            #   previously crashed the matched eval (3.37 -> 1.43,
-            #   3.10 -> 1.70; ~0.5-1M steps of recovery) while SAC kept
-            #   updating 1:1 against a buffer that was ~100%
-            #   previous-stage physics (the fence participates in
-            #   dynamics via target clamping). Now an advance drops the
-            #   buffer and holds gradient updates for 50k steps of
-            #   fresh frontier-stage data.
-            #
-            # Run 20260721_142121 (the second campaign run, first with
-            # window_mean) widened the window from 2 to 3 evals: its
-            # stage-0 exit cleared on a 2-eval mean of 3.08 -- ~0.3 SE
-            # above the bar, a variance-driven promotion by the same SE
-            # arithmetic above -- while its stage-1 exit (3.37) would
-            # have cleared any reasonable window. The bar itself stays
-            # 3.0: observed skill ceilings at the easy stages (eval
-            # maxima 3.27/3.47) leave no headroom to raise it without
-            # gating the whole run, and the stage-2 stall that ended
-            # the run was a post-advance recovery failure, not a
-            # premature promotion.
-            "performance_gate": {
-                "metric_key": "bounce_count_ep_mean",
-                "threshold": 3.0,
-                "sustain_evals": 3,
-                "promotion_rule": "window_mean",
-                "advance_update_pause_steps": 50_000,
-                "clear_replay_buffer_on_advance": True,
-                # Run 20260727_004014 promoted three times and then sat
-                # on stage 3 for 97 evaluations with train/ent_coef at
-                # 0.0011 -- effectively deterministic. Every advance was
-                # dropping a policy with no exploration budget into new
-                # geometry. This lever was added in 0.20.0 for exactly
-                # that failure and had never been exercised; it is legal
-                # here because model_kwargs pins only gamma, leaving
-                # SB3's ent_coef on "auto".
-                "reset_entropy_on_advance": True,
-                # Each stage: fence 2.1 m wide (constant), paddle_home_x
-                # on the fence midpoint, and >= 1.3 m of runway between
-                # paddle_start_x and the fence's front edge.
-                "stages": (
-                    {
-                        "paddle_x_fence": (-2.3, -0.2),
-                        "paddle_start_x": -1.6,
-                        "paddle_home_x": -1.25,
-                        "serve_start_x": 1.0,
-                        "serve_speed": 5.2,
-                    },
-                    {
-                        "paddle_x_fence": (-2.9, -0.8),
-                        "paddle_start_x": -2.1,
-                        "paddle_home_x": -1.85,
-                        "serve_start_x": 1.0,
-                        "serve_speed": 5.5,
-                    },
-                    {
-                        "paddle_x_fence": (-3.5, -1.4),
-                        "paddle_start_x": -2.7,
-                        "paddle_home_x": -2.45,
-                        "serve_start_x": 1.0,
-                        "serve_speed": 6.0,
-                    },
-                    {
-                        "paddle_x_fence": (-4.1, -2.0),
-                        "paddle_start_x": -3.3,
-                        "paddle_home_x": -3.05,
-                        "serve_start_x": 1.0,
-                        "serve_speed": 6.5,
-                    },
-                    {
-                        "paddle_x_fence": (-4.7, -2.6),
-                        "paddle_start_x": -3.9,
-                        "paddle_home_x": -3.65,
-                        "serve_start_x": 1.0,
-                        "serve_speed": 7.0,
-                    },
-                ),
-            },
-            # Startup ladder certification (0.23.0): every run sweeps
-            # its own gate stages with the scripted reference cells
-            # before training and writes the verdict to
-            # reports/ladder_certification.json. Derived from the live
-            # performance_gate spec and env_fn, so there is no second
-            # stage table to go stale — the 0.22.0 ladder shipped
-            # uncertified because tools/depth_stage_sweep.py still
-            # encoded the retired geometry (review 20260727_233859).
-            # Probes recalibrated for the constant-width geometry
-            # (0.24.0): a lead_charge gap grid on calibration seeds
-            # 0-99 (100 eps/cell), then a refinement pass at 200
-            # eps/cell on seeds 0-199 choosing per stage by >=2-return
-            # rate with margin over the 0.90 floor rather than the raw
-            # argmax (calibration argmaxes routinely shed 3-5 points
-            # held-out; see DECISIONS.md). Frozen at n=200:
-            # 92.5%/2.26, 97.0%/2.44, 98.0%/2.56, 96.5%/2.58,
-            # 95.0%/2.56 for stages 0-4. The stock 0.21-era probes
-            # ({run_up 1.1}, {charge_gap 1.0/1.0/1.8/1.7}) measured
-            # 36%/93%/94%/70%/93% on seeds 1000-1099 and fail
-            # feasibility at stages 0 and 3 plus monotonicity and the
-            # inversion detector at stage 0/1. Held-out verdict for the
-            # frozen set lives in the 2026-07-28 review doc (seeds
-            # 3000-3099, 100 eps/cell, run through this exact code
-            # path). 30 episodes/cell at startup (~0.2M env steps,
-            # under a minute) because the 0.90 feasibility floor sits
-            # close to the probes' true 92-98% rates: at 10 episodes a
-            # single unlucky seed flips the verdict.
-            "ladder_certification": {
-                "episodes": 30,
-                "seed_start": 30_000,
-                "oracle_probes": (
-                    {"lead_charge": 3.0},
-                    {"lead_charge": 0.8},
-                    {"lead_charge": 1.0},
-                    {"lead_charge": 1.2},
-                    {"lead_charge": 3.0},
-                ),
-            },
-            "final_info_eval": True,
-            "phase_key": "rally_phase",
-            "phase_labels": {
-                0: "await_bounce",
-                1: "await_paddle",
-                2: "await_wall",
-            },
-        },
-        # Inherited by the Aligned, GoalRally and TrueBaseline recipes.
-        # Under PPO the depth ladders themselves are refused: their gate
-        # levers (update pause, replay wipe, entropy reset) are SAC-only.
-        algo_cfg={"PPO": _ppo_wall_ball_profile(degenerate_guard=True)},
-        description=(
-            "HISTORICAL (the sliding-fence ladder was retired by the "
-            "0.24.0 campaign diagnosis: three ladder generations "
-            "stalled below the flat 3.0 bar, and the pre-registered "
-            "paired A/B showed direct goal-task training beats every "
-            "curriculum variant -- use WallBallGoalRally or "
-            "WallBallTrueBaseline). Kept for reproducing the ladder "
-            "era: open-scoring wall rallies with a performance-gated "
-            "depth ladder that walks the paddle fence from volley "
-            "range to the workspace baseline each time a sustained "
-            "three-exchange rally is demonstrated."
-        ),
     ),
     "PaddleTennis": Recipe(
         env_cls=PaddleTennisEnv,
@@ -1725,246 +1023,6 @@ RECIPES: dict[str, Recipe] = {
 }
 
 
-_ALIGNED_DEPTH_SERVE_ORIGINS = (1.0, 0.69, 0.34, -0.01, -0.35)
-
-
-def _make_aligned_depth_curriculum(base: Recipe) -> Recipe:
-    """Build the experimental serve-aligned arm without mutating its control."""
-    env_kwargs = deepcopy(base.env_kwargs)
-    extra_cfg = deepcopy(base.extra_cfg)
-    gate = extra_cfg["performance_gate"]
-    base_stages = gate["stages"]
-    if len(base_stages) != len(_ALIGNED_DEPTH_SERVE_ORIGINS):
-        raise ValueError(
-            "aligned serve-origin schedule must match the baseline stage count"
-        )
-    gate["stages"] = tuple(
-        {**stage, "serve_start_x": serve_start_x}
-        for stage, serve_start_x in zip(
-            base_stages,
-            _ALIGNED_DEPTH_SERVE_ORIGINS,
-            strict=True,
-        )
-    )
-    eval_env_overrides = {
-        **deepcopy(base.eval_env_overrides),
-        "serve_start_x": _ALIGNED_DEPTH_SERVE_ORIGINS[-1],
-    }
-    return replace(
-        base,
-        algo_cfg=deepcopy(base.algo_cfg),
-        env_kwargs=env_kwargs,
-        eval_env_overrides=eval_env_overrides,
-        name_prefix="wall_ball_depth_curriculum_aligned",
-        extra_cfg=extra_cfg,
-        description=(
-            "HISTORICAL (closed permanently on 2026-07-28: Phase D's "
-            "pre-registered no-go fired -- alignment falsified at both "
-            "test sites; see plan_wall_ball_aligned_deep_stages.md). "
-            "The serve-origin treatment arm of the retired depth "
-            "ladder: the same open-scoring ladder with stage-specific "
-            "serve origins aligning first-bounce position to paddle "
-            "start, with WallBallDepthCurriculum as the fixed-origin "
-            "control. Kept for reproducing the A/B."
-        ),
-    )
-
-
-RECIPES["WallBallDepthCurriculumAligned"] = _make_aligned_depth_curriculum(
-    RECIPES["WallBallDepthCurriculum"]
-)
-
-
-def _make_goal_rally(base: Recipe) -> Recipe:
-    """Build the direct goal-task recipe (0.24.0) — no curriculum at all.
-
-    The 2026-07-28 diagnosis review's structural replacement for the
-    sliding-fence depth ladder. Three runs of that ladder (0.19-0.22)
-    stalled below a flat 3.0 bar that no scripted reference reaches at
-    any rung, and every promotion paid a measured tax: a +0.35 m
-    serve-landing jump plus -- because a fence slide changes the
-    *dynamics* via target clamping -- the replay-wipe/entropy-reset/
-    action-map machinery whose one exercised instance cost run
-    20260727_233859 ~4.3M of 6M steps. Meanwhile the 0.22.0
-    constant-width goal fence had already made the goal task itself
-    learnable (crude placement-blind two-return rate 80-84%, vs
-    9.5-16% on the retired fence) -- and no run ever trained there,
-    because the ladder was in the way.
-
-    The pre-registered goal-fence structure A/B/C (diagnosis review
-    S2: direct vs aligned-serve vs serve-origin mixture, paired
-    common-seed local SAC) answered the remaining question: the true
-    goal serve is directly learnable from a cold start, fastest of the
-    three conditions (held-out 100-seed cross-eval: direct 2.03/2.71
-    completed returns at 500k local steps vs the campaign's all-time
-    Colab best of 1.14; mixture 2.27 -- no better; aligned-only
-    1.09-1.51 -- worse). Per the pre-registered decision rules, no
-    serve curriculum earns its complexity: this recipe trains the
-    canonical goal task from the first step, and evaluation equals
-    training.
-
-    The single-stage gate never promotes; it exists so the run keeps
-    the campaign's artifact contract (stage-context stamping,
-    curriculum_stages.json, and startup certification of the training
-    geometry -- certified held-out twice: 96% oracle two-return rate on
-    seeds 3000-3099, 91% on 3100-3199). The 3.0 threshold is purely
-    informational: curriculum/gate_window_mean crossing it in
-    TensorBoard IS the campaign goal being met.
-    """
-    env_kwargs = deepcopy(base.env_kwargs)
-    extra_cfg = deepcopy(base.extra_cfg)
-    goal = dict(base.extra_cfg["performance_gate"]["stages"][-1])
-    # Train ON the campaign-goal task: the depth ladder's final stage,
-    # which is also this recipe's (identical) evaluation task.
-    env_kwargs.update(goal)
-    stages = (dict(goal),)
-    extra_cfg["performance_gate"] = {
-        "metric_key": "bounce_count_ep_mean",
-        "threshold": 3.0,
-        "sustain_evals": 3,
-        "promotion_rule": "window_mean",
-        "stages": stages,
-    }
-    extra_cfg["ladder_certification"] = {
-        "episodes": 30,
-        "seed_start": 30_000,
-        "oracle_probes": ({"lead_charge": 3.0},),
-    }
-    # The matched stream covers this task and owns evaluations.npz.
-    extra_cfg["final_info_eval"] = False
-    extra_cfg["final_eval_episodes"] = None
-    eval_env_overrides = dict(goal)
-    return replace(
-        base,
-        algo_cfg=deepcopy(base.algo_cfg),
-        env_kwargs=env_kwargs,
-        eval_env_overrides=eval_env_overrides,
-        name_prefix="wall_ball_goal_rally",
-        extra_cfg=extra_cfg,
-        description=(
-            "Train the campaign-goal task directly: open-scoring rallies "
-            "at the constant goal fence (-4.7, -2.6), paddle start -3.9, "
-            "serve origin 1.0, serve speed 7.0 — the depth ladder's final "
-            "stage as the whole task, replacing the retired sliding-fence "
-            "curriculum. Paired local A/B evidence (diagnosis review "
-            "2026-07-28): direct training here beats every curriculum "
-            "variant tested and the ladder's all-time goal transfer."
-        ),
-    )
-
-
-RECIPES["WallBallGoalRally"] = _make_goal_rally(RECIPES["WallBallDepthCurriculum"])
-
-
-def _make_true_baseline(base: Recipe) -> Recipe:
-    """Build the 0.25.0 true-baseline era recipe from the goal-rally one.
-
-    The goal-rally era proved deep receive-and-recover play at the
-    workspace edge (-4.7): 2 of 3 seeds sustained >= 3.3 completed
-    returns, all contacting at -3.4..-3.7 with the fixed-pitch face
-    (replication review 2026-07-30). This era extends the same direct
-    task to the ITF baseline: the paddle workspace reaches -8.2 (just
-    behind the baseline the tennis style draws at -7.985), the paddle
-    starts at -7.9, and an 11 m/s serve forces a genuinely deep first
-    contact.
-
-    Every geometry and mechanics number here was verified by scripted
-    probes before this recipe existed (design doc
-    design_wall_ball_true_baseline.md):
-
-    - Serve: from origin 1.0 at speed 11.0, the serve's post-bounce leg
-      crosses x=-7.9 in 100% of probe episodes at 0.54 m height and
-      9.4 m/s -- reachable by the face (its centre spans 0.05-2.0 m
-      when addressing) and forced deep: oracle first contact averages
-      -7.0 (p90 -6.99). Speeds below 10 die before the baseline; the
-      pre-extension serve (7.0) is unreturnable from -7.9 only because
-      it never arrives, not because of paddle mechanics.
-    - Fence (-8.2, -2.6): a baseline-only fence is unsustainable by
-      geometry -- measured rebounds off deep returns land at mean
-      x=-1.0, so the rally necessarily travels forward. The fence keeps
-      the goal-era back edge -2.6, adding the deep band rather than
-      relocating play; the deep *receive* is forced by the serve, and
-      forward recovery stays legal. paddle_home_x -5.4 is the fence
-      midpoint (the 0.22.0 usable-share rule).
-    - In-play bound: legal deep serves and rebounds legitimately hop
-      past x=-9 behind the -8.2 workspace, so this recipe widens the
-      env's deep out-of-bounds edge to -10.0 (a per-task kwarg added in
-      0.25.0; every earlier recipe keeps the historical -6.0).
-    - Reference band (calibrated lead-charge 2.6 oracle, seeds 0-59):
-      mean 1.98 completed returns, >=2 rate 67%, >=3 rate 22%, exchange
-      cadence ~156 steps (vs ~125 at the goal task). The certification
-      feasibility floor is set to 0.50 -- the measured band minus two
-      30-episode sampling standard deviations -- because the stock 0.90
-      floor encodes "near-certain two exchanges", which no scripted
-      reference achieves on an 11.8 m court. The resolved floor is
-      stamped into the certification report.
-
-    The single-stage gate again never promotes; the 3.0 threshold stays
-    the campaign-wide informational mark (NOT a promotion bar -- there
-    is nothing to promote to). Era-specific success criteria are
-    pre-registered in the design doc, calibrated against the reference
-    band above rather than the goal-era's.
-    """
-    env_kwargs = deepcopy(base.env_kwargs)
-    extra_cfg = deepcopy(base.extra_cfg)
-    task = {
-        "paddle_x_fence": (-8.2, -2.6),
-        "paddle_start_x": -7.9,
-        "paddle_home_x": -5.4,
-        "serve_start_x": 1.0,
-        "serve_speed": 11.0,
-    }
-    env_kwargs.update(task)
-    # The action mapping opts into the extended physical workspace and
-    # stays pinned there for the whole run (mapping never moves; the
-    # fence confines position). The bare-env default mapping remains
-    # frozen at (-4.7, 0.3), so this range must be explicit.
-    env_kwargs["paddle_x_target_range"] = (-8.2, 0.3)
-    env_kwargs["ball_in_play_min_x"] = -10.0
-    stages = (dict(task),)
-    extra_cfg["performance_gate"] = {
-        "metric_key": "bounce_count_ep_mean",
-        "threshold": 3.0,
-        "sustain_evals": 3,
-        "promotion_rule": "window_mean",
-        "stages": stages,
-    }
-    extra_cfg["ladder_certification"] = {
-        "episodes": 30,
-        "seed_start": 30_000,
-        "oracle_probes": ({"lead_charge": 2.6},),
-        "feasibility_ge2_floor": 0.50,
-    }
-    extra_cfg["final_info_eval"] = False
-    extra_cfg["final_eval_episodes"] = None
-    # Patience 60, not the goal era's 20: the replication's record seed
-    # set its best window at 3.2M steps under patience 60 after long
-    # flat stretches, and this era's exchange cadence is ~25% longer
-    # still, so improvement arrives in fewer evals per step.
-    extra_cfg["early_stop_patience"] = 60
-    eval_env_overrides = dict(task)
-    return replace(
-        base,
-        algo_cfg=deepcopy(base.algo_cfg),
-        env_kwargs=env_kwargs,
-        eval_env_overrides=eval_env_overrides,
-        name_prefix="wall_ball_true_baseline",
-        extra_cfg=extra_cfg,
-        description=(
-            "Extend the proven direct-task recipe to the ITF baseline: "
-            "workspace and fence reach -8.2, paddle starts at -7.9, and "
-            "an 11 m/s serve forces first contact near -7.0 before the "
-            "rally recovers forward (rebounds land near -1.0). Probe-"
-            "verified geometry throughout; certification floor 0.50 per "
-            "the measured oracle band (67% two-return rate) on a task "
-            "harder than any scripted reference plays."
-        ),
-    )
-
-
-RECIPES["WallBallTrueBaseline"] = _make_true_baseline(RECIPES["WallBallGoalRally"])
-
-
 # Quick-test overrides applied on top of the recipe defaults so a notebook
 # can verify the whole pipeline (callbacks, video, plotting) end-to-end in
 # a couple of minutes instead of hours.
@@ -1985,6 +1043,13 @@ _QUICK_TEST_OVERRIDES: dict[str, Any] = {
 _QUICK_TEST_DIAGNOSIS_EPISODES = 3
 
 
+def _recipe(env_name: str) -> Recipe:
+    refuse_closed(env_name)
+    if env_name not in RECIPES:
+        raise KeyError(f"Unknown env '{env_name}'. Choose one of {sorted(RECIPES)}.")
+    return RECIPES[env_name]
+
+
 def make_env_fn(
     env_name: str,
     *,
@@ -1995,10 +1060,10 @@ def make_env_fn(
     Useful for tools (replay video, custom evaluation) that need a fresh
     env outside of :func:`train`. ``env_overrides`` is copied into this
     factory only; it never mutates the recipe or a training config that was
-    already built. This keeps post-training long-horizon evaluation isolated
-    from the environment used to train and select the checkpoint.
+    already built. An evaluation after training can therefore differ from
+    the environment that trained and selected the checkpoint.
     """
-    recipe = RECIPES[env_name]
+    recipe = _recipe(env_name)
     kwargs = dict(recipe.env_kwargs)
     if env_overrides:
         kwargs.update(env_overrides)
@@ -2030,7 +1095,7 @@ def make_eval_env_fn(
     settings -- and then the file's ``[eval_env]`` table via
     ``env_overrides`` -- still win for evaluation.
     """
-    recipe = RECIPES[env_name]
+    recipe = _recipe(env_name)
     kwargs = dict(recipe.env_kwargs)
     if base_env_overrides:
         kwargs.update(base_env_overrides)
@@ -2149,8 +1214,8 @@ def _apply_algo_block(
     """Apply a recipe's per-family block (``Recipe.algo_cfg[family]``).
 
     ``model_kwargs`` merges one level deep, so the block adds its
-    family's hyperparameters to the shared ones in ``extra_cfg``
-    (WallBall's ``gamma``); every other field replaces.
+    family's hyperparameters to the shared ones in ``extra_cfg``;
+    every other field replaces.
     """
     merged = dict(cfg_kwargs)
     for key, value in block.items():
@@ -2234,7 +1299,7 @@ def build_train_config(
     Parameters
     ----------
     env_name:
-        Key into :data:`RECIPES` (e.g. ``"WallBall"``).
+        Key into :data:`RECIPES` (e.g. ``"BallBalance"``).
     algo:
         ``"SAC"``, ``"DemoSAC"`` or ``"PPO"``. When omitted, uses the
         recipe's default; the masked humanoid-tennis curricula default to
@@ -2248,9 +1313,7 @@ def build_train_config(
         a PPO profile (``algo_cfg["PPO"]``, the PPO design's section 3), so
         ``algo="PPO"`` gets calibrated rollouts rather than SB3's defaults.
         A PPO config also passes the on-policy pre-flight here
-        (``train._validate_on_policy_config``: cadences in whole rollouts,
-        no SAC-only gate levers), so the retired depth ladders refuse it at
-        build time.
+        (``train._validate_on_policy_config``: cadences in whole rollouts).
     log_dir:
         Directory for monitor logs, TensorBoard, checkpoints, videos.
     total_timesteps:
@@ -2299,8 +1362,7 @@ def build_train_config(
         _validate_worker_and_stop_config,
     )
 
-    if env_name not in RECIPES:
-        raise KeyError(f"Unknown env '{env_name}'. Choose one of {sorted(RECIPES)}.")
+    recipe = _recipe(env_name)
     if "run_config_file" in overrides:
         raise ValueError(
             "run_config_file is set by build_train_config itself and "
@@ -2316,7 +1378,6 @@ def build_train_config(
                 f"config.json records the file as applied. Drop the "
                 f"factory override or the config_file."
             )
-    recipe = RECIPES[env_name]
     resolved_algo = recipe.default_algo if algo is None else algo
     # Fail on a typo'd algo name now, before any env or artifact work
     # (train() would otherwise only hit the registry after the eager
@@ -2447,9 +1508,9 @@ def build_train_config(
         {} if policy_kwargs is None else policy_kwargs,
     )
     # On-policy rollout geometry (cadences in whole rollouts, the budget,
-    # minibatching, SAC-only gate levers) fails here, before the env
-    # probe; train() repeats the check for a hand-built config. So do
-    # the worker kind and an update floor set for an off-policy run.
+    # minibatching) fails here, before the env probe; train() repeats
+    # the check for a hand-built config. So do the worker kind and an
+    # update floor set for an off-policy run.
     _validate_worker_and_stop_config(cfg)
     _validate_on_policy_config(cfg)
     if file_config is not None:

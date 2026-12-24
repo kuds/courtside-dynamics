@@ -6,14 +6,13 @@ import mujoco
 import numpy as np
 import pytest
 
-from courtside_dynamics.envs import BallBounceEnv, HumanoidTennisCoopEnv, WallBallEnv
+from courtside_dynamics.envs import BallBounceEnv, HumanoidTennisCoopEnv
 from courtside_dynamics.task_identity import check_task_identity, task_identity
 
 # First three spin slots and an initial position 5 mm above the impact surface.
 # BallBounce strikes the flat paddle. The other balls strike the court.
 _CASES = [
     (BallBounceEnv, "ball_freejoint", 18, (0, 0, 0.065), 0.070),
-    (WallBallEnv, "ball_x", 17, (0, 0, 0.075), 0.341),
     (HumanoidTennisCoopEnv, "ball_free", 178, (3, 0, 0.0385), 0.170),
 ]
 

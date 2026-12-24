@@ -24,32 +24,17 @@ Registered protocols (:func:`get_protocol`):
     alternating first serves and no training aids. Select on the k>=2
     headline, success rate and task reward. Confirm on the block 100,000
     seeds later. Versions 2 to 4 scored earlier versions of the task, so
-    their policies require their producing revision. The studies that
-    used version 4 read its values from ``experiments.paddle_ground2``.
+    their policies require their producing revision.
 ``paddle-shaped@v5``
     A control for the same task with contact and reach shaping enabled.
     These escrows are absent from the observations. Under the same policy
     and seeds only reward measurements should change.
 ``<recipe>-inloop@v2``
-    Each other ungated recipe has its own in-loop info evaluator in
+    Each other recipe has its own in-loop info evaluator in
     ``RECIPE_PROTOCOLS``. Its derived evaluation settings must match
     ``_PINNED_FINGERPRINTS`` before scoring. Version 2 records the
     corrected environment identities. Use the producing revision to
     replay historical runs.
-
-**Performance-gated runs have no in-loop protocol.** A gate
-(``TrainConfig.performance_gate``) writes each stage's env attributes
-into the info evaluator's env, stage 0 at training start and the next
-at every advance, stamps the stage index into every row as a context
-metric, and resets the selection state on each advance: the stream no
-protocol reproduces. :func:`from_train_config` and
-:func:`from_run_config` refuse such a run (so ``protocol_for_run`` and
-``rescore(..., "inloop")`` do), the gated recipes
-(:data:`GATED_RECIPES`) register no protocol, and
-:func:`eval_protocol_record` records ``{"id": None, "fingerprint":
-None, "reason": "performance_gate"}``. A gated run's artifacts are
-scored under an explicit protocol (a probe derived with a stage's env
-overrides, say), which is not its in-loop evaluation.
 
 **The seed block.** Today's paired evaluation derives its block from
 the run (``train.resolve_eval_seed``: the run's ``eval_seed``, else
@@ -70,8 +55,8 @@ block is a fresh block with no in-loop counterpart.
 run record's ``task`` carry ``eval_protocol`` (:func:`eval_protocol_record`):
 the in-loop selection protocol's fingerprint, the device the in-loop
 evaluation ran the policy on and, when the protocol is a registered
-protocol of the run's recipe, its id (both ``None``, with the reason,
-for a performance-gated run). A protocol pins its device, so a run that
+protocol of the run's recipe, its id. (WallBall runs with a performance
+gate recorded neither.) A protocol pins its device, so a run that
 evaluated on CUDA never claims a CPU protocol's id: its record names
 the registered protocol it is otherwise nearest to and which fields
 differ (``{"id": None, "nearest": "paddle-npoint@v5", "differs":
@@ -112,6 +97,7 @@ from courtside_dynamics.seed_ledger import (
 from courtside_dynamics.task_identity import (
     UNRECORDED_ENV_DEFAULTS,
     check_task_identity,
+    refuse_closed,
     task_identity,
 )
 
@@ -564,10 +550,6 @@ def _seed_source(
 # -- derivation from a run's configuration ---------------------------------------
 
 
-class GatedEvaluationError(ValueError):
-    """A performance-gated run's in-loop evaluation, which no protocol is."""
-
-
 def device_type(device: Any) -> str:
     """A torch device's type as a protocol pins it: ``"cuda:0"`` -> ``"cuda"``.
 
@@ -579,21 +561,6 @@ def device_type(device: Any) -> str:
     if not name:
         raise ValueError(f"device must be a non-empty string: {device!r}")
     return name.split(":", 1)[0]
-
-
-def _refuse_gated(settings: Mapping[str, Any]) -> None:
-    """Raise :class:`GatedEvaluationError` when ``settings`` set a gate."""
-    if settings.get("performance_gate"):
-        raise GatedEvaluationError(
-            "the run has a performance gate, which rescales its in-loop "
-            "evaluator's env per stage (stage 0 from training start, the next "
-            "at every advance), stamps the stage index into every row and "
-            "resets the selection on each advance: no protocol reproduces "
-            "that evaluation, so there is no in-loop protocol to derive. "
-            "Score its artifacts under an explicit protocol (one derived "
-            "with a stage's env overrides), which is not its in-loop "
-            "evaluation"
-        )
 
 
 def _inloop_protocol(
@@ -623,7 +590,6 @@ def _inloop_protocol(
             "the run has no info-dict evaluator (info_dict_eval=False), so no "
             "in-loop protocol to derive"
         )
-    _refuse_gated(settings)
     headline_key = settings.get("headline_key")
     success_key = settings.get("success_key")
     n_eval_episodes = int(settings.get("n_eval_episodes", 30))
@@ -680,7 +646,6 @@ def _inloop_protocol(
 #: The ``TrainConfig`` fields :func:`_inloop_protocol` reads.
 _INLOOP_FIELDS = (
     "info_dict_eval",
-    "performance_gate",
     "headline_key",
     "success_key",
     "success_threshold",
@@ -716,14 +681,10 @@ def from_train_config(
     instead. Pairing follows ``train.resolve_eval_seed``. The seed
     block stays the run's own. ``device`` is where the evaluation runs
     the policy (``train.inloop_eval_device(cfg)`` for the run itself;
-    the registry derives its CPU protocols with the default). Raises
-    :class:`GatedEvaluationError` (a ``ValueError``) for a config with a
-    performance gate (see the module docstring), before any env is
-    built.
+    the registry derives its CPU protocols with the default).
     """
     from courtside_dynamics.training.train import resolve_eval_seed
 
-    _refuse_gated({"performance_gate": cfg.performance_gate})
     kwargs: Any = env_kwargs
     if env_cls is None:
         if env_kwargs is not None:
@@ -835,13 +796,19 @@ def from_run_config(
     (:func:`recorded_eval_device`): a run that evaluated on CUDA
     rebuilds a CUDA protocol, which a CPU score is not. A field an
     older ``config.json`` lacks takes ``TrainConfig``'s default. Raises
-    ``ValueError`` for a record it cannot rebuild, and
-    :class:`GatedEvaluationError` for a performance-gated run.
+    ``ValueError`` for a record it cannot rebuild and for a run with the
+    performance gate that left with WallBall: it changed the evaluator's
+    env while the run trained, which no protocol reproduces.
     """
+    refuse_closed(config)
     train_config = config.get("train_config")
     if not isinstance(train_config, Mapping):
         raise ValueError("config.json has no train_config object")
-    _refuse_gated(train_config)
+    if train_config.get("performance_gate"):
+        raise ValueError(
+            "the run has a performance gate, which changed its evaluation env "
+            "while it trained. No protocol reproduces that"
+        )
     evaluation_env = config.get("evaluation_env") or config.get("env")
     if not isinstance(evaluation_env, Mapping):
         raise ValueError("config.json has no evaluation_env object")
@@ -1061,8 +1028,7 @@ def _paddle_npoint_v5() -> EvalProtocol:
     )
 
 
-#: Recipe -> the protocol of its in-loop selection evaluation. The
-#: performance-gated recipes (:data:`GATED_RECIPES`) have none.
+#: Recipe -> the protocol of its in-loop selection evaluation.
 RECIPE_PROTOCOLS: dict[str, str] = {
     "BallBalance": "ball-balance-inloop@v2",
     "BallBounce": "ball-bounce-inloop@v2",
@@ -1075,24 +1041,7 @@ RECIPE_PROTOCOLS: dict[str, str] = {
         "humanoid-tennis-stage2-randomized-return-inloop@v2"
     ),
     "PaddleTennis": "paddle-npoint@v5",
-    "WallBall": "wall-ball-inloop@v2",
-    "WallBallBaseline": "wall-ball-baseline-inloop@v2",
-    "WallBallVolley": "wall-ball-volley-inloop@v2",
 }
-
-#: The recipes whose ``train()`` runs a performance gate: their in-loop
-#: evaluation is staged, so no protocol is it (see the module
-#: docstring), and none is registered for them. A test pins that every
-#: recipe is in exactly one of this and :data:`RECIPE_PROTOCOLS`.
-GATED_RECIPES: frozenset[str] = frozenset(
-    {
-        "WallBallBootstrap",
-        "WallBallDepthCurriculum",
-        "WallBallDepthCurriculumAligned",
-        "WallBallGoalRally",
-        "WallBallTrueBaseline",
-    }
-)
 
 #: The fingerprint each derived protocol had when it was registered.
 #: A recipe whose in-loop evaluation changes no longer derives it, and
@@ -1116,15 +1065,6 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
     ),
     "humanoid-tennis-stage2-randomized-return-inloop@v2": (
         "5f03b718f39eb53a795b08330f409227c94a04d72f3a0df6a11f128d3be16c4b"
-    ),
-    "wall-ball-inloop@v2": (
-        "89e2bf0e8ee3313aaf41248982806ff9aa335ff216818d45f4b8bf2d5d41e097"
-    ),
-    "wall-ball-baseline-inloop@v2": (
-        "7e27cd12f46e67959d83526dcdff1fad3246788fbcf9873fe66717817c6640bb"
-    ),
-    "wall-ball-volley-inloop@v2": (
-        "3dfe4e34ee0be957f0122e0c9c0641a5fed0fd8ed6887456b2b8fe4962f95f93"
     ),
 }
 
@@ -1167,7 +1107,7 @@ def get_protocol(protocol_id: str) -> EvalProtocol:
 
     A derived protocol whose recipe no longer reproduces its pinned
     fingerprint raises ``ValueError``: the id would otherwise silently
-    name another evaluation.
+    name another evaluation. So does a protocol of the closed WallBall.
     """
     if protocol_id in _CACHE:
         return _CACHE[protocol_id]
@@ -1185,6 +1125,7 @@ def get_protocol(protocol_id: str) -> EvalProtocol:
                 f"a new version; never re-pin"
             )
     else:
+        refuse_closed(protocol_id)
         raise KeyError(
             f"unknown evaluation protocol {protocol_id!r}; registered: "
             f"{list(registered_protocols())}"
@@ -1243,10 +1184,7 @@ def eval_protocol_record(
     differing fields, ``differs`` those fields (``["device"]`` for a
     stock run on CUDA: re-score it under ``nearest`` on CPU for the
     comparable number). Both are ``None`` when the recipe registers no
-    protocol. A performance-gated run has no in-loop protocol (its
-    evaluation is staged): ``{"id": None, "fingerprint": None,
-    "reason": "performance_gate"}``, so no reader takes it for a
-    protocol's. The whole record is ``None`` for a run without an
+    protocol. The whole record is ``None`` for a run without an
     info-dict evaluator, and, with a warning, for one whose evaluation
     env records no constructor kwargs a fingerprint can read.
     """
@@ -1254,8 +1192,6 @@ def eval_protocol_record(
 
     if not cfg.info_dict_eval:
         return None
-    if cfg.performance_gate:
-        return {"id": None, "fingerprint": None, "reason": "performance_gate"}
     if device is None:
         from courtside_dynamics.training.train import inloop_eval_device
 

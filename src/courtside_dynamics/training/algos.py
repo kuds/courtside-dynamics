@@ -357,8 +357,8 @@ def _model_directories() -> tuple[tuple[str, ...], ...]:
 
     The run root itself (the pre-0.14 flat layout), the layout's model
     folder (``model/``), ``checkpoints/``, the evaluation snapshots
-    (``snapshots/``), and one stage directory under the performance
-    gate's stage archive (``model/stage_bests/``, pre-0.14
+    (``snapshots/``), and one stage directory under the stage archive of
+    the closed WallBall ladders (``model/stage_bests/``, pre-0.14
     ``stage_bests/``). Derived from :data:`RUN_LAYOUT`, so a moved
     artifact moves the search with it.
     """

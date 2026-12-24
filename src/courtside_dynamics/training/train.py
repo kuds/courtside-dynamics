@@ -21,7 +21,6 @@ The helper builds vectorized train / eval envs, wires ``EvalCallback`` and
 from __future__ import annotations
 
 import difflib
-import functools
 import inspect
 import json
 import math
@@ -35,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from gymnasium import Env, spaces
+from gymnasium import spaces
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import (
     BaseCallback,
@@ -60,9 +59,6 @@ from stable_baselines3.common.vec_env.util import dict_to_obs, obs_space_info
 
 from courtside_dynamics.callbacks.action_bound import ActionBoundCostCallback
 from courtside_dynamics.callbacks.action_noise import ActionNoiseFloorCallback
-from courtside_dynamics.callbacks.env_attr_schedule import (
-    LinearEnvAttrScheduleCallback,
-)
 from courtside_dynamics.callbacks.eval_vec_env import (
     DummyEvalVecEnv,
     SubprocEvalVecEnv,
@@ -74,11 +70,6 @@ from courtside_dynamics.callbacks.info_dict_eval import (
     _reset_options_tuple,
     _resolve_min_deltas,
     _string_keys,
-)
-from courtside_dynamics.callbacks.performance_gate import (
-    STAGE_CONTEXT_METRIC,
-    PerformanceGatedEnvStagesCallback,
-    restore_paused_gradient_steps,
 )
 from courtside_dynamics.callbacks.video_record import (
     InfoRowFn,
@@ -101,7 +92,7 @@ from courtside_dynamics.experiments.sync import (
     validate_sync_target,
 )
 from courtside_dynamics.seed_ledger import validate_diagnosis_seeds
-from courtside_dynamics.task_identity import check_task_identity
+from courtside_dynamics.task_identity import check_task_identity, refuse_closed
 from courtside_dynamics.training.algos import (
     OFF_POLICY_ALGOS as _OFF_POLICY_ALGOS,
 )
@@ -207,8 +198,7 @@ class _SaveBestOnNewBest(BaseCallback):
             # SB3 appends ".zip" only to a path without a suffix; the
             # temporary's ".tmp-<pid>" keeps it as given.
             written = {os.path.basename(self.model_path): staged.stage(self.model_path)}
-            with restore_paused_gradient_steps(self.model):
-                self.model.save(written[os.path.basename(self.model_path)])
+            self.model.save(written[os.path.basename(self.model_path)])
             if vec_norm is not None and self.normalizer_path is not None:
                 os.makedirs(
                     os.path.dirname(self.normalizer_path) or ".", exist_ok=True
@@ -284,8 +274,7 @@ class _AtomicCheckpointCallback(CheckpointCallback):
                 normalizer_path = self._checkpoint_path("vecnormalize_", extension="pkl")
                 vec_normalize.save(staged.stage(normalizer_path))
                 saved.append(("model VecNormalize", normalizer_path))
-            with restore_paused_gradient_steps(self.model):
-                self.model.save(staged.stage(model_path))
+            self.model.save(staged.stage(model_path))
             saved.insert(0, ("model checkpoint", model_path))
             staged.commit()
         if self.verbose >= 2:
@@ -301,8 +290,7 @@ def _save_final_model(model: BaseAlgorithm, log_dir: str) -> None:
     (``records.write_atomically``): ``model.save`` in place left a torn
     zip when an interrupt landed inside it, which the run then sealed.
     """
-    with restore_paused_gradient_steps(model):
-        run_records.write_atomically(artifact_path(log_dir, "final_model"), model.save)
+    run_records.write_atomically(artifact_path(log_dir, "final_model"), model.save)
 
 
 def _save_final_normalizer(train_env: VecNormalize, log_dir: str) -> None:
@@ -318,12 +306,10 @@ class _SnapshotOnEvaluation(BaseCallback):
     ``VecNormalize`` statistics go to ``snapshots/`` in the format the
     best model uses, bound in ``snapshots/index.json``. ``train()``
     puts this callback first, so the snapshot at step N is taken before
-    any evaluator, gate or checkpoint callback runs at N: the policy
-    and observation statistics every evaluation at N scores (an
-    evaluation only reads the model; a gate's advance may reset the
-    entropy temperature after it). Saving only reads the model, so no
-    stream or RNG moves. A disk error is printed and listed in the
-    index's ``failures``, and training continues, like
+    any evaluator or checkpoint callback runs at N: the policy and
+    observation statistics every evaluation at N scores. Saving only
+    reads the model, so no stream or RNG moves. A disk error is printed
+    and listed in the index's ``failures``, and training continues, like
     ``evaluations.npz``; any other error propagates.
     """
 
@@ -342,17 +328,16 @@ class _SnapshotOnEvaluation(BaseCallback):
         vec_norm = get_vec_norm() if get_vec_norm is not None else None
         n_updates = getattr(self.model, "_n_updates", None)
         try:
-            with restore_paused_gradient_steps(self.model):
-                self.writer.write(
-                    self.num_timesteps,
-                    save_model=self.model.save,
-                    save_normalizer=None if vec_norm is None else vec_norm.save,
-                    n_updates=(
-                        n_updates
-                        if isinstance(n_updates, int) and not isinstance(n_updates, bool)
-                        else None
-                    ),
-                )
+            self.writer.write(
+                self.num_timesteps,
+                save_model=self.model.save,
+                save_normalizer=None if vec_norm is None else vec_norm.save,
+                n_updates=(
+                    n_updates
+                    if isinstance(n_updates, int) and not isinstance(n_updates, bool)
+                    else None
+                ),
+            )
         except OSError as error:
             print(
                 f"[train] could not save the evaluation snapshot at "
@@ -371,8 +356,8 @@ class _StopOnNoRewardImprovement(StopTrainingOnNoModelImprovement):
     ``EvalCallback``'s ``callback_after_eval``. It printed why it
     stopped and recorded nothing, so the summary of such a run read a
     bare "(stopped early)" (``repo_review_20261016`` train-1). When it
-    stops it now sets ``stop_reason`` like ``InfoDictEvalCallback`` and
-    the gate; when it stops is SB3's own rule, unchanged (it fires once
+    stops it now sets ``stop_reason`` like ``InfoDictEvalCallback``;
+    when it stops is SB3's own rule, unchanged (it fires once
     the count of non-improving evaluations *exceeds* the patience).
     """
 
@@ -824,29 +809,6 @@ class _MirrorRunDirCallback(BaseCallback):
         return True
 
 
-#: Every key ``train()`` reads from a ``performance_gate`` mapping.
-#: ``run_config.py`` derives its TOML allowlist from this constant and
-#: a drift test pins it to the gate callback's constructor signature --
-#: the 0.24.0 ``stage_eval_budget`` pair was accepted here but rejected
-#: by the loader for two releases because the two lists were maintained
-#: by hand.
-PERFORMANCE_GATE_KEYS = frozenset(
-    {
-        "stages",
-        "metric_key",
-        "threshold",
-        "sustain_evals",
-        "promotion_rule",
-        "advance_update_pause_steps",
-        "clear_replay_buffer_on_advance",
-        "reset_entropy_on_advance",
-        "entropy_reset_value",
-        "stage_eval_budget",
-        "stage_eval_budget_action",
-    }
-)
-
-
 @dataclass(frozen=True, slots=True)
 class WarmStartConfig:
     """Policy-only initialization from one prior run's saved policy.
@@ -1083,11 +1045,11 @@ class DummyDtypeSubprocVecEnv(SubprocVecEnv):
     there. Training does not round those away: ``VecNormalize`` updates
     its return statistics from the raw vector rewards, so a stock
     subprocess run drifts from the identical in-process run from its
-    first step (measured on BallBalance, BallBounce, WallBall,
-    PaddleTennis and humanoid Stage 0: the reward dtype differs at
-    step 1). This class casts both through the same buffer assignment
-    ``DummyVecEnv`` uses, so ``TrainConfig.vec_env`` changes where the
-    envs step, never what training sees.
+    first step (measured on BallBalance, BallBounce, PaddleTennis and
+    humanoid Stage 0: the reward dtype differs at step 1). This class
+    casts both through the same buffer assignment ``DummyVecEnv`` uses,
+    so ``TrainConfig.vec_env`` changes where the envs step, never what
+    training sees.
     """
 
     def __init__(
@@ -1164,8 +1126,7 @@ class TrainConfig:
         The family decides what applies: an on-policy run is checked in
         whole rollouts before any output (``_validate_on_policy_config``),
         floors its early stops at ``min_policy_updates_before_stop``
-        updates, changes curriculum stages and schedules only between
-        rollouts, defaults reward normalization on with the model's
+        updates, defaults reward normalization on with the model's
         gamma, and trains on the CPU unless a device is set. ``config.json``
         records the algorithm, its family, its implementation and the
         run's comparability key, and every loader reads that record
@@ -1218,17 +1179,11 @@ class TrainConfig:
         ``StopTrainingOnNoModelImprovement``. The same count is used
         as the warm-up (``min_evals``) and warm-up evaluations never
         count against the patience, so a run gets at least 2N
-        evaluations before it can stop. When ``env_attr_schedules``
-        are configured, the warm-up is extended to cover the longest
-        schedule so the run always trains for a full patience window
-        at the final scheduled distribution (run 20260714_211111's
-        schedule endpoint coincided exactly with its earliest
-        reachable stop, guaranteeing zero time at the target
-        distribution). An on-policy run also floors the warm-up at
-        ``min_policy_updates_before_stop`` policy updates (see there).
-        ``None`` (default) trains for the full budget. A patience (or
-        degenerate guard) whose earliest stop lies past the budget's last
-        evaluation is warned about before any output and recorded
+        evaluations before it can stop. An on-policy run also floors
+        the warm-up at ``min_policy_updates_before_stop`` policy updates
+        (see there). ``None`` (default) trains for the full budget. A
+        patience (or degenerate guard) whose earliest stop lies past the
+        budget's last evaluation is warned about before any output and recorded
         (:func:`early_stop_reachability`); a stop that fires once the
         run has trained its whole budget (``num_timesteps >=
         total_timesteps``: at the final evaluation of a budget that is a
@@ -1319,18 +1274,15 @@ class TrainConfig:
         set, the fraction of eval episodes whose terminal
         ``info[success_key]`` >= ``success_threshold`` is logged as
         ``eval_info/success_rate`` -- the real task metric for sparse
-        objectives (e.g. ``"bounce_count"`` for WallBall).
+        objectives (e.g. ``"bounce_count"`` for BallBounce).
     headline_key:
         Info counter treated as the run's headline task metric. The
         stage summary surfaces ``<headline_key>_ep_mean`` (the
         mean-over-eval-episodes terminal value logged by
         ``InfoDictEvalCallback``) next to the reward lines, and
         ``plot_eval_info`` puts its panel first. Use this when eval
-        reward is a poor progress measure -- WallBall's reward is
-        dominated by tracking shaping, and its success_rate saturates
-        as soon as every episode completes one exchange, so runs are
-        compared on ``bounce_count_ep_mean`` (rally exchanges per
-        episode) instead.
+        reward is a poor progress measure, because shaping dominates it
+        or because its success_rate saturates early.
 
         When set (and ``info_dict_eval`` is on), the headline metric
         also *owns model selection and early stopping*:
@@ -1367,13 +1319,6 @@ class TrainConfig:
         machine get per-phase time-fraction logs.
     extra_callbacks:
         Additional callbacks to run alongside eval / video recording.
-    env_attr_schedules:
-        Declarative linear schedules for numeric attributes on every training
-        environment. Each mapping is forwarded to
-        ``LinearEnvAttrScheduleCallback`` and is driven by SB3's global
-        timestep count. Evaluation environments are never modified. An
-        on-policy run moves the value only at rollout starts, so no
-        rollout (and no GAE estimate) mixes two settings.
     best_metric_keys:
         Optional override of the lexicographic selection score used when
         ``headline_key`` owns model selection. ``None`` (default) keeps
@@ -1467,39 +1412,6 @@ class TrainConfig:
         When ``True``, a candidate best must also win an independent
         second eval batch before ``best_model.zip`` is overwritten
         (see ``InfoDictEvalCallback.confirm_best``). Default ``False``.
-    performance_gate:
-        Optional performance-gated curriculum, a mapping with keys
-        ``stages`` (ordered sequence of {env attribute: value} dicts),
-        ``metric_key``, ``threshold``, and ``sustain_evals``, forwarded
-        to ``PerformanceGatedEnvStagesCallback``. Stage 0 is applied at
-        training start to the training env AND the info-eval env (so
-        selection/guard metrics stay matched to the training stage); the
-        ladder advances one stage each time the metric holds the
-        threshold for the sustained number of consecutive evaluations.
-        Requires ``info_dict_eval``. The evaluator must produce the
-        promotion key. The gate and schedules can change only settings
-        the env supports live. For example, PaddleTennis needs a new
-        instance to change ``volley_rule``. Unlike ``env_attr_schedules`` this
-        is earned progression, not a timestep clock. An on-policy run
-        applies an earned advance at the end of the rollout its
-        evaluation landed in, never inside one.
-    ladder_certification:
-        Optional startup certification for the ``performance_gate``
-        ladder (wall-ball recipes only), a mapping with keys
-        ``oracle_probes`` (required, one ``{"run_up": x}``,
-        ``{"charge_gap": y}``, or ``{"lead_charge": z}`` per stage)
-        plus optional ``episodes``,
-        ``seed_start``, ``max_episode_steps``, and ``enforce``. Before
-        any training env is vectorized, every gate stage is applied to
-        a fresh ``env_fn()`` instance and swept with the scripted
-        reference cells; the verdict lands in
-        ``reports/ladder_certification.json`` and is printed. Advisory
-        by default: run ``20260727_233859`` trained 17 hours on a
-        ladder whose standalone sweep tool still encoded the previous
-        geometry, so certification is derived from the live gate spec
-        instead of a second stage table — but the stock probes are
-        index-calibrated, so failures warn rather than abort unless
-        ``enforce`` is set. Requires ``performance_gate`` with stages.
     final_eval_episodes:
         Episode count for the ``final_info_eval`` stream. ``None``
         (default) resolves to the full ``n_eval_episodes`` when the reward
@@ -1517,13 +1429,9 @@ class TrainConfig:
     final_info_eval:
         When ``True``, attach a second ``InfoDictEvalCallback`` running
         on the *unmodified* evaluation env (the recipe's
-        ``eval_env_overrides`` configuration -- for a curriculum, the
-        final stage) under the ``eval_info_final`` prefix and
-        ``eval_info_final.csv``. With a performance gate active, the
-        matched stream drives selection while this stream is the honest
-        final-task progress metric; the gap between them is the
-        transfer deficit, visible per evaluation instead of
-        post-mortem. Requires ``info_dict_eval``. The stream is never
+        ``eval_env_overrides`` configuration) under the
+        ``eval_info_final`` prefix and ``eval_info_final.csv``. It never
+        drives selection. Requires ``info_dict_eval``. The stream is never
         paired: every evaluation draws fresh episodes, so it stays an
         unbiased estimate of final-config performance whatever
         ``eval_seed`` / ``eval_reset_options`` say.
@@ -1537,11 +1445,8 @@ class TrainConfig:
         whose eval signal is provably dead (zero task competence, flat
         score) within a handful of evaluations instead of a full
         patience window. ``degenerate_min_evals`` warms the guard up;
-        when ``None`` (default) and ``env_attr_schedules`` exist, it
-        is derived to cover the longest schedule's hold phase, where a
-        dead full-difficulty eval is still expected by design. An
-        on-policy run floors it at ``min_policy_updates_before_stop``
-        policy updates either way.
+        ``None`` (default) means no warm-up. An on-policy run floors it
+        at ``min_policy_updates_before_stop`` policy updates either way.
         Defaults (0 / empty) disable the guard.
     require_device:
         Opt-in device assertion. ``"cuda"`` makes ``train()`` fail in
@@ -1572,12 +1477,9 @@ class TrainConfig:
         ``ceil(K * n_steps * n_envs / eval_freq)`` evaluations for
         ``K = min_policy_updates_before_stop``, so no early stop can fire
         before the policy has had K updates (whole-rollout cadences
-        make evaluation ``e`` see ``e * rollouts_per_eval - 1``). A
-        performance gate's ``stage_eval_budget`` stop has no warm-up to
-        floor, so the pre-flight refuses a budget at or below that many
-        evaluations instead. ``0`` disables the floor. Off-policy runs
-        update every step and must leave the default (20); any other
-        value is refused.
+        make evaluation ``e`` see ``e * rollouts_per_eval - 1``). ``0``
+        disables the floor. Off-policy runs update every step and must
+        leave the default (20); any other value is refused.
     vec_env:
         The training workers' VecEnv: ``"dummy"`` (default; every worker
         steps in this process) or ``"subproc"`` (one process per worker,
@@ -1718,17 +1620,12 @@ class TrainConfig:
     info_eval_survival_thresholds: Mapping[str, Sequence[int]] = field(
         default_factory=dict
     )
-    env_attr_schedules: Sequence[Mapping[str, Any]] = field(
-        default_factory=tuple
-    )
     best_metric_keys: Sequence[str] | None = None
     best_metric_min_delta: float | Mapping[str, float] = 0.0
     confirm_best_eval: bool = False
     early_stop_degenerate_evals: int = 0
     degenerate_guard_keys: Sequence[str] = field(default_factory=tuple)
     degenerate_min_evals: int | None = None
-    performance_gate: Mapping[str, Any] | None = None
-    ladder_certification: Mapping[str, Any] | None = None
     # Behavioral diagnosis at checkpoint cadence (PaddleTennis: the
     # exchange/positioning instrument). None disables; a mapping with
     # optional keys {"episodes", "seed_start"} enables it alongside
@@ -1762,11 +1659,11 @@ class TrainConfig:
 #: ``eval_reset_options``): far past the training workers
 #: (``seed + i``) and the helper envs (``seed + n_envs + k``), and past
 #: every ``SEED + k * 10_000`` stage/leg seed the notebooks derive and
-#: every held-out audit block (the WallBall long-horizon audit's
-#: 10,000-10,049 and 20,000-20,199, the ladder certification's 30,000+,
-#: the probe ledger's 3,000-9,299). At 10_000 a seed-0 run's selection
-#: batch replayed the long-horizon audit's "held-out" seeds and a leg's
-#: block coincided with the next leg's training seeds.
+#: every held-out audit block (``seed_ledger.py``: the closed WallBall
+#: audits' 10,000-10,049, 20,000-20,199 and 30,000+, the probe ledger's
+#: 3,000-9,299). At 10_000 a seed-0 run's selection batch replayed the
+#: WallBall audit's "held-out" seeds and a leg's block coincided with the
+#: next leg's training seeds.
 EVAL_SEED_OFFSET = 1_000_000
 
 
@@ -1782,7 +1679,7 @@ def resolve_eval_seed(cfg: TrainConfig) -> int | None:
     reset restarts an alternating env's serve schedule, so every
     paired episode of the humanoid curricula served from side A (the
     learned returner was always B), and the WallBall selection batch
-    replayed its long-horizon audit's held-out seeds.
+    replayed the held-out seeds of its later audit.
     """
     if cfg.eval_seed is not None:
         return int(cfg.eval_seed)
@@ -2142,45 +2039,6 @@ def _floor_stop_warmup(cfg: TrainConfig, evals: int) -> int:
     return evals if floor == 0 or evals >= floor else floor
 
 
-def _degenerate_warmup_evals(
-    cfg: TrainConfig, schedules: Sequence[LinearEnvAttrScheduleCallback]
-) -> int:
-    """``degenerate_min_evals`` as ``train()`` arms it, before the floor.
-
-    The configured value; when that is ``None`` and ``env_attr_schedules``
-    exist, the evaluations up to the longest schedule's hold: while a
-    reset curriculum still holds its start distribution, a dead
-    full-difficulty eval is expected by design, so the guard arms only
-    once every schedule has begun tapering. Else 0.
-    """
-    evals = cfg.degenerate_min_evals
-    if evals is None and schedules:
-        evals = math.ceil(
-            max(schedule.hold_until_timesteps for schedule in schedules)
-            / cfg.eval_freq
-        )
-    return evals or 0
-
-
-def _headline_patience_warmup_evals(
-    cfg: TrainConfig, schedules: Sequence[LinearEnvAttrScheduleCallback]
-) -> int:
-    """The headline patience's warm-up (``min_evals``), before the floor.
-
-    The patience itself; with ``env_attr_schedules``, at least the
-    evaluations up to the last schedule's end, which guarantees a full
-    patience window of training at the final scheduled distribution:
-    without it, a schedule ending at the earliest reachable stop gets
-    zero post-taper training (run 20260714_211111's design flaw).
-    """
-    assert cfg.early_stop_patience is not None
-    min_evals = cfg.early_stop_patience
-    if schedules:
-        schedule_end = max(schedule.end_timesteps for schedule in schedules)
-        min_evals = max(min_evals, math.ceil(schedule_end / cfg.eval_freq))
-    return min_evals
-
-
 def _scheduled_evaluations(cfg: TrainConfig) -> int:
     """How many evaluations ``cfg``'s budget runs.
 
@@ -2229,10 +2087,6 @@ def early_stop_reachability(cfg: TrainConfig) -> dict[str, Any]:
     }
     if cfg.eval_freq <= 0:
         return result
-    schedules = tuple(
-        LinearEnvAttrScheduleCallback(**dict(schedule))
-        for schedule in cfg.env_attr_schedules
-    )
     scheduled = _scheduled_evaluations(cfg)
     result["scheduled_evaluations"] = scheduled
     headline = bool(cfg.info_dict_eval and cfg.headline_key)
@@ -2241,9 +2095,7 @@ def early_stop_reachability(cfg: TrainConfig) -> dict[str, Any]:
     if _positive_int(patience):
         assert patience is not None
         if headline:
-            warmup = _floor_stop_warmup(
-                cfg, _headline_patience_warmup_evals(cfg, schedules)
-            )
+            warmup = _floor_stop_warmup(cfg, patience)
             earliest = warmup + patience
         else:
             # SB3's StopTrainingOnNoModelImprovement counts from
@@ -2266,7 +2118,7 @@ def early_stop_reachability(cfg: TrainConfig) -> dict[str, Any]:
             or isinstance(cfg.degenerate_min_evals, int)
         )
     ):
-        warmup = _floor_stop_warmup(cfg, _degenerate_warmup_evals(cfg, schedules))
+        warmup = _floor_stop_warmup(cfg, cfg.degenerate_min_evals or 0)
         earliest = warmup + degenerate_evals
         guards["degenerate_signal"] = {
             "warmup_evals": warmup,
@@ -2482,9 +2334,6 @@ def _validate_evaluation_config(cfg: TrainConfig) -> None:
         )
 
 
-#: Keys a ``performance_gate`` mapping must set (the rest default).
-_PERFORMANCE_GATE_REQUIRED_KEYS = ("stages", "metric_key", "threshold", "sustain_evals")
-
 #: Keys a ``checkpoint_diagnosis`` mapping may set.
 _CHECKPOINT_DIAGNOSIS_KEYS = frozenset({"episodes", "seed_start"})
 
@@ -2494,7 +2343,7 @@ def _positive_int(value: Any) -> bool:
 
 
 def _validate_callback_config(cfg: TrainConfig) -> None:
-    """Refuse malformed eval-stream, diagnosis and gate settings up front.
+    """Refuse malformed eval-stream and diagnosis settings up front.
 
     Config-only checks, so they run before any env is built or artifact
     written. They used to sit in ``train()``'s callback wiring -- after
@@ -2590,45 +2439,8 @@ def _validate_callback_config(cfg: TrainConfig) -> None:
         if raw_seed_start < 0:
             raise ValueError("checkpoint_diagnosis seed_start must be nonnegative")
         validate_diagnosis_seeds(raw_seed_start, raw_episodes)
-    if not cfg.info_dict_eval and (
-        cfg.performance_gate is not None or cfg.final_info_eval
-    ):
-        raise ValueError(
-            "performance_gate and final_info_eval require info_dict_eval"
-        )
-    if cfg.performance_gate is not None:
-        if not isinstance(cfg.performance_gate, Mapping):
-            raise TypeError(
-                f"performance_gate must be a mapping or None, got "
-                f"{cfg.performance_gate!r}"
-            )
-        unknown_gate_keys = sorted(
-            set(cfg.performance_gate) - PERFORMANCE_GATE_KEYS
-        )
-        if unknown_gate_keys:
-            # A typo'd gate key was previously a silent no-op --
-            # exactly the failure class this repo bans.
-            raise ValueError(
-                f"unknown performance_gate key(s) {unknown_gate_keys}"
-            )
-        missing_gate_keys = [
-            key
-            for key in _PERFORMANCE_GATE_REQUIRED_KEYS
-            if key not in cfg.performance_gate
-        ]
-        if missing_gate_keys:
-            raise ValueError(
-                f"performance_gate must set {missing_gate_keys}"
-            )
-        metric_key = cfg.performance_gate["metric_key"]
-        if not isinstance(metric_key, str) or not metric_key.strip():
-            raise ValueError("performance_gate.metric_key must be a non-empty string")
-    if cfg.ladder_certification is not None:
-        from courtside_dynamics.training.ladder_certification import (
-            validate_ladder_certification_spec,
-        )
-
-        validate_ladder_certification_spec(cfg)
+    if not cfg.info_dict_eval and cfg.final_info_eval:
+        raise ValueError("final_info_eval requires info_dict_eval")
 
 
 def _validate_worker_and_stop_config(cfg: TrainConfig) -> None:
@@ -2747,17 +2559,6 @@ class _TrainingCallbacks(CallbackList):
         return keep_training
 
 
-#: Performance-gate levers that act on state only an off-policy model
-#: has: the update pause sets ``gradient_steps``, the wipe clears the
-#: replay buffer, and the reset restores an auto-tuned entropy
-#: temperature.
-_OFF_POLICY_GATE_LEVERS = (
-    "advance_update_pause_steps",
-    "clear_replay_buffer_on_advance",
-    "reset_entropy_on_advance",
-)
-
-
 def _validate_on_policy_config(cfg: TrainConfig) -> None:
     """Refuse on-policy settings that cannot train as configured.
 
@@ -2770,9 +2571,6 @@ def _validate_on_policy_config(cfg: TrainConfig) -> None:
     once. A setting absent from ``model_kwargs`` takes the algorithm
     constructor's default (``inspect.signature``). Refused:
 
-    - the performance gate's SAC-only levers
-      (:data:`_OFF_POLICY_GATE_LEVERS`); the gate callback refused them
-      only at training start, after ``config.json`` was written;
     - ``n_steps``/``batch_size`` that are not positive integers,
       ``batch_size <= 1`` with advantage normalization (NaN advantages),
       ``n_steps * n_envs <= 1``, and a rollout ``batch_size`` does not
@@ -2785,13 +2583,9 @@ def _validate_on_policy_config(cfg: TrainConfig) -> None:
     - evaluation and checkpoint cadences that are not whole rollouts:
       every evaluation (which selects ``best_model.zip`` and drives the
       stops) and every checkpoint must follow the same whole number of
-      updates, so the stops' update floor, the gate's advances and the
-      checkpoint series line up with updates (SB3 runs a whole-rollout
-      evaluation on the rollout's last step, after its data and before
-      its update);
-    - a performance gate whose ``stage_eval_budget`` stop would fire
-      before ``min_policy_updates_before_stop`` updates (a budget at or
-      below :func:`_policy_update_floor_evals`);
+      updates, so the stops' update floor and the checkpoint series
+      line up with updates (SB3 runs a whole-rollout evaluation on the
+      rollout's last step, after its data and before its update);
     - ``policy_kwargs`` the policy class does not accept
       (``algos.validate_policy_kwargs``);
     - a non-numeric ``gamma`` when rewards are normalized (the
@@ -2803,21 +2597,6 @@ def _validate_on_policy_config(cfg: TrainConfig) -> None:
 
     def setting(key: str) -> Any:
         return _algo_setting(cfg, key)
-
-    if isinstance(cfg.performance_gate, Mapping):
-        levers = [
-            lever
-            for lever in _OFF_POLICY_GATE_LEVERS
-            if cfg.performance_gate.get(lever)
-        ]
-        if levers:
-            raise ValueError(
-                f"performance_gate sets {levers}, which act on an "
-                f"off-policy model's gradient steps, replay buffer or "
-                f"entropy temperature; {name} has none of them (it "
-                f"discards each rollout after its update). Drop them for "
-                f"a {name} run"
-            )
 
     n_envs = cfg.n_envs
     n_steps = setting("n_steps")
@@ -2881,38 +2660,9 @@ def _validate_on_policy_config(cfg: TrainConfig) -> None:
                 f"{field_name} {cadence:,} is not a whole number of "
                 f"rollouts (n_steps * n_envs = {n_steps} * {n_envs} = "
                 f"{rollout:,} env steps): {consumer} must follow the same "
-                f"whole number of updates, so the stop floor, gate advances "
-                f"and checkpoints line up with updates. Use "
+                f"whole number of updates, so the stop floor "
+                f"and the checkpoints line up with updates. Use "
                 f"a multiple of {rollout:,}, e.g. {nearest:,}"
-            )
-    if isinstance(cfg.performance_gate, Mapping):
-        # The gate's budget stop counts a stage's own evaluations, with
-        # no warm-up for the update floor to raise: a stage-0 budget at
-        # or below the floor would stop the run before K updates. Each
-        # other stop fires at least one evaluation past the floor, so
-        # the budget must exceed it too. (The final stage has no budget,
-        # so a one-stage gate's never fires.)
-        budget = cfg.performance_gate.get("stage_eval_budget")
-        stages = cfg.performance_gate.get("stages")
-        floor_evals = _policy_update_floor_evals(cfg)
-        if (
-            cfg.performance_gate.get("stage_eval_budget_action", "stop") == "stop"
-            and isinstance(stages, Sequence)
-            and len(stages) > 1
-            and isinstance(budget, int)
-            and _positive_int(budget)
-            and budget <= floor_evals
-        ):
-            raise ValueError(
-                f"performance_gate stage_eval_budget {budget} would stop the "
-                f"run at evaluation {budget}, before "
-                f"min_policy_updates_before_stop="
-                f"{cfg.min_policy_updates_before_stop} policy updates "
-                f"(rollouts of {rollout:,} env steps, an evaluation every "
-                f"{cfg.eval_freq:,}: the other early stops wait "
-                f"{floor_evals} evaluations and fire after one more). Use a "
-                f"budget of at least {floor_evals + 1}, the 'advance' "
-                f"action, or a lower min_policy_updates_before_stop"
             )
     policy_kwargs = cfg.model_kwargs.get("policy_kwargs")
     if policy_kwargs:
@@ -2920,52 +2670,6 @@ def _validate_on_policy_config(cfg: TrainConfig) -> None:
     # The reward normalizer's discount (Step 7): a gamma it cannot use
     # fails here, not inside write_run_config's record of it.
     _reward_normalizer_gamma(cfg)
-
-
-def _validate_live_settings(
-    cfg: TrainConfig, schedules: Sequence[LinearEnvAttrScheduleCallback]
-) -> None:
-    """Exercise every stage and both schedule endpoints on disposable envs.
-
-    A rejected setter on a subprocess worker can terminate it. Validate
-    the complete ladder locally, including later stages and any distinct
-    evaluation factory, before writing output or starting workers.
-    """
-    gate = cfg.performance_gate
-    if gate is None and not schedules:
-        return
-    stages: list[tuple[str, Mapping[str, Any]]] = []
-    if gate is not None:
-        for index, stage in enumerate(gate["stages"]):
-            if not isinstance(stage, Mapping) or not stage:
-                raise ValueError(
-                    f"performance_gate stage {index} must be a nonempty mapping"
-                )
-            stages.append((f"performance_gate stage {index}", stage))
-    endpoints = [
-        ("env_attr_schedules", {schedule.attr_name: value})
-        for schedule in schedules
-        for value in (schedule.start_value, schedule.end_value)
-    ]
-    probes = [("training", cfg.env_fn, stages + endpoints)]
-    if stages and cfg.eval_env_fn is not None:
-        probes.append(("evaluation", cfg.eval_env_fn, stages))
-    for role, factory, checks in probes:
-        env = factory()
-        try:
-            for source, settings in checks:
-                for key, value in settings.items():
-                    if not env.set_wrapper_attr(key, value, force=False):
-                        raise ValueError(
-                            f"{source}: {role} env does not support live changes "
-                            f"to {key!r}. Configure it at construction."
-                        )
-                # A fence and start can move together in either key order.
-                validate = getattr(env.unwrapped, "validate_live_settings", None)
-                if validate is not None:
-                    validate()
-        finally:
-            env.close()
 
 
 def _validate_monitor_info_keywords(cfg: TrainConfig) -> tuple[str, ...]:
@@ -3020,7 +2724,7 @@ def _validate_eval_reset_options(cfg: TrainConfig, eval_seed: int | None) -> Non
     -- not the real evaluation envs, whose streams stay untouched -- so
     such an entry fails before any output is written.
 
-    An env whose ``reset`` ignores ``options`` (BallBalance, WallBall)
+    An env whose ``reset`` ignores ``options`` (BallBalance)
     accepts any mapping here: whether a key means anything is not
     observable from outside the env, and refusing would need a per-env
     option schema. Envs that take options (PaddleTennis, the humanoid
@@ -3243,10 +2947,8 @@ def _validate_eval_metric_keys(
     cfg: TrainConfig,
     info_eval: InfoDictEvalCallback,
     info_keys: set[str],
-    *,
-    context_names: Sequence[str] = (),
 ) -> None:
-    """Refuse selection, guard, headline, success and gate keys no eval emits.
+    """Refuse selection, guard, headline and success keys no eval emits.
 
     A missing selection key invalidates the entire candidate. Catch
     configuration errors before training by checking the keys produced
@@ -3259,9 +2961,6 @@ def _validate_eval_metric_keys(
         )
     if info_eval.success_key is not None:
         wanted.append(("success_key", info_eval.success_key, "success_rate"))
-    if cfg.performance_gate is not None:
-        key = cfg.performance_gate["metric_key"]
-        wanted.append(("performance_gate.metric_key", key, key))
     wanted.extend(
         ("best_metric_keys", key, key) for key in info_eval.best_metric_keys
     )
@@ -3274,24 +2973,11 @@ def _validate_eval_metric_keys(
         info_eval.unresolvable_metrics(
             (metric for _, _, metric in wanted),
             info_keys,
-            context_names=context_names,
         )
     )
-    # A numeric phase fraction may occur incidentally in diagnostic
-    # output. A gate needs a declared label, emitted even when its
-    # phase was absent. A named phase also replaces its numeric alias.
-    if cfg.performance_gate is not None:
-        gate_key = cfg.performance_gate["metric_key"]
-        if (
-            gate_key not in context_names
-            and gate_key not in info_eval.producible_metric_names(info_keys)
-        ):
-            unresolved.add(gate_key)
     if not unresolved:
         return
-    producible = sorted(
-        info_eval.producible_metric_names(info_keys) | set(context_names)
-    )
+    producible = sorted(info_eval.producible_metric_names(info_keys))
     problems: list[str] = []
     for field_name, value, metric in wanted:
         if metric not in unresolved:
@@ -3308,11 +2994,6 @@ def _validate_eval_metric_keys(
                     f"{metric} is never emitted"
                 )
             candidates = sorted(info_keys)
-        elif field_name == "performance_gate.metric_key" and metric.startswith(
-            "phase_frac_"
-        ):
-            reason = "a phase gate requires a metric declared in phase_labels"
-            candidates = producible
         else:
             reason = "no evaluation emits a metric of that name"
             candidates = producible
@@ -3331,7 +3012,6 @@ def _salvage_crashed_run(
     model: BaseAlgorithm,
     train_env: VecEnv,
     *,
-    gate_callback: PerformanceGatedEnvStagesCallback | None,
     start_time: float,
     error: BaseException,
     best_unbound: Callable[[], str | None] = lambda: None,
@@ -3339,11 +3019,10 @@ def _salvage_crashed_run(
     """Best-effort epilogue for a run whose ``learn()`` raised.
 
     Saves what does not depend on the crashed machinery -- the policy,
-    its normalizer, the gate's stage history, and a ``stage_summary``
-    marked ``crashed`` -- skipping the closing evaluation (the env may
-    be the thing that broke). Every step is isolated: a salvage
-    failure is printed and never masks the original exception, which
-    the caller re-raises. ``best_unbound`` is the run's best-model
+    its normalizer, and a ``stage_summary`` marked ``crashed`` --
+    skipping the closing evaluation (the env may be the thing that
+    broke). Every step is isolated: a salvage failure is printed and
+    never masks the original exception, which the caller re-raises. ``best_unbound`` is the run's best-model
     verdict (``records.BestSaveLedger.unbound``), for the summary.
     """
     steps: list[tuple[str, Callable[[], object]]] = [
@@ -3355,13 +3034,6 @@ def _salvage_crashed_run(
             (
                 "vec_normalize",
                 lambda: _save_final_normalizer(train_env, cfg.log_dir),
-            )
-        )
-    if gate_callback is not None:
-        steps.append(
-            (
-                "performance-gate stage history",
-                functools.partial(gate_callback.finalize, salvage=True),
             )
         )
     if _is_on_policy(cfg):
@@ -3404,7 +3076,6 @@ def _salvage_interrupted_run(
     train_env: VecEnv,
     eval_env: VecEnv,
     *,
-    gate_callback: PerformanceGatedEnvStagesCallback | None,
     start_time: float,
     stop_reason: str,
     eval_clock: _EvalClock,
@@ -3413,10 +3084,9 @@ def _salvage_interrupted_run(
     """Epilogue for a run stopped by ``KeyboardInterrupt``.
 
     A stopped Colab cell must not vaporize hours of training, and one
-    I/O error in its epilogue must not either: the gate's ``finalize``
-    (which copies the best triple on the Drive mount) used to run first
-    and unguarded, so an ``OSError`` there lost the model, its
-    normalizer and the summary (``repo_review_20261016`` train-2). Like
+    I/O error in its epilogue must not either: an unguarded step used to
+    run first, so an ``OSError`` there lost the model, its normalizer and
+    the summary (``repo_review_20261016`` train-2). Like
     :func:`_salvage_crashed_run`, the policy and its normalizer are
     saved first and every step is isolated: a failure is printed and the
     next step runs. Unlike it, the closing evaluation still runs (the
@@ -3470,17 +3140,6 @@ def _salvage_interrupted_run(
             (
                 "vec_normalize",
                 lambda: _save_final_normalizer(train_env, cfg.log_dir),
-            )
-        )
-    if gate_callback is not None:
-        # SB3 only calls on_training_end after a clean training loop, so
-        # the gate's in-flight stage row and final-stage archive come
-        # from here; a pending advance that fails to apply is reported,
-        # not raised (finalize(salvage=True)).
-        steps.append(
-            (
-                "performance-gate stage history",
-                functools.partial(gate_callback.finalize, salvage=True),
             )
         )
     steps.append(("closing evaluation", closing_evaluation))
@@ -3605,6 +3264,7 @@ def _prepare_warm_start(cfg: TrainConfig) -> _WarmStartArtifacts | None:
     source_env = source_config.get("env")
     if not isinstance(source_train, dict) or not isinstance(source_env, dict):
         raise ValueError("warm-start config lacks train_config/env provenance")
+    refuse_closed(source_config)
     source_algo = str(source_train.get("algo", "")).upper()
     # Same family: the policy container (actor/critics/targets/
     # log_ent_coef) is shared across the SAC family, so a DemoSAC pilot
@@ -3837,19 +3497,8 @@ def _reset_policy_log_std(model: BaseAlgorithm) -> float:
     return float(log_std_init)
 
 
-def train(
-    cfg: TrainConfig,
-    *,
-    train_worker_wrapper: Callable[[Env], Env] | None = None,
-    closing_eval_callback: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
-) -> BaseAlgorithm:
+def train(cfg: TrainConfig) -> BaseAlgorithm:
     """Run an end-to-end training loop for one ``TrainConfig``.
-
-    Optional experiment hooks run only on the named streams. The worker
-    wrapper is applied once per training environment after the Monitor.
-    The closing callback receives SB3 evaluate_policy step locals and globals
-    on normal completion. Experiments supplying hooks must record their
-    settings alongside the run. Both are independent of checkpoint selection.
 
     Returns the trained model. Side effects: writes monitor logs,
     TensorBoard events, evaluation npz, video MP4s, ``best_model`` /
@@ -3884,10 +3533,6 @@ def train(
     _validate_worker_and_stop_config(cfg)
     _validate_on_policy_config(cfg)
     seed_plan = resolve_seed_plan(cfg)
-    env_attr_schedule_callbacks = tuple(
-        LinearEnvAttrScheduleCallback(**dict(schedule))
-        for schedule in cfg.env_attr_schedules
-    )
     cfg.normalize_obs_excluded_indices = _validate_observation_indices(
         cfg.normalize_obs_excluded_indices,
         name="normalize_obs_excluded_indices",
@@ -3895,7 +3540,6 @@ def train(
     if cfg.normalize_obs_excluded_indices and not cfg.normalize_obs:
         raise ValueError("normalize_obs_excluded_indices require normalize_obs=True")
     warm_start_artifacts = _prepare_warm_start(cfg)
-    _validate_live_settings(cfg, env_attr_schedule_callbacks)
     monitor_info_keywords = _validate_monitor_info_keywords(cfg)
     _validate_eval_reset_options(cfg, seed_plan.streams.get("eval_info"))
     # The resolved target is the one mirrored and recorded: a "~" or a
@@ -3909,12 +3553,11 @@ def train(
     # Last pre-output check: a refusal leaves the directory untouched,
     # and an opted-in rotation only happens once every config-only check
     # above passed (algo, model kwargs, device, evaluation, eval-stream,
-    # diagnosis and gate settings, worker kind and update floor,
-    # on-policy rollout geometry, warm start, monitor keys, reset
-    # options, sync target), so a misconfigured retry cannot strand the
-    # previous attempt. Checks that need the constructed evaluators (the
-    # selection-metric probe, the gate callback's value checks) and the
-    # ladder certification still run after config.json is written.
+    # diagnosis settings, worker kind and update floor, on-policy
+    # rollout geometry, warm start, monitor keys, reset options, sync
+    # target), so a misconfigured retry cannot strand the previous
+    # attempt. The selection-metric probe needs the constructed
+    # evaluators and still runs after config.json is written.
     _check_log_dir_reuse(cfg)
 
     os.makedirs(cfg.log_dir, exist_ok=True)
@@ -3926,12 +3569,9 @@ def train(
         model = _train_in_log_dir(
             cfg,
             run,
-            env_attr_schedule_callbacks=env_attr_schedule_callbacks,
             warm_start_artifacts=warm_start_artifacts,
             monitor_info_keywords=monitor_info_keywords,
             seed_plan=seed_plan,
-            train_worker_wrapper=train_worker_wrapper,
-            closing_eval_callback=closing_eval_callback,
         )
     except BaseException as error:
         run.close(error)
@@ -3944,12 +3584,9 @@ def _train_in_log_dir(
     cfg: TrainConfig,
     run: _RunLifecycle,
     *,
-    env_attr_schedule_callbacks: tuple[LinearEnvAttrScheduleCallback, ...],
     warm_start_artifacts: _WarmStartArtifacts | None,
     monitor_info_keywords: tuple[str, ...],
     seed_plan: SeedPlan,
-    train_worker_wrapper: Callable[[Env], Env] | None,
-    closing_eval_callback: Callable[[dict[str, Any], dict[str, Any]], None] | None,
 ) -> BaseAlgorithm:
     """``train()`` once ``config.json`` and the running record exist.
 
@@ -3959,20 +3596,6 @@ def _train_in_log_dir(
     it returns or raises, so ``train()`` can seal the directory next.
     """
     start_time = time.monotonic()
-
-    if cfg.ladder_certification is not None:
-        # Certify the gate's ladder against fresh env_fn() instances
-        # BEFORE any worker fleet is built: the report must exist even
-        # if the run later dies, and a malformed spec (or enforce=true
-        # on a failing ladder) should stop the run in seconds, not
-        # after a fleet of MuJoCo envs has been constructed.
-        from courtside_dynamics.training.ladder_certification import (
-            run_startup_certification,
-        )
-
-        run_startup_certification(
-            cfg, artifact_path(cfg.log_dir, "ladder_certification")
-        )
 
     # ``check_env`` replays several reset/step cycles; running it on every
     # worker repeats the same verdict. Training and evaluation factories may
@@ -4026,7 +3649,6 @@ def _train_in_log_dir(
                 seed=seed_plan.trainer,
                 monitor_dir=artifact_path(cfg.log_dir, "monitor_dir"),
                 monitor_kwargs=train_monitor_kwargs,
-                wrapper_class=train_worker_wrapper,
                 vec_env_cls=DummyDtypeSubprocVecEnv,
             )
         else:
@@ -4036,7 +3658,6 @@ def _train_in_log_dir(
                 seed=seed_plan.trainer,
                 monitor_dir=artifact_path(cfg.log_dir, "monitor_dir"),
                 monitor_kwargs=train_monitor_kwargs,
-                wrapper_class=train_worker_wrapper,
             )
         opened_envs.append(train_env)
 
@@ -4158,10 +3779,10 @@ def _train_in_log_dir(
         # reporting-only while InfoDictEvalCallback already collects
         # per-episode returns and lengths for its reward tie-break.
         # Retire EvalCallback unconditionally under headline selection:
-        # ``final_info_eval`` owns evaluations.npz when enabled (the
-        # goal-task stream on a gated curriculum), and ``info_eval``
-        # owns it otherwise -- eliminating the redundant rollout pass
-        # and upgrading evaluations.npz to the full episode budget.
+        # ``final_info_eval`` owns evaluations.npz when enabled, and
+        # ``info_eval`` owns it otherwise -- eliminating the redundant
+        # rollout pass and upgrading evaluations.npz to the full episode
+        # budget.
         retire_reward_eval = _retires_reward_eval(cfg)
         merge_reward_eval_into_final = _merges_reward_eval_into_final(cfg)
         final_eval_episodes = cfg.final_eval_episodes
@@ -4261,8 +3882,8 @@ def _train_in_log_dir(
 
         callbacks: list[BaseCallback] = []
         if cfg.snapshot_evals:
-            # First: each snapshot is taken before any evaluator, gate
-            # or checkpoint callback runs at its step.
+            # First: each snapshot is taken before any evaluator or
+            # checkpoint callback runs at its step.
             callbacks.append(
                 _SnapshotOnEvaluation(
                     artifact_path(cfg.log_dir, "snapshots_dir"),
@@ -4272,10 +3893,6 @@ def _train_in_log_dir(
             )
         if eval_callback is not None:
             callbacks.append(eval_callback)
-        # Bound outside the gated-construction branch so the interrupt
-        # salvage path can finalize the gate's stage history (or skip
-        # cleanly for non-gated runs).
-        gate_callback: PerformanceGatedEnvStagesCallback | None = None
         if cfg.checkpoint_freq > 0:
             callbacks.append(
                 _AtomicCheckpointCallback(
@@ -4354,15 +3971,10 @@ def _train_in_log_dir(
                     selection_kwargs["degenerate_guard_keys"] = tuple(
                         cfg.degenerate_guard_keys
                     )
-                    # Derived from the schedules' hold when unset (see
-                    # _degenerate_warmup_evals, which the run record's
-                    # reachability check shares).
                     selection_kwargs["degenerate_min_evals"] = (
                         _floored_warmup(
                             "degenerate_min_evals",
-                            _degenerate_warmup_evals(
-                                cfg, env_attr_schedule_callbacks
-                            ),
+                            cfg.degenerate_min_evals or 0,
                         )
                     )
                 if (
@@ -4372,15 +3984,10 @@ def _train_in_log_dir(
                     selection_kwargs["early_stop_patience"] = (
                         cfg.early_stop_patience
                     )
-                    # At least a full patience window at the final
-                    # scheduled distribution (see
-                    # _headline_patience_warmup_evals).
                     selection_kwargs["early_stop_min_evals"] = (
                         _floored_warmup(
                             "early_stop_patience's warm-up (min_evals)",
-                            _headline_patience_warmup_evals(
-                                cfg, env_attr_schedule_callbacks
-                            ),
+                            cfg.early_stop_patience,
                         )
                     )
             else:
@@ -4425,76 +4032,17 @@ def _train_in_log_dir(
                 record_n_updates=True,
                 **selection_kwargs,
             )
-            if (
-                headline_selection
-                or cfg.success_key is not None
-                or cfg.performance_gate is not None
-            ):
+            if headline_selection or cfg.success_key is not None:
                 # Refuse a misspelled key before the first rollout.
-                # The gate stamps its
-                # stage index as a context metric at training start.
                 _validate_eval_metric_keys(
                     cfg,
                     info_eval_callback,
                     _probe_eval_info_keys(resolved_eval_env_fn),
-                    context_names=(
-                        (STAGE_CONTEXT_METRIC,)
-                        if cfg.performance_gate is not None
-                        else ()
-                    ),
                 )
             callbacks.append(info_eval_callback)
-            if cfg.performance_gate is not None:
-                # Ordered after the info-eval callback so a trigger sees
-                # that same trigger's fresh metrics. Unknown and missing
-                # keys were refused by the pre-flight
-                # _validate_callback_config.
-                gate_spec = dict(cfg.performance_gate)
-                gate_callback = PerformanceGatedEnvStagesCallback(
-                    stages=gate_spec["stages"],
-                    metric_key=gate_spec["metric_key"],
-                    threshold=gate_spec["threshold"],
-                    sustain_evals=gate_spec["sustain_evals"],
-                    promotion_rule=gate_spec.get(
-                        "promotion_rule", "consecutive"
-                    ),
-                    advance_update_pause_steps=gate_spec.get(
-                        "advance_update_pause_steps", 0
-                    ),
-                    clear_replay_buffer_on_advance=gate_spec.get(
-                        "clear_replay_buffer_on_advance", False
-                    ),
-                    reset_entropy_on_advance=gate_spec.get(
-                        "reset_entropy_on_advance", False
-                    ),
-                    entropy_reset_value=gate_spec.get(
-                        "entropy_reset_value"
-                    ),
-                    stage_eval_budget=gate_spec.get("stage_eval_budget"),
-                    stage_eval_budget_action=gate_spec.get(
-                        "stage_eval_budget_action", "stop"
-                    ),
-                    info_eval=info_eval_callback,
-                    # Per-stage champion archive + history report:
-                    # without these, every advance's selection reset
-                    # lets the next stage's first eval overwrite the
-                    # departing stage's best_model.zip. config.json is
-                    # copied alongside each archived triple so a stage
-                    # dir is a valid warm-start source.
-                    stage_bests_dir=artifact_path(
-                        cfg.log_dir, "stage_bests_dir"
-                    ),
-                    stage_history_path=artifact_path(
-                        cfg.log_dir, "curriculum_stages"
-                    ),
-                    run_config_path=artifact_path(cfg.log_dir, "config"),
-                    verbose=cfg.verbose,
-                )
-                callbacks.append(gate_callback)
             if cfg.final_info_eval:
                 # Honest final-task metrics on the recipe's unmodified
-                # eval configuration; deliberately NOT registered with
-                # the performance gate.
+                # eval configuration.
                 final_info_env = _build_eval_vec_env(1, seed_plan.final_info_worker)
                 callbacks.append(
                     InfoDictEvalCallback(
@@ -4541,9 +4089,8 @@ def _train_in_log_dir(
                         eval_reset_options=None,
                     )
                 )
-        # (performance_gate / final_info_eval without info_dict_eval were
-        # refused by the pre-flight _validate_callback_config.)
-        callbacks.extend(env_attr_schedule_callbacks)
+        # (final_info_eval without info_dict_eval was refused by the
+        # pre-flight _validate_callback_config.)
         if cfg.action_noise_floor is not None:
             callbacks.append(ActionNoiseFloorCallback(cfg.action_noise_floor))
         bound_cost: ActionBoundCostCallback | None = None
@@ -4608,7 +4155,7 @@ def _train_in_log_dir(
                 f"seed {seed_plan.trainer!r}"
             )
         _check_model_device(model, cfg.require_device)
-        if cfg.info_dict_eval and not cfg.performance_gate:
+        if cfg.info_dict_eval:
             _check_inloop_eval_device(model, inloop_eval_device(cfg))
         if normalizer_gamma is not None:
             # The normalizer was built before the model it serves; fail
@@ -4847,9 +4394,8 @@ def _train_in_log_dir(
             except KeyboardInterrupt:
                 # A stopped Colab cell / ^C shouldn't vaporize hours of
                 # training. Salvage the run below: the model, normalization
-                # stats, the gate's stage history, final eval, and summary
-                # (marked "interrupted") so the run dir stays
-                # self-describing.
+                # stats, final eval, and summary (marked "interrupted") so
+                # the run dir stays self-describing.
                 interrupted = True
                 print(
                     "Training interrupted -- saving final_model and summary "
@@ -4872,7 +4418,6 @@ def _train_in_log_dir(
                     cfg,
                     model,
                     train_env,
-                    gate_callback=gate_callback,
                     start_time=start_time,
                     error=error,
                     best_unbound=run.best_ledger.unbound,
@@ -4891,7 +4436,6 @@ def _train_in_log_dir(
                     model,
                     train_env,
                     eval_env,
-                    gate_callback=gate_callback,
                     start_time=start_time,
                     stop_reason=interrupt_reason,
                     eval_clock=run.eval_clock,
@@ -4917,7 +4461,6 @@ def _train_in_log_dir(
             closing_started = time.monotonic()
             mean_reward, std_reward = evaluate_policy(
                 model, eval_env, n_eval_episodes=cfg.n_eval_episodes,
-                callback=closing_eval_callback,
             )
             run.eval_clock.closing_seconds += time.monotonic() - closing_started
             mean_reward_value = (

@@ -12,6 +12,7 @@ tables.
 from __future__ import annotations
 
 import inspect
+import json
 import math
 import pickle
 
@@ -374,6 +375,24 @@ class TestVolleyRule:
         with pytest.raises(ValueError, match="volley_rule"):
             PaddleTennisEnv(volley_rule="bogus")
 
+    def test_only_settings_that_are_read_again_can_change_later(self):
+        """``volley_rule`` is compiled into the rules at construction."""
+        env = PaddleTennisEnv()
+        try:
+            with pytest.raises(AttributeError, match="volley_rule"):
+                env.volley_rule = "legal"
+            env.reset(seed=23)
+            assert env.volley_rule == "fault"
+            assert env._rules.rules.require_bounce_before_return
+            env.points_per_episode = 2
+            assert env.points_per_episode == 2
+            with pytest.raises(ValueError, match="points_per_episode"):
+                env.points_per_episode = 0
+            with pytest.raises(ValueError, match="episode_len"):
+                env.episode_len = 0
+        finally:
+            env.close()
+
     def test_obs_index_pins_for_ground_controller(self):
         """envs/_paddle_court.py cannot import the env, so its obs
         indices are literals -- pin them against the frozen names."""
@@ -679,6 +698,38 @@ class TestCourtStyles:
             assert env.model.site_pos[site_b][0] == pytest.approx(4.5)
         finally:
             env.close()
+
+    def test_a_recorded_serve_config_gives_the_same_task(self, tmp_path):
+        """config.json holds a mapping, and evaluation keeps the standard serve."""
+        from courtside_dynamics.recipes import build_train_config, make_env_fn
+        from courtside_dynamics.training.artifacts import write_run_config
+        from courtside_dynamics.training.paddle_diagnosis import evaluation_kwargs
+
+        serve = PaddleCourtServe(lateral_noise_degrees=0.0)
+        cfg = build_train_config(
+            "PaddleTennis",
+            algo="PPO",
+            log_dir=str(tmp_path),
+            seed=0,
+            env_fn=make_env_fn("PaddleTennis", env_overrides={"serve_config": serve}),
+        )
+        write_run_config(cfg, str(tmp_path))
+        config = json.loads((tmp_path / "config.json").read_text())
+        kwargs = config["env"]["constructor_kwargs"]
+        assert kwargs["serve_config"]["lateral_noise_degrees"] == 0.0
+        with (
+            cfg.env_fn() as original,
+            PaddleTennisEnv(**kwargs) as restored,
+            PaddleTennisEnv(**evaluation_kwargs(config)) as evaluation,
+        ):
+            assert restored.serve_config == original.serve_config == serve
+            assert evaluation.serve_config == PaddleCourtServe()
+            for side in ("a", "b"):
+                first, second = (
+                    env.reset(seed=12700, options={"serve_side": side})[0]
+                    for env in (original, restored)
+                )
+                np.testing.assert_array_equal(first, second)
 
     def test_none_sentinel_and_validation(self):
         env = PaddleTennisEnv(court_style=None)

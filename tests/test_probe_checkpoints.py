@@ -16,7 +16,6 @@ from tests._helpers import tiny_paddle_config
 from tools import paddle_tennis_diagnosis_probe as diagnosis
 from tools import paddle_tennis_k2_harvest as drill
 from tools import paddle_tennis_postswing_target_probe as postswing
-from tools.paddle_tennis_p5_transfer import champion_policy
 from tools.ppo_learning_probe import score_best_model
 
 
@@ -54,8 +53,6 @@ def test_probe_validates_task_before_loading_model(paddle_run, monkeypatch):
     monkeypatch.setattr(algos, "load_run_model", fail_load)
     model = paddle_run / "model" / "best_model.zip"
     normalizer = paddle_run / "model" / "best_vec_normalize.pkl"
-    with pytest.raises(ValueError, match="WallBall"):
-        champion_policy(str(model), str(normalizer))
     with pytest.raises(ValueError, match="BallBalance"):
         score_best_model(str(paddle_run), seed_start=1000, episodes=1)
     monkeypatch.setattr(

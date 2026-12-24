@@ -1,5 +1,8 @@
 # Design: the true-baseline extension (`WallBallTrueBaseline`, 0.25.0)
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version.
+
 Status: implemented design, 2026-07-31, written against v0.24.0
 (`1d8d4ee`) and shipping with 0.25.0 on branch
 `claude/wall-ball-curriculum-diagnosis-0j8pjz`. Every geometry,

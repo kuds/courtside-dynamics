@@ -32,6 +32,24 @@ def task_identity(source: Any) -> dict[str, str]:
     return result
 
 
+def refuse_closed(source: Any) -> None:
+    """Say where the code of WallBall is, for its name or one of its runs.
+
+    ``source`` is the name of a recipe or protocol, or a run's
+    ``config.json``. Reading the files of an old run needs no such check,
+    only playing or training does.
+    """
+    if isinstance(source, Mapping):
+        env = source.get("env")
+        source = env.get("class") if isinstance(env, Mapping) else None
+    if isinstance(source, str) and source.startswith(("WallBall", "wall-ball-")):
+        raise ValueError(
+            "WallBall is closed, and this version has no code for it. Commit "
+            "dfe644a has the last version. A policy needs the commit that "
+            "trained it, which is git_sha in its config.json"
+        )
+
+
 def check_task_identity(
     recorded: Any, target: Any, *, label: str
 ) -> None:

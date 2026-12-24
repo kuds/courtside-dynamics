@@ -1,5 +1,9 @@
 # WallBallTrueBaseline run 1 — the era opens: every primary criterion passes, and the episode cap is now the binding container
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version. To play this run's policy, check out `877ca53`,
+> which trained it.
+
 Status: review snapshot, 2026-08-01, of run `20260731_132322` — the
 first GPU run of `WallBallTrueBaseline` (v0.25.0, git `877ca53`,
 seed 0, NVIDIA L4, starter TOML sha256 `57ea74df…` verbatim). Scored

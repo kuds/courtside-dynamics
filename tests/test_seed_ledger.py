@@ -33,7 +33,6 @@ TOOLS_DIR = REPOSITORY_ROOT / "tools"
 #: shared diagnosis block for the diagnosis-side probes, or a
 #: certification's single sanctioned opening of its reserved block).
 _GUARDED_TOOLS = {
-    "depth_stage_sweep": ((30_000, 30_029),),
     "paddle_tennis_hold_probe": ((6200, 6299),),
     "paddle_tennis_npoint_probe": ((4300, 4399), (5400, 5499)),
     "paddle_tennis_postswing_target_probe": ((5200, 5299),),
@@ -43,7 +42,6 @@ _GUARDED_TOOLS = {
     "paddle_tennis_shaping_probe": ((5300, 5399),),
     "paddle_tennis_volley_probe": ((5100, 5199),),
     "paddle_tennis_diagnosis_probe": ((5200, 5299),),
-    "paddle_tennis_p5_transfer": ((5000, 5099),),
     "paddle_tennis_probes": ((4200, 4299),),
 }
 
@@ -116,6 +114,21 @@ def test_ledger_is_the_union_of_the_former_tool_tables():
     # tables missed (k2 drill design section 7): the registered harvest,
     # the LH1c cross-check harvest and the arm-(c) roll-in.
     assert {(9030, 9099), (9148, 9167), (9168, 9187)} <= ledger
+
+
+def test_the_evaluation_seeds_of_the_paddle_studies_stay_reserved():
+    """The code of most of them is gone. Their seeds are used all the same."""
+    ledger = {(block.low, block.high) for block in RESERVED_BLOCKS}
+    for first, blocks, step, episodes in (
+        (60_000_000, 6, 100, 30),  # docs/paddle_ppo_pilot.md
+        (61_000_000, 2, 100, 30),  # docs/paddle_serves.md
+        (62_000_000, 4, 100, 30),  # docs/paddle_selection.md
+        (63_000_000, 1, 0, 240),  # docs/paddle_receiving.md
+        (64_000_000, 6, 1_000_000, 100),  # the reach reward to the pass marks
+        (83_000_000, 1, 0, 100),  # docs/paddle_limit_runs.md
+    ):
+        for low in (first + step * number for number in range(blocks)):
+            assert (low, low + episodes - 1) in ledger
 
 
 #: The design docs' seed-ledger sections that record scratch
@@ -237,7 +250,6 @@ def test_diagnosis_checks_the_whole_range_before_building_an_env():
 
 def test_offline_seed_schedules_refuse_before_checkpoint_or_env(tmp_path):
     from courtside_dynamics.notebook_utils import (
-        evaluate_best_wall_ball,
         score_paddle_stage,
     )
     from courtside_dynamics.training.tennis_curriculum import (
@@ -245,8 +257,6 @@ def test_offline_seed_schedules_refuse_before_checkpoint_or_env(tmp_path):
         evaluate_curriculum_stage,
     )
 
-    with pytest.raises(ValueError, match="4100-4199"):
-        evaluate_best_wall_ball(tmp_path, _fail_if_reached, seeds=(101, 4100))
     with pytest.raises(ValueError, match="5300-5399"):
         score_paddle_stage(tmp_path, bars={}, seed_start=5299, episodes=2)
     with pytest.raises(ValueError, match="3000-3099"):
@@ -367,12 +377,9 @@ def test_python_certification_checks_the_whole_block_before_creating_an_env(monk
         paddle_tennis_probes.certify_frozen_env(seed_start=4199, episodes=2)
 
 
-def test_certification_and_standalone_scorers_check_before_loading(monkeypatch):
-    from courtside_dynamics.training.ladder_certification import certify_ladder
+def test_standalone_scorers_check_before_loading(monkeypatch):
     from tools import paddle_tennis_k2_step0, ppo_learning_probe
 
-    with pytest.raises(ValueError, match="3000-3099"):
-        certify_ladder(_fail_if_reached, [], seed_start=2999, episodes=2, oracle_probes=[])
     with pytest.raises(ValueError, match="3000-3099"):
         ppo_learning_probe.score_best_model("absent", seed_start=2999, episodes=2)
     monkeypatch.setattr(sys, "argv", ["probe", "--library", "absent", "--reset-seed", "4100"])
@@ -397,11 +404,6 @@ def test_certification_and_standalone_scorers_check_before_loading(monkeypatch):
             "paddle_tennis_diagnosis_probe",
             ["--seed-start", "4199", "--episodes", "1"],
             "run_player",
-        ),
-        (
-            "paddle_tennis_p5_transfer",
-            ["--seed-start", "4100", "--episodes", "1"],
-            "run_transfer",
         ),
         (
             "paddle_tennis_probes",

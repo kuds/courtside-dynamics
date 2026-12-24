@@ -22,7 +22,7 @@ from courtside_dynamics.seed_ledger import LIMIT_RUNS
 from courtside_dynamics.training import WarmStartConfig
 from courtside_dynamics.training.algos import CheckpointPolicy
 from courtside_dynamics.training.train import resolve_seed_plan
-from studies import _copy
+from studies import _copy, limit_runs
 from studies import _kit as kit
 from tests._helpers import shrink_studies
 
@@ -40,8 +40,9 @@ def module(request):
 def test_the_named_setup_is_still_the_same():
     """If this fails, the next study would start from something else.
 
-    Raise the number in ``SETUP`` and ``SETUP_NAME``, and record why. A new
-    option that is off changes the digest too. Then only the digest changes.
+    Raise the number in ``SETUP`` and ``SETUP_NAME``, and record why. The
+    digest also changes when an option that is off arrives or leaves. Then
+    only the digest changes.
     """
     assert kit.setup_digest() == kit.SETUP_SHA256
     assert f"# {kit.SETUP_NAME} --" in kit.SETUP.read_text().splitlines()[0]
@@ -359,7 +360,7 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     policy = CheckpointPolicy(records.resolve_checkpoint(final), TrialEnv, algo="PPO")
     assert saved["scores"]["384"] == kit.score(policy, study.score_seeds)
     for seen in np.random.default_rng(0).normal(size=(5, 48)):
-        assert kit.Watched(policy)(seen) == pytest.approx(policy(seen), abs=1e-5)
+        np.testing.assert_array_equal(kit.Watched(policy)(seen), policy(seen))
 
     # Scoring was killed. Only the study that trained this folder may go on.
     (folder / "score.json").unlink()
@@ -649,18 +650,19 @@ def test_the_log_gives_the_real_noise_and_each_thirds_updates(tmp_path):
     (tmp_path / "metrics" / "progress.csv").write_text(
         "time/total_timesteps,train/action_std,train/std,train/approx_kl,"
         "train/clip_fraction,train/explained_variance,rollout/ep_rew_mean\n"
-        "100,,,,,,\n200,0.9,9,0.1,0.2,0.7,1\n"
+        "100,,,,,,\n200,0.9,9,0.1,0.2,0.6,1\n"
         # An evaluation splits a rollout's row in two.
-        "300,0.5,9,0.3,0.4,0.8,\n300,,,,,,2\n400,0.2,9,0.5,0.6,0.9,3\n"
+        "300,0.5,9,0.3,0.4,0.7,\n300,,,,,,2\n400,0.2,9,0.5,0.6,0.8,3\n"
+        "500,0.20001,9,0.7,0.8,0.9,4\n"
     )
     config = SimpleNamespace(log_dir=tmp_path, action_noise_floor=0.2)
-    assert kit.logged(config, (300, 400)) == {
-        "noise": {"300": 0.5, "400": 0.2, "first_at_floor": 400},
+    assert kit.logged(config, (250, 300, 500)) == {
+        "noise": {"250": 0.5, "300": 0.5, "500": 0.20001, "first_at_floor": 400},
         "updates": {
-            "approx_kl": [0.1, 0.3, 0.5],
-            "clip_fraction": [0.2, 0.4, 0.6],
-            "explained_variance": [0.7, 0.8, 0.9],
-            "reward": [1.0, 2.0, 3.0],
+            "approx_kl": [0.2, 0.5, 0.7],
+            "clip_fraction": [0.3, 0.6, 0.8],
+            "explained_variance": [0.65, 0.8, 0.9],
+            "reward": [1.5, 3.0, 4.0],
         },
     }
 
@@ -745,3 +747,28 @@ def test_returned_balls_are_counted_in_whole_shots():
     for returns, landed in ((1.17, 0.0), (1.18, 0.01)):
         scored = {"episodes": [row | {"returns": returns}], "pooled": 100}
         assert kit.rates(scored)["returned"] == landed
+
+
+def test_the_falling_arm_lowers_the_learning_rate_and_nothing_else(tmp_path):
+    study = limit_runs.STUDY
+    constant, falling = (study.config(f"{arm}-3", tmp_path) for arm in study.arms)
+    rate = falling.model_kwargs["learning_rate"]
+    assert [rate(left) for left in (1.0, 0.5, 0.0)] == [3e-4, 1.5e-4, 0.0]
+    recorded = [kit.settings(config)["train_config"] for config in (constant, falling)]
+    rates = [config["model_kwargs"].pop("learning_rate") for config in recorded]
+    assert rates[0] == 3e-4
+    # The run record names the schedule.
+    assert "LinearSchedule(start=0.0003, end=0.0" in json.dumps(rates[1])
+    assert recorded[0] == recorded[1]
+
+
+@pytest.mark.parametrize(
+    ("shares", "expected"),
+    [
+        ([0.9] * 5, "INCOMPLETE"),
+        ([0.10] * 5 + [0.0], "RELIABLE"),
+        ([0.9] * 4 + [0.09, 0.09], "NOT RELIABLE"),
+    ],
+)
+def test_the_bar_of_the_limit_runs(shares, expected):
+    assert limit_runs.reliable(shares) == expected

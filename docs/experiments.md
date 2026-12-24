@@ -151,8 +151,8 @@ to the logger after the active streams finish. Filter progress.csv to
 rows with a nonempty eval/mean_reward before comparing to evaluations.npz
 and TensorBoard. Other rows can carry training measurements at the same
 step. Each NPZ row contains the individual returns and episode lengths.
-With a curriculum, check which stream owns the NPZ before comparing its
-values with the matched-stage or final-task CSV.
+With `final_info_eval`, check which stream owns the NPZ before comparing its
+values with `eval_info.csv` or `eval_info_final.csv`.
 
 The periodic reward maximum, selected model and fresh closing evaluation
 are separate observations. A selection depends on verified artifacts.
@@ -372,8 +372,7 @@ Read `seed_plan.streams` in place of the retired `evaluation_seeding`
 object. A missing stream means that evaluator was disabled. A null value
 means it ran unpaired. The recorded episode count gives the exact
 width of each paired block, even when the closing evaluation is longer.
-Both the WallBall audit and in-loop reconstruction require this plan.
-The audit also excludes every recorded training and helper seed.
+In-loop reconstruction requires this plan.
 Each worker has one initialization seed, including unpaired workers.
 
 - The trainer and the first training worker use the master seed. Each
@@ -389,7 +388,7 @@ Each worker has one initialization seed, including unpaired workers.
   The final task evaluation stays unpaired. A stochastic policy also
   needs one active worker so its random draws stay in episode order.
   Standard and confirmation batches must have disjoint paired seeds.
-  The WallBall startup certification reserves seeds 30000–30029.
+  Seeds 30000–30029 belong to the closed WallBall certification.
 
 **Protocols.** A protocol (`experiments.protocols.EvalProtocol`) fixes
 everything an evaluation batch measures besides the policy: the eval
@@ -405,24 +404,19 @@ block. Unpaired replay requires the recorded worker seed or an explicit
 `seed_start`. `inloop` rebuilds the run's own evaluation from `config.json`
 and checks the batch length and confirmation settings against its plan.
 
-**A performance-gated run has no protocol.** The gate writes each
-stage's env attributes into its in-loop evaluator's env (stage 0 at
-training start, the next at every advance), stamps the stage index into
-every `eval_info.csv` row, and resets the selection at each advance.
-No protocol reproduces that, so the five gated recipes
-(`protocols.GATED_RECIPES`: WallBallBootstrap, WallBallDepthCurriculum,
-WallBallDepthCurriculumAligned, WallBallGoalRally,
-WallBallTrueBaseline) register none, `inloop` refuses a gated run, and
-a gated run records `{"id": null, "fingerprint": null, "reason":
-"performance_gate"}`. Its artifacts can still be scored under an
-explicit protocol (a probe derived with a stage's env overrides, say),
-which is not its in-loop evaluation.
+**Runs of the closed WallBall recipes are refused.** The run index, the
+stage summary and the plots still read their files. `verify` and `seal` need a
+run record, which no published WallBall run has. Scoring, playing or continuing
+one needs the commit that trained it, which is `git_sha` in its `config.json`.
+An old run of another env with a performance gate has no in-loop protocol,
+because the gate changed the evaluation env during the run. The gate left with
+WallBall.
 
 | Protocol | What it is |
 |---|---|
 | `paddle-npoint@v5` | The PaddleTennis recipe on `paddle-tennis-ground/3`: 30 paired 1,500-step episodes with alternating serves on the run's block, selected on the k≥2 headline (`episode_rally_returns_a_ep_mean`), `success_rate` and reward (deltas 1/60, 1/60, 0.25), confirmed on the block 100,000 on. The eval env has `contact_shaping`, `reach_shaping` and `hold_shaping` at 0, so the reward is task reward only |
 | `paddle-shaped@v5` | The same task and evaluation with contact and reach shaping enabled |
-| `<recipe>-inloop@v2` | Every other ungated recipe's in-loop info-dict evaluator, derived from the recipe and pinned to its registration fingerprint (a recipe change makes it refuse to load: declare the old version literally, never re-pin) |
+| `<recipe>-inloop@v2` | Every other recipe's in-loop info-dict evaluator, derived from the recipe and pinned to its registration fingerprint (a recipe change makes it refuse to load: declare the old version literally, never re-pin) |
 
 The v4 protocols scored `paddle-tennis-ground/2` and are no longer
 registered. Use commit `a614266` for them. Given the same policy
@@ -457,8 +451,9 @@ or a run file that changes the evaluation episodes or env, records
 `id: null` too, naming the nearest registered
 protocol and the fields that differ (`["env_kwargs", "n_episodes"]`),
 so two runs compare only when both id and fingerprint match. For compatible runs
-without an explicit evaluation device, the harness uses `resolved_model.device`. A performance-gated
-run records both as `null`, with `"reason": "performance_gate"`.
+without an explicit evaluation device, the harness uses `resolved_model.device`.
+Old runs with a performance gate record both as `null`, with
+`"reason": "performance_gate"`.
 `eval_protocol` is `null` for a run without an info-dict evaluator and
 for runs recorded before 2026-10-17. A run file's `[env]` contact,
 reach or hold shaping stays out of a PaddleTennis evaluation (the
@@ -521,8 +516,9 @@ The harness uses the live evaluator's `collect_episode_metrics`. On the
 same device with matching numerical settings, an `inloop` snapshot score
 reproduces every paired evaluation and only the first unpaired evaluation.
 An unpaired run continues its random stream across evaluations. Independent
-offline resets cannot reconstruct that stream. Performance-gated runs
-require an explicit protocol because promotion changes the task.
+offline resets cannot reconstruct that stream. Old runs with a
+performance gate require an explicit protocol, because the gate changed the
+task during the run.
 
 **Drive rescoring.** `notebooks/rescore_runs.ipynb` indexes
 `training_runs/PaddleTennis/sac` and writes outside the training archive,
@@ -714,8 +710,11 @@ python -m studies.start_noise report DIR --write  # after the last job
    before a heading, but not between a heading and its tables. The test
    compares the page with the evidence file. From then on `run` refuses, so
    name the commit of the runs on the page and put `git checkout COMMIT` before
-   its run commands. When the question is answered, delete the study's code and
-   keep the page and the evidence.
+   its run commands.
+7. **Close the study** when its question is answered. Delete its code and keep
+   the page and the evidence. Write on the page which commit has the code. Then
+   add both files to [`closed_studies.sha256`](closed_studies.sha256) with
+   `sha256sum`, run in `docs/`, because the test no longer compares them.
 
 A job is called arm, hyphen, number. An arm's name may have hyphens too, but
 the numbers in `seeds` may not.

@@ -4,8 +4,8 @@
          regulation 0.914 m net at x = 0, singles width +/-4.115 m.
          The paddles have the wall-ball servo gains and +/-10 deg face
          pitch; slide damping 8 is baked in, the value every P0-P2
-         number was measured at (wall_ball.xml's default 5 is the
-         open/volley calibration the probes did not use).
+         number was measured at. "Wall-ball" is the closed WallBall
+         environment (assets/wall_ball.xml at commit dfe644a).
 
          Since paddle-tennis-ground/3 the solver options, the ball's
          contact and the paddles' back edge differ from wall_ball.xml
@@ -44,10 +44,9 @@
 
         <!-- Court markings, all render-only sites (sites never generate
              contacts). Visibility is style-managed by PaddleTennisEnv
-             with lists DERIVED from these names, the mechanism
-             WallBallEnv uses: court_tennis_* sites belong to the
-             presentation style, every other court_* site to the
-             diagnostic style (the serve-origin markers are
+             with lists DERIVED from these names: court_tennis_* sites
+             belong to the presentation style, every other court_* site
+             to the diagnostic style (the serve-origin markers are
              preset-dependent: the env repositions them from its
              resolved serve config at reset). -->
 

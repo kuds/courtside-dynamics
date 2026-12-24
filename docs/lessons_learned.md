@@ -1,5 +1,8 @@
 # Lessons learned: WallBall training campaign (v0.9 – v0.14)
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version.
+
 Distilled from ten training runs (`20260714_050506` through
 `20260720_124628`), the baseline review (`wall_ball_baseline_review.md`),
 and the engineering work around them. Each lesson records the evidence

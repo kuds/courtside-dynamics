@@ -784,7 +784,9 @@ def test_a_failed_snapshot_is_a_gap_the_rescore_names(tiny_runs, capsys, tmp_pat
 # -- protocols ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("old", ["paddle-npoint@v2", "paddle-npoint@v3"])
+@pytest.mark.parametrize(
+    "old", ["paddle-npoint@v2", "paddle-npoint@v3", "paddle-npoint@v4"]
+)
 def test_paddle_retires_old_protocols_instead_of_changing_their_measurement(old):
     with pytest.raises(KeyError, match="unknown evaluation protocol"):
         get_protocol(old)
@@ -1074,20 +1076,27 @@ def test_a_model_built_off_the_recorded_device_is_refused():
         )
 
 
-@pytest.mark.parametrize("recipe", sorted(protocols.GATED_RECIPES))
-def test_a_gated_recipe_records_no_protocol(recipe):
-    """Verifier r3: the gate rescales its evaluator's env per stage, so
-    the as-constructed eval env was never a gated run's selection
-    evaluation (WallBallGoalRally and WallBallDepthCurriculum shared a
-    fingerprint while their stage-0 evaluations differed)."""
-    cfg = build_train_config(recipe, log_dir="x", seed=0)
-    assert protocols.eval_protocol_record(cfg) == {
-        "id": None,
-        "fingerprint": None,
-        "reason": "performance_gate",
+def test_an_old_gated_run_has_no_in_loop_protocol(tiny_runs, tmp_path, capsys):
+    """Until commit dfe644a, ``train()`` had a performance gate for any env.
+    It changed the evaluator's env at every stage, so an in-loop rescore of
+    such a run is refused instead of scoring another task."""
+    run_dir = tmp_path / "gated"
+    shutil.copytree(tiny_runs["SAC"], run_dir, ignore=shutil.ignore_patterns("scores"))
+    config = json.loads((run_dir / "config.json").read_text())
+    config["train_config"]["performance_gate"] = {
+        "metric_key": "returns_ep_mean", "threshold": 1.0,
+        "sustain_evals": 1, "stages": [{}],
     }
-    with pytest.raises(protocols.GatedEvaluationError, match="performance gate"):
-        from_train_config(cfg, id="x")
+    (run_dir / "config.json").write_text(json.dumps(config))
+    with pytest.raises(ValueError, match="performance gate"):
+        from_run_config(config, id="x")
+    with pytest.raises(ValueError, match="performance gate"):
+        protocol_for_run(run_dir)
+    from courtside_dynamics.experiments.rescore import main
+
+    assert main(["--protocol", INLOOP, str(run_dir)]) == 2
+    assert "performance gate" in capsys.readouterr().err
+    assert not (run_dir / "scores").exists()
 
 
 def _same_value(left: Any, right: Any) -> bool:
@@ -1241,13 +1250,7 @@ def test_control_and_v5_differ_only_in_the_shaping_reward(tiny_runs, tmp_path):
 
 
 def test_every_registered_protocol_is_its_recipes_in_loop_evaluation():
-    # Every recipe is registered or gated (a staged evaluation, which no
-    # protocol is), never both.
-    assert set(RECIPE_PROTOCOLS) == set(RECIPES) - protocols.GATED_RECIPES
-    assert protocols.GATED_RECIPES <= set(RECIPES)
-    for recipe in RECIPES:
-        cfg = build_train_config(recipe, log_dir="x", seed=0)
-        assert bool(cfg.performance_gate) == (recipe in protocols.GATED_RECIPES), recipe
+    assert set(RECIPE_PROTOCOLS) == set(RECIPES)
     # Every recipe's in-loop protocol, plus the shaped PaddleTennis control.
     assert set(registered_protocols()) == {
         *RECIPE_PROTOCOLS.values(),
@@ -1299,7 +1302,7 @@ def test_the_fingerprint_is_the_content():
         control.env_kwargs["episode_len"] = 1  # type: ignore[index]
 
 
-@pytest.mark.parametrize("recipe", ["PaddleTennis", "WallBallVolley", "BallBalance"])
+@pytest.mark.parametrize("recipe", ["PaddleTennis", "BallBalance"])
 def test_a_runs_config_json_rebuilds_its_in_loop_protocol(tmp_path, recipe):
     from courtside_dynamics.training.artifacts import write_run_config
 
@@ -1309,6 +1312,23 @@ def test_a_runs_config_json_rebuilds_its_in_loop_protocol(tmp_path, recipe):
     rebuilt = from_run_config(config, id="from-json")
     assert rebuilt.fingerprint == from_train_config(cfg, id="x").fingerprint
     assert rebuilt.fingerprint == get_protocol(RECIPE_PROTOCOLS[recipe]).fingerprint
+
+
+def test_survival_thresholds_reach_the_rebuilt_protocol(tmp_path):
+    """No recipe sets them now, but a run file still can."""
+    from courtside_dynamics.training.artifacts import write_run_config
+
+    cfg = build_train_config("BallBounce", log_dir=str(tmp_path), seed=3)
+    cfg.info_eval_survival_thresholds = {"bounce_count": (5, 2, 5)}
+    write_run_config(cfg, str(tmp_path))
+    config = json.loads((tmp_path / "config.json").read_text())
+    rebuilt = from_run_config(config, id="from-json")
+    assert rebuilt.survival_thresholds == {"bounce_count": (2, 5)}
+    assert rebuilt.fingerprint == from_train_config(cfg, id="x").fingerprint
+
+
+def test_recorded_arrays_reach_the_env_as_tuples():
+    assert protocols._rebuildable([1, [2.0, "a"]], "kwarg") == (1, (2.0, "a"))
 
 
 def test_a_record_holding_object_reprs_cannot_rebuild_its_env(tmp_path):
@@ -1478,55 +1498,6 @@ def test_an_unpaired_protocol_reproduces_the_first_in_loop_evaluation(tmp_path, 
     assert "note: the run evaluated unpaired, so only its first" in (
         capsys.readouterr().out
     )
-
-
-def test_a_gated_run_is_refused_its_in_loop_rescore(tmp_path, capsys):
-    """Verifier r3 (blocker): a performance gate writes stage 0 into the
-    info evaluator's env at training start (and the next stage at every
-    advance) and stamps the stage index into every row, so the protocol
-    rebuilt from config.json scored an evaluation the run never ran and
-    disagreed with eval_info.csv silently. A gated run records no
-    protocol, and its in-loop rescore is refused before anything is
-    scored."""
-    from courtside_dynamics.experiments.rescore import main
-
-    run_dir = tmp_path / "gated"
-    cfg = build_train_config(
-        "WallBallBootstrap",
-        algo="SAC",
-        log_dir=str(run_dir),
-        total_timesteps=600,
-        seed=4,
-        eval_freq=200,
-        n_eval_episodes=2,
-        n_envs=1,
-        checkpoint_freq=0,
-        video_freq=0,
-        record_video=False,
-        snapshot_evals=True,
-        model_kwargs={"learning_starts": 50, "buffer_size": 1_000, "batch_size": 32},
-    )
-    assert cfg.performance_gate
-    train(cfg)
-    # What no protocol reproduces: the stage, stamped into every row.
-    assert all(
-        "curriculum_stage_index" in row for row in _eval_info_rows(run_dir).values()
-    )
-    gated = {"id": None, "fingerprint": None, "reason": "performance_gate"}
-    config = json.loads((run_dir / "config.json").read_text())
-    assert config["comparability_key"]["eval_protocol"] == gated
-    record = json.loads((run_dir / "run_record.json").read_text())
-    assert record["task"]["eval_protocol"] == gated
-    with pytest.raises(protocols.GatedEvaluationError, match="performance gate"):
-        protocol_for_run(run_dir)
-    with pytest.raises(protocols.GatedEvaluationError):
-        from_run_config(config, id="x")
-    with pytest.raises(ValueError, match="refused before scoring anything") as refused:
-        harness.rescore([run_dir], INLOOP)
-    assert "performance gate" in str(refused.value)
-    assert not (run_dir / "scores").exists()
-    assert main(["--protocol", INLOOP, str(run_dir)]) == 2
-    assert "performance gate" in capsys.readouterr().err
 
 
 # -- snapshots ------------------------------------------------------------------
@@ -1729,7 +1700,7 @@ def test_probe_scores_a_witness_under_a_derived_protocol(capsys):
     # Refusals exit 2 with the reason.
     assert main([*argv[:6], "--episodes", "1"]) == 2
     assert "pass seed_start" in capsys.readouterr().err
-    assert main(["--recipe", "WallBall", *argv[2:]]) == 2
+    assert main(["--recipe", "BallBounce", *argv[2:]]) == 2
     assert "evaluates PaddleTennisEnv" in capsys.readouterr().err
     assert main([*argv, "--normalizer", "x.pkl"]) == 2
     assert "raw observations" in capsys.readouterr().err

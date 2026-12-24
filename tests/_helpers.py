@@ -129,17 +129,6 @@ def has_active_contact(
     return False
 
 
-class FakeGetEnvModel:
-    """The ``model.get_env()`` shape SB3 callbacks read a training env
-    through -- just enough for callback unit tests."""
-
-    def __init__(self, training_env) -> None:
-        self._training_env = training_env
-
-    def get_env(self):
-        return self._training_env
-
-
 #: The tiny PaddleTennis runs' episode length, evaluation cadence and
 #: budget (:func:`tiny_paddle_config`): four evaluations.
 TINY_EPISODE_LEN = 300
@@ -248,25 +237,3 @@ def shrink_studies(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(kit, "get_protocol", short)
     for name, value in (("ROUNDS", 2), ("STEPS", 32), ("PASSES", 1)):
         monkeypatch.setattr(_copy, name, value)
-
-
-def reopen_paddle_ground2(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let the code of the closed PaddleTennis studies play the current task.
-
-    Their commands refuse it (tests/test_paddle_ground2.py). Tests of what
-    that code does take the current task and protocols for the old ones.
-    """
-    from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
-    from courtside_dynamics.experiments import paddle_ground2, protocols
-
-    monkeypatch.setattr(paddle_ground2, "TASK_ID", PaddleTennisEnv.task_id)
-    monkeypatch.setitem(protocols.RECIPE_PROTOCOLS, "PaddleTennis", "paddle-npoint@v4")
-    monkeypatch.setattr(protocols, "_CACHE", {})
-    for name in ("npoint", "shaped"):
-        old = f"paddle-{name}@v4"
-        current = protocols._LITERAL[f"paddle-{name}@v5"]()
-        monkeypatch.delitem(protocols._LITERAL, f"paddle-{name}@v5")
-        monkeypatch.setitem(
-            protocols._LITERAL, old, lambda p=current, id=old: replace(p, id=id)
-        )
-        monkeypatch.setitem(paddle_ground2.FINGERPRINTS, old, current.fingerprint)

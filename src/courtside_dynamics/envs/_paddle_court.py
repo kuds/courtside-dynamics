@@ -92,7 +92,7 @@ PADDLE_COURT_OBSERVATION_NAMES = (
 def make_court_paddles(
     model: mujoco.MjModel, data: mujoco.MjData
 ) -> dict[CourtSide, PaddleInterface]:
-    """Both sides use their full mirrored XML workspaces and damping."""
+    """Both sides use their full mirrored XML workspaces."""
     paddles = {}
     for side in CourtSide:
         player = f"player_{side.label}"
@@ -421,19 +421,20 @@ def lead_charge_local_action(
 ) -> np.ndarray:
     """The frozen P1 controller, in the side-local frame.
 
-    A world-frame port of the certification ``lead_charge`` oracle
-    (training/ladder_certification.py): yield at neutral park while the
-    ball is outgoing (serves launch from the controller's own half and
-    pass through the home column -- a ball-tracking park would swat the
-    server's own feed), pre-position by tracking y/z while the ball is
-    incoming, and once it is within ``gap`` of the paddle, charge with
-    a ballistic y/z lead aimed ``strike`` below the projected ball
-    height, driving the target ``swing`` beyond the ball toward the
-    net. Volleys were legal under the original (now superseded)
-    ``volley_rule="legal"`` profile, so unlike the wall-ball oracle
-    there is no bounce-count precondition -- which is why this frozen
-    controller faults every point under the ground-rules default
-    (probe: 100% ``volley_return``); the era's reference is
+    A world-frame port of WallBall's ``lead_charge`` oracle
+    (training/ladder_certification.py at commit dfe644a): yield at
+    neutral park while the ball is outgoing (serves launch from the
+    controller's own half and pass through the home column -- a
+    ball-tracking park would swat the server's own feed), pre-position
+    by tracking y/z while the ball is incoming, and once it is within
+    ``gap`` of the paddle, charge with a ballistic y/z lead aimed
+    ``strike`` below the projected ball height, driving the target
+    ``swing`` beyond the ball toward the net. Volleys were legal under
+    the original (now superseded) ``volley_rule="legal"`` profile, so
+    unlike WallBall's oracle there is no bounce-count precondition --
+    which is why this frozen controller faults every point under the
+    ground-rules default (probe: 100% ``volley_return``); the era's
+    reference is
     :func:`ground_lead_charge_local_action`. Kept frozen verbatim for
     the volley-era artifacts and the P3 instruments.
     """
@@ -480,8 +481,7 @@ def scripted_lead_charge_opponent(observation: np.ndarray) -> np.ndarray:
     observation layout (indices pinned by
     ``PADDLE_COURT_OBSERVATION_NAMES`` and its test). This is the
     signature opponents share -- a frozen SB3 policy drops in as
-    ``lambda obs: policy.predict(obs, deterministic=True)[0]`` once P5
-    settles whether the wall-ball champions transfer.
+    ``lambda obs: policy.predict(obs, deterministic=True)[0]``.
     """
     return lead_charge_local_action(
         observation[0:3],   # ball position

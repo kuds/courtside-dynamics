@@ -133,22 +133,6 @@ def test_train_rejects_unknown_algo_before_any_setup(tmp_path):
     )
 
 
-def test_promotion_requires_an_emitted_phase_label():
-    from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.training.train import _validate_eval_metric_keys
-
-    callback = InfoDictEvalCallback(
-        eval_env=object(), phase_key="rally_phase", phase_labels={0: "initial_feed"}
-    )
-    gate = {"metric_key": "phase_frac_initial_feed"}
-    cfg = TrainConfig(env_fn=_unbuildable_env, performance_gate=gate)
-    _validate_eval_metric_keys(cfg, callback, {"rally_phase"})
-    for key in ("phase_frac_0", "phase_frac_999"):
-        gate["metric_key"] = key
-        with pytest.raises(ValueError, match="phase_labels"):
-            _validate_eval_metric_keys(cfg, callback, {"rally_phase"})
-
-
 def test_offset_seed_passes_through_none():
     assert _offset_seed(None, 1) is None
 
@@ -2000,37 +1984,6 @@ def test_config_json_records_every_train_config_data_field(tmp_path):
         assert name in payload
 
 
-def test_config_json_gate_block_records_every_gate_key(tmp_path):
-    """The nested ``performance_gate`` block is hand-maintained too.
-
-    The 0.24.0 ``stage_eval_budget`` pair was accepted by ``train()``
-    but absent from this block for two releases, so a run stopped by
-    the staleness guard had a ``config.json`` showing no guard was
-    configured. Pin the block to ``PERFORMANCE_GATE_KEYS`` so the next
-    gate lever cannot drift the same way.
-    """
-    from courtside_dynamics.training.train import PERFORMANCE_GATE_KEYS
-
-    cfg = TrainConfig(
-        env_fn=lambda: BallBalanceEnv(episode_len=8),
-        log_dir=str(tmp_path),
-        performance_gate={
-            "metric_key": "m",
-            "threshold": 1.0,
-            "sustain_evals": 1,
-            "stages": ({"episode_len": 8},),
-        },
-    )
-    write_run_config(cfg, str(tmp_path))
-    payload = json.loads((tmp_path / "config.json").read_text())
-    gate_block = payload["train_config"]["performance_gate"]
-    assert set(gate_block) == set(PERFORMANCE_GATE_KEYS)
-    # Unset optional levers are recorded at train()'s resolution
-    # defaults, so the block reads as the gate actually ran.
-    assert gate_block["stage_eval_budget"] is None
-    assert gate_block["stage_eval_budget_action"] == "stop"
-
-
 # ---------------------------------------------------------------------------
 # Robustness closures from docs/rl_pipeline_review_20260828.md (after-LT1)
 # ---------------------------------------------------------------------------
@@ -2138,12 +2091,14 @@ def test_non_keyboard_interrupt_crash_salvages_then_reraises(tmp_path, capsys):
     assert _summary_field(tmp_path, "Final eval") == "not run (run crashed)"
 
 
-def test_crash_salvage_failure_never_masks_the_original_error(
-    tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize("stop", [RuntimeError("synthetic crash"), KeyboardInterrupt()])
+def test_salvage_failure_never_masks_how_the_run_ended(
+    stop, tmp_path, monkeypatch, capsys
 ):
     """A salvage step that itself fails (the Drive mount that caused the
     crash, say) is printed and skipped; the caller still sees the
-    original exception, and the earlier salvage steps still land."""
+    original exception, and the earlier salvage steps still land. An
+    interrupted run still returns its model."""
     import importlib
 
     from courtside_dynamics.training.artifacts import artifact_path
@@ -2154,12 +2109,12 @@ def test_crash_salvage_failure_never_masks_the_original_error(
         raise OSError("drive went away")
 
     monkeypatch.setattr(train_module, "write_run_summary", _broken_summary)
-    cfg = _salvage_cfg(
-        tmp_path,
-        extra_callbacks=(_RaiseAt(RuntimeError("synthetic crash")),),
-    )
-    with pytest.raises(RuntimeError, match="synthetic crash"):
-        train(cfg)
+    cfg = _salvage_cfg(tmp_path, extra_callbacks=(_RaiseAt(stop),))
+    if isinstance(stop, KeyboardInterrupt):
+        assert train(cfg).num_timesteps < cfg.total_timesteps
+    else:
+        with pytest.raises(RuntimeError, match="synthetic crash"):
+            train(cfg)
     assert "could not salvage stage_summary" in capsys.readouterr().out
     assert (tmp_path / "model" / "final_model.zip").is_file()
     assert os.path.isfile(artifact_path(str(tmp_path), "vec_normalize"))
@@ -2207,26 +2162,6 @@ def test_train_rejects_metric_keys_no_evaluation_produces(
         train(cfg)
     assert not (tmp_path / "model" / "final_model.zip").exists()
     assert not (tmp_path / "metrics" / "eval_info.csv").exists()
-
-
-def test_train_accepts_the_gate_stage_index_as_a_selection_key(tmp_path):
-    """Context metrics a performance gate stamps at training start are
-    producible even though no env info key carries them."""
-    cfg = _merged_eval_cfg(
-        tmp_path,
-        final_info_eval=False,
-        total_timesteps=200,
-        best_metric_keys=("steps_alive_ep_mean", "curriculum_stage_index"),
-        performance_gate={
-            "metric_key": "steps_alive_ep_mean",
-            "threshold": 1e9,
-            "sustain_evals": 1,
-            "stages": ({"episode_len": 12},),
-        },
-    )
-    train(cfg)
-    meta = json.loads((tmp_path / "model" / "best_model_meta.json").read_text())
-    assert "curriculum_stage_index" in meta["selection_values"]
 
 
 def test_train_validates_model_kwargs_before_any_setup(tmp_path):
@@ -3208,50 +3143,6 @@ def test_train_refuses_a_log_dir_holding_a_previous_attempts_run_record(
     assert (tmp_path / "run_record.json").read_text() == record
 
 
-def test_interrupt_salvage_saves_the_model_before_a_failing_gate_finalize(
-    tmp_path, monkeypatch, capsys
-):
-    """repo_review_20261016 train-2: the KeyboardInterrupt handler called
-    the gate's finalize first and unguarded, so an OSError archiving the
-    final stage's best (on the Drive mount) escaped train() before
-    final_model, the normalizer or the summary existed. The salvage now
-    saves the model and normalizer first and isolates finalize, like
-    the crash salvage."""
-    from stable_baselines3 import SAC
-
-    from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.experiments.records import verify_run_dir
-    from courtside_dynamics.training.artifacts import artifact_path
-
-    def archive_fails(self, destination_dir):
-        raise OSError("Transport endpoint is not connected")
-
-    monkeypatch.setattr(InfoDictEvalCallback, "archive_best", archive_fails)
-    cfg = _family_e2e_cfg(
-        tmp_path,
-        "SAC",
-        early_stop_patience=None,
-        final_info_eval=False,
-        confirm_best_eval=False,
-        extra_callbacks=(_RaiseAt(KeyboardInterrupt, at=200),),
-    )
-    model = train(cfg)
-    out = capsys.readouterr().out
-    assert (
-        "could not salvage performance-gate stage history: "
-        "OSError('Transport endpoint is not connected')"
-    ) in out
-    assert 200 <= model.num_timesteps < cfg.total_timesteps
-    final_model = artifact_path(str(tmp_path), "final_model")
-    assert SAC.load(final_model).num_timesteps == model.num_timesteps
-    assert os.path.isfile(artifact_path(str(tmp_path), "vec_normalize"))
-    assert _summary_field(tmp_path, "Status") == "interrupted"
-    assert "closing eval" in _summary_field(tmp_path, "Final eval")
-    record = json.loads((tmp_path / "run_record.json").read_text())
-    assert record["status"] == "interrupted"
-    assert verify_run_dir(tmp_path, strict=True).complete
-
-
 def test_a_guard_firing_at_the_final_evaluation_completes_the_budget(tmp_path):
     """repo_review_20261016 train-3: when the stop condition first holds
     at the last scheduled evaluation the run trained its full budget;
@@ -3411,14 +3302,6 @@ def test_recipe_early_stop_reachability_matches_the_review():
     assert paddle["warnings"] == []
 
 
-_GATE = {
-    "stages": [{"x": 1.0}],
-    "metric_key": "steps_alive_ep_mean",
-    "threshold": 1.0,
-    "sustain_evals": 1,
-}
-
-
 @pytest.mark.parametrize(
     "overrides, error, message",
     [
@@ -3447,26 +3330,7 @@ _GATE = {
         (
             {"info_dict_eval": False, "final_info_eval": True},
             ValueError,
-            "require info_dict_eval",
-        ),
-        (
-            {"info_dict_eval": False, "performance_gate": _GATE},
-            ValueError,
-            "require info_dict_eval",
-        ),
-        (
-            {"performance_gate": {**_GATE, "sustain_evalz": 2}},
-            ValueError,
-            r"unknown performance_gate key\(s\) \['sustain_evalz'\]",
-        ),
-        (
-            {
-                "performance_gate": {
-                    key: value for key, value in _GATE.items() if key != "threshold"
-                }
-            },
-            ValueError,
-            r"performance_gate must set \['threshold'\]",
+            "final_info_eval requires info_dict_eval",
         ),
     ],
 )
@@ -3618,46 +3482,6 @@ def test_on_policy_preflight_accepts_whole_rollout_geometry(tmp_path):
     "overrides, match",
     [
         pytest.param(
-            {
-                "performance_gate": {
-                    "stages": ({},),
-                    "metric_key": "m",
-                    "threshold": 1.0,
-                    "sustain_evals": 1,
-                    "advance_update_pause_steps": 1_000,
-                },
-                "info_dict_eval": True,
-            },
-            r"\['advance_update_pause_steps'\]",
-            id="gate-update-pause",
-        ),
-        pytest.param(
-            {
-                "performance_gate": {
-                    "stages": ({},),
-                    "metric_key": "m",
-                    "threshold": 1.0,
-                    "sustain_evals": 1,
-                    "clear_replay_buffer_on_advance": True,
-                },
-            },
-            r"\['clear_replay_buffer_on_advance'\]",
-            id="gate-replay-wipe",
-        ),
-        pytest.param(
-            {
-                "performance_gate": {
-                    "stages": ({},),
-                    "metric_key": "m",
-                    "threshold": 1.0,
-                    "sustain_evals": 1,
-                    "reset_entropy_on_advance": True,
-                },
-            },
-            r"\['reset_entropy_on_advance'\]",
-            id="gate-entropy-reset",
-        ),
-        pytest.param(
             {"model_kwargs": {"batch_size": 1}},
             "normalize_advantage",
             id="batch-size-one",
@@ -3721,21 +3545,6 @@ def test_on_policy_preflight_accepts_whole_rollout_geometry(tmp_path):
             r"net_arch keys \['qf'\] .* \('qf' is SAC's critic key",
             id="sac-net-arch-key",
         ),
-        pytest.param(
-            # The floor is ceil(20 * 256 / 512) = 10 evaluations.
-            {
-                "performance_gate": {
-                    "stages": ({}, {}),
-                    "metric_key": "m",
-                    "threshold": 1.0,
-                    "sustain_evals": 1,
-                    "stage_eval_budget": 10,
-                },
-            },
-            r"stage_eval_budget 10 would stop the run at evaluation 10, "
-            r"before min_policy_updates_before_stop=20 .* at least 11",
-            id="gate-budget-inside-the-update-floor",
-        ),
     ],
 )
 def test_on_policy_preflight_refuses_before_any_output(tmp_path, overrides, match):
@@ -3751,7 +3560,7 @@ def test_on_policy_preflight_refuses_before_any_output(tmp_path, overrides, matc
 
 def test_on_policy_preflight_is_inert_for_the_sac_family(tmp_path):
     """SAC and DemoSAC return at once: their cadences are not counted in
-    rollouts, and the gate's SAC-only levers are theirs to use."""
+    rollouts."""
     from courtside_dynamics.training.train import _validate_on_policy_config
 
     for algo in ("SAC", "DEMOSAC"):
@@ -3762,14 +3571,6 @@ def test_on_policy_preflight_is_inert_for_the_sac_family(tmp_path):
             checkpoint_freq=333,
             total_timesteps=1,
             model_kwargs={"n_steps": 1, "batch_size": 1},
-            performance_gate={
-                "stages": ({},),
-                "metric_key": "m",
-                "threshold": 1.0,
-                "sustain_evals": 1,
-                "clear_replay_buffer_on_advance": True,
-                "reset_entropy_on_advance": True,
-            },
         )
         _validate_on_policy_config(cfg)
 
@@ -3812,43 +3613,6 @@ def test_actor_critic_net_arch_names_only_pi_and_vf(tmp_path):
                 },
             },
         )
-
-
-def _budget_gate(budget: int, **extra: Any) -> dict[str, Any]:
-    return {
-        "stages": ({}, {}),
-        "metric_key": "m",
-        "threshold": 1.0,
-        "sustain_evals": 1,
-        "stage_eval_budget": budget,
-        **extra,
-    }
-
-
-def test_on_policy_gate_budget_must_outlast_the_update_floor(tmp_path):
-    """The budget stop has no warm-up for the floor to raise, so a
-    budget at or below the floor (10 evaluations here) is refused; one
-    past it, a forced advance, a one-stage gate (the final stage has no
-    budget) and K = 0 are not. SAC keeps any budget."""
-    from courtside_dynamics.training.train import _validate_on_policy_config
-
-    def check(**overrides: Any) -> None:
-        _validate_on_policy_config(_on_policy_cfg(tmp_path / "run", **overrides))
-
-    with pytest.raises(ValueError, match="stage_eval_budget 1 would stop"):
-        check(performance_gate=_budget_gate(1))
-    check(performance_gate=_budget_gate(11))
-    check(
-        performance_gate=_budget_gate(1, stage_eval_budget_action="advance")
-    )
-    check(performance_gate={**_budget_gate(1), "stages": ({},)})
-    check(performance_gate=_budget_gate(1), min_policy_updates_before_stop=0)
-    check(
-        algo="SAC",
-        eval_freq=100,
-        model_kwargs={"n_steps": 1, "batch_size": 1},
-        performance_gate=_budget_gate(1),
-    )
 
 
 @pytest.mark.parametrize("algo", ["SAC", "PPO"])
@@ -4247,32 +4011,23 @@ def _recorded_selection_kwargs(monkeypatch, cfg) -> dict[str, Any]:
 
 
 def test_sac_stop_warmups_are_wired_as_before(tmp_path, monkeypatch):
-    """The update floor applies to PPO. SAC retains its scheduled warm-ups."""
+    """The update floor applies to PPO. SAC retains its configured warm-ups."""
     cfg = _dead_signal_cfg(
         tmp_path / "run",
         algo="SAC",
         eval_freq=100,
         total_timesteps=1_000,
         early_stop_degenerate_evals=2,
+        degenerate_min_evals=4,
         early_stop_patience=3,
-        env_attr_schedules=(
-            {
-                "attr_name": "difficulty",
-                "start_value": 0.0,
-                "end_value": 1.0,
-                "hold_until_timesteps": 250,
-                "end_timesteps": 650,
-            },
-        ),
         model_kwargs={"learning_starts": 4, "buffer_size": 64},
         extra_callbacks=(_StopAtFirstStep(),),
     )
     kwargs = _recorded_selection_kwargs(monkeypatch, cfg)
     assert kwargs["degenerate_stop_evals"] == 2
-    # ceil(hold 250 / eval 100) = 3; patience max(3, ceil(650 / 100)) = 7.
-    assert kwargs["degenerate_min_evals"] == 3
+    assert kwargs["degenerate_min_evals"] == 4
     assert kwargs["early_stop_patience"] == 3
-    assert kwargs["early_stop_min_evals"] == 7
+    assert kwargs["early_stop_min_evals"] == 3  # the patience itself
     assert kwargs["record_n_updates"] is True
     config = json.loads((tmp_path / "run" / "config.json").read_text())
     assert config["resolved_training"]["policy_update_floor_evals"] is None
@@ -4282,13 +4037,13 @@ def test_sac_stop_warmups_are_wired_as_before(tmp_path, monkeypatch):
     assert reachability["guards"] == {
         "early_stop_patience": {
             "selection": "headline",
-            "warmup_evals": 7,
-            "earliest_stop_evaluation": 10,
+            "warmup_evals": 3,
+            "earliest_stop_evaluation": 6,
             "inert": False,
         },
         "degenerate_signal": {
-            "warmup_evals": 3,
-            "earliest_stop_evaluation": 5,
+            "warmup_evals": 4,
+            "earliest_stop_evaluation": 6,
             "inert": False,
         },
     }
@@ -4297,19 +4052,10 @@ def test_sac_stop_warmups_are_wired_as_before(tmp_path, monkeypatch):
 
 def test_ppo_stop_warmups_are_floored_in_policy_updates(tmp_path, monkeypatch):
     # Rollout 8, an evaluation per rollout: 20 updates = 20 evaluations,
-    # above both the schedule-derived and the configured warm-ups.
+    # above the configured warm-ups.
     cfg = _dead_signal_cfg(
         tmp_path / "run",
         early_stop_patience=3,
-        env_attr_schedules=(
-            {
-                "attr_name": "difficulty",
-                "start_value": 0.0,
-                "end_value": 1.0,
-                "hold_until_timesteps": 24,
-                "end_timesteps": 64,
-            },
-        ),
         extra_callbacks=(_StopAtFirstStep(),),
     )
     kwargs = _recorded_selection_kwargs(monkeypatch, cfg)
@@ -4561,53 +4307,6 @@ def test_worker_and_update_floor_settings_refuse_before_any_output(
     with pytest.raises(ValueError, match=match):
         train(cfg)
     assert not log_dir.exists()
-
-
-def test_schedules_move_only_at_ppo_rollout_starts(tmp_path):
-    """End to end: every 8-step rollout trains at one scheduled value,
-    and the values still follow the schedule's clock."""
-    seen: list[tuple[int, float]] = []
-
-    class _Recorder(BaseCallback):
-        def _on_step(self) -> bool:
-            value = self.training_env.env_method(
-                "get_wrapper_attr", "difficulty"
-            )[0]
-            seen.append((self.num_timesteps, float(value)))
-            return True
-
-    log_dir = tmp_path / "run"
-    train(
-        _dead_signal_cfg(
-            log_dir,
-            total_timesteps=48,
-            eval_freq=48,
-            early_stop_degenerate_evals=0,
-            degenerate_guard_keys=(),
-            env_attr_schedules=(
-                {
-                    "attr_name": "difficulty",
-                    "start_value": 0.0,
-                    "end_value": 1.0,
-                    "hold_until_timesteps": 0,
-                    "end_timesteps": 40,
-                },
-            ),
-            extra_callbacks=(_Recorder(),),
-        )
-    )
-    rollouts = [seen[index : index + 8] for index in range(0, 48, 8)]
-    values = [{value for _, value in rollout} for rollout in rollouts]
-    assert all(len(rollout_values) == 1 for rollout_values in values)
-    # The value at each rollout start: value_at(start timestep).
-    assert [rollout_values.pop() for rollout_values in values] == [
-        0.0,
-        0.2,
-        0.4,
-        0.6,
-        0.8,
-        1.0,
-    ]
 
 
 # -- PPO plan Step 7: the reward normalizer discounts at the model's gamma ----
@@ -5140,6 +4839,11 @@ def test_load_run_model_loads_each_family_through_its_root_class(
     with pytest.raises(ValueError, match="a SAC-family policy, so it cannot load as PPO"):
         load_run_model(loose_sac, "PPO")
     assert type(load_run_model(loose_sac, "DemoSAC", device="cpu")) is SAC
+    # A file nobody can read keeps SB3's own error.
+    broken = tmp_path / "broken.zip"
+    broken.write_bytes(b"not a zip")
+    with pytest.raises(ValueError, match="wasn't a zip-file"):
+        load_run_model(broken, "SAC")
 
 
 def test_notebook_best_model_loader_follows_the_record(tmp_path):
@@ -5851,9 +5555,9 @@ def _family_e2e_cfg(log_dir, algo: str, **overrides) -> TrainConfig:
     """A tiny BallBalance run (episode_len 12, one worker) through the
     whole trainer: headline selection with confirm_best and a paired
     eval_seed, the final-config stream, VecNormalize checkpoints, a
-    one-stage performance gate, a patience stop and the closing
-    evaluation. Each family gets its own update geometry: SAC updates
-    every step after 16, PPO every 8-step rollout."""
+    patience stop and the closing evaluation. Each family gets its own
+    update geometry: SAC updates every step after 16, PPO every 8-step
+    rollout."""
     if algo == "PPO":
         model_kwargs = {"n_steps": 8, "batch_size": 8, "n_epochs": 2}
     else:
@@ -5876,12 +5580,6 @@ def _family_e2e_cfg(log_dir, algo: str, **overrides) -> TrainConfig:
         "eval_seed": 14_000,
         "final_info_eval": True,
         "early_stop_patience": 2,
-        "performance_gate": {
-            "metric_key": "steps_alive_ep_mean",
-            "threshold": 1e9,
-            "sustain_evals": 1,
-            "stages": ({"episode_len": 12},),
-        },
         "model_kwargs": model_kwargs,
     }
     fields.update(overrides)
@@ -5891,8 +5589,8 @@ def _family_e2e_cfg(log_dir, algo: str, **overrides) -> TrainConfig:
 @pytest.mark.parametrize("algo", ["SAC", "PPO"])
 def test_train_runs_each_family_end_to_end(tmp_path, algo):
     """Both families through every stage of train(): selection,
-    checkpoints, the gate, the stop and the closing evaluation, with
-    the artifacts, records and loaders each family needs."""
+    checkpoints, the stop and the closing evaluation, with the
+    artifacts, records and loaders each family needs."""
     import pickle
 
     from courtside_dynamics.notebook_utils import _load_best_model
@@ -5929,10 +5627,8 @@ def test_train_runs_each_family_end_to_end(tmp_path, algo):
         "model/best_model_meta.json",
         "model/final_model.zip",
         "model/vec_normalize.pkl",
-        "model/stage_bests/stage_00/best_model.zip",
         "metrics/evaluations.npz",
         "metrics/eval_info.csv",
-        "reports/curriculum_stages.json",
     ):
         assert (tmp_path / relative).is_file(), relative
     for steps in range(64, model.num_timesteps + 1, 64):
@@ -6006,7 +5702,6 @@ def test_train_runs_each_family_end_to_end(tmp_path, algo):
     cls = resolve_algo(algo)
     for path in (
         tmp_path / "model" / "best_model.zip",
-        tmp_path / "model" / "stage_bests" / "stage_00" / "best_model.zip",
         tmp_path / "checkpoints" / "rl_model_64_steps.zip",
     ):
         assert type(load_run_model(path, device="cpu")) is cls, path
@@ -6488,18 +6183,13 @@ def test_warm_start_checks_the_trainers_own_best_save(tmp_path, monkeypatch, cas
             ValueError,
             "must be integers",
         ),
-        (
-            {"ladder_certification": {"unknown_key": 1}},
-            ValueError,
-            "unknown ladder_certification",
-        ),
     ],
 )
-def test_preflight_rejects_malformed_callback_and_certification_fields(
+def test_preflight_rejects_malformed_callback_fields(
     tmp_path, overrides, exc_type, match
 ):
-    """Malformed early-stop, diagnosis, and ladder_certification fields fail
-    pre-flight before writing config.json."""
+    """Malformed early-stop and diagnosis fields fail pre-flight before
+    writing config.json."""
     log_dir = tmp_path / "bad_preflight"
     kwargs = {
         "env_fn": lambda: BallBalanceEnv(episode_len=20),

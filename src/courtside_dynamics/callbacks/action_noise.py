@@ -22,7 +22,7 @@ from stable_baselines3.common.distributions import (
 )
 from stable_baselines3.common.on_policy_algorithm import OnPolicyAlgorithm
 
-from courtside_dynamics.callbacks.env_attr_schedule import _finite_number
+from courtside_dynamics.callbacks._info import _finite_number
 
 
 class ActionNoiseFloorCallback(BaseCallback):

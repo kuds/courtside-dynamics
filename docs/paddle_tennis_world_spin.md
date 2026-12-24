@@ -64,8 +64,8 @@ opposite x velocities after impact.
 | WallBall | `wall-ball-observation/2` | 17–19 | ±0.341 |
 | HumanoidTennisCoop | `humanoid-tennis-coop-observation/2` | 178–180 | ±0.170 |
 
-Use fresh policies and normalization statistics for these three tasks.
-The P5 transfer probe now copies spin directly across the two environments
-and requires the new WallBall observation version. Use the original revision
-for historical champions. BallBalance exposes only the ball's position and
+Use fresh policies and normalization statistics for these tasks. WallBall is
+closed since. Its code and the P5 transfer probe, which copied spin directly
+across the two environments, are at commit `dfe644a`. A policy from before this
+correction needs the commit that trained it. BallBalance exposes only the ball's position and
 linear velocity, so its observation format is unchanged.

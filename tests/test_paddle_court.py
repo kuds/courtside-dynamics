@@ -2,8 +2,8 @@
 
 Three concerns, in dependency order:
 
-1. The shared ``PaddleInterface`` preserves WallBall's calibrated
-   control mapping and each court player's distinct physical range.
+1. ``PaddleInterface`` keeps the calibrated control mapping and each
+   court player's distinct physical range.
 2. The prototype scene wires the probe-frozen court through the shared
    rules/events machinery without robots.
 3. Probe P4 (design_paddle_tennis.md §6): a mirrored state produces
@@ -17,8 +17,7 @@ import mujoco
 import numpy as np
 import pytest
 
-from courtside_dynamics.envs import WallBallEnv
-from courtside_dynamics.envs._paddle import PaddleInterface
+from courtside_dynamics.envs import PaddleTennisEnv
 from courtside_dynamics.envs._paddle_court import (
     PADDLE_COURT,
     PADDLE_HOME_X,
@@ -32,87 +31,50 @@ from courtside_dynamics.envs.tennis_rules import CourtSide
 
 
 class TestPaddleInterface:
-    """Independent reference for the WallBall mapping before delegation."""
+    """Independent reference for the action mapping of both court paddles."""
 
-    @pytest.mark.parametrize(
-        ("kwargs", "lane", "home", "fence"),
-        [
-            ({}, (-4.7, 0.3), -1.7, None),
-            (
-                {
-                    "paddle_home_x": -2.5,
-                    "paddle_x_target_range": (-4.0, 0.0),
-                    "paddle_x_fence": (-3.5, -1.0),
-                    "paddle_joint_damping": 8.0,
-                },
-                (-4.0, 0.0), -2.5, (-3.5, -1.0),
-            ),
-            (
-                {"paddle_x_target_range": (-8.2, 0.3)},
-                (-8.2, 0.3), -1.7, None,
-            ),
-        ],
-        ids=["default", "fenced", "true-baseline"],
-    )
-    def test_wall_ball_control_calibration(self, kwargs, lane, home, fence):
-        with WallBallEnv(**kwargs) as env:
-            assert env.paddle_x_target_range == lane
-            assert env._paddle.physical_world_range == pytest.approx((-8.2, 0.3))
-            assert env.paddle_home_x == home
-            assert env.paddle_x_fence == fence
-            origin = -1.7
-            low = np.array([lane[0] - origin, -3.0, -0.9])
-            high = np.array([lane[1] - origin, 3.0, 2.0])
+    @pytest.mark.parametrize("side", list(CourtSide), ids=["a", "b"])
+    def test_control_calibration(self, side):
+        """Clip an action, then map each half of it around home."""
+        low_x, high_x, home = *PADDLE_LOCAL_X_RANGE, -PADDLE_HOME_X
+        if side is CourtSide.B:  # The other side of the court is the mirror.
+            low_x, high_x, home = -high_x, -low_x, -home
+        with PaddleTennisEnv() as env:
+            paddle = env._paddles[side]
+            joint = env.model.joint(f"player_{side.label}_slide_x")
+            head = float(env.data.body(paddle.head_body_name).xpos[0])
+            origin = head - float(env.data.qpos[joint.qposadr[0]])
+            _, low_z, high_z = PADDLE_LOCAL_Z
+            low = np.array([low_x - origin, -PADDLE_LOCAL_Y_SPAN, low_z])
+            high = np.array([high_x - origin, PADDLE_LOCAL_Y_SPAN, high_z])
+            pivot = np.array([home - origin, 0.0, 0.0])
             rng = np.random.default_rng(7)
             actions = np.vstack([
                 np.repeat(np.linspace(-1, 1, 5)[:, None], 3, axis=1),
                 rng.uniform(-1.2, 1.2, size=(50, 3)),
             ]).astype(np.float32)
-            for target_home in (home, -2.8):
-                env.paddle_home_x = target_home
-                pivot = np.array([target_home - origin, 0.0, 0.0])
-                for action in actions:
-                    value = np.clip(action.astype(np.float64), -1.0, 1.0)
-                    span = np.where(value >= 0, high - pivot, pivot - low)
-                    expected = pivot + value * span
-                    if fence is not None:
-                        expected[0] = np.clip(
-                            expected[0], fence[0] - origin, fence[1] - origin
-                        )
-                    np.testing.assert_array_equal(env._action_to_controls(action), expected)
+            for action in actions:
+                value = np.clip(action.astype(np.float64), -1.0, 1.0)
+                span = np.where(value >= 0, high - pivot, pivot - low)
+                np.testing.assert_allclose(
+                    paddle.targets(action), pivot + value * span, rtol=0, atol=1e-12
+                )
 
-    def test_wall_ball_default_and_full_range_are_distinct(self):
-        with WallBallEnv() as env:
-            physical = PaddleInterface(env.model, env.data, home_x=-1.7)
-            assert physical.x_target_range == physical.physical_world_range
-            assert env.paddle_x_target_range == (-4.7, 0.3)
-            assert physical.x_target_range[0] < env.paddle_x_target_range[0]
+    def test_apply_writes_only_its_own_controls(self):
+        with PaddleTennisEnv() as env:
+            env.data.ctrl[:] = 7.0
+            targets = env._paddles[CourtSide.B].apply(env.data, np.array([0.3, -0.7, 0.9]))
+            own = [env.model.actuator(f"player_b_target_{axis}").id for axis in "xyz"]
+            np.testing.assert_array_equal(env.data.ctrl[own], targets)
+            assert set(np.delete(env.data.ctrl, own)) == {7.0}
 
-    def test_validation_matches_wall_ball_contracts(self):
-        env = WallBallEnv()
-        try:
-            interface = env._paddle
-            with pytest.raises(ValueError, match="must stay within"):
-                interface.set_x_target_range((-9.0, 0.3))
-            with pytest.raises(ValueError, match="must lie inside"):
-                interface.set_home_x(2.0)
-            with pytest.raises(ValueError, match="strictly increasing"):
-                interface.set_fence((-1.0, -2.0))
-            with pytest.raises(ValueError, match="finite and positive"):
-                interface.set_damping(0.0)
-            with pytest.raises(ValueError, match="two values"):
-                interface.set_x_target_range((-4.0, -2.0, 0.0))
-            with pytest.raises(ValueError, match="strictly increasing"):
-                interface.set_x_target_range((-2.0, -2.0))
-            # Damping override writes and None restores the XML value.
-            dofadr = int(env.unwrapped.model.joint("paddle_slide_x").dofadr[0])
-            xml_value = float(env.unwrapped.model.dof_damping[dofadr])
-            interface.set_damping(9.0)
-            assert float(env.unwrapped.model.dof_damping[dofadr]) == 9.0
-            interface.set_damping(None)
-            assert float(env.unwrapped.model.dof_damping[dofadr]) == xml_value
-        finally:
-            env.close()
+    @pytest.mark.parametrize(
+        ("action", "message"),
+        [(np.zeros(2), "must have shape"), (np.array([0.0, np.nan, 0.0]), "finite")],
+    )
+    def test_a_bad_action_is_refused(self, action, message):
+        with PaddleTennisEnv() as env, pytest.raises(ValueError, match=message):
+            env._paddles[CourtSide.A].targets(action)
 
 
 def _mirror_scene_state(
@@ -302,6 +264,21 @@ class TestPaddleCourtPrototype:
             PaddleCourtServe(start_distance_from_net=7.0)  # > 6.5 half
         with pytest.raises(ValueError, match="speed must remain positive"):
             PaddleCourtServe(speed=1.0, speed_noise=2.0)
+        with pytest.raises(ValueError, match="angle noise"):
+            PaddleCourtServe(lateral_noise_degrees=-1.0)
+
+    def test_a_straight_serve_changes_only_the_sideways_angle(self):
+        full, straight = PaddleCourtServe(), PaddleCourtServe(lateral_noise_degrees=0.0)
+        rngs = [np.random.default_rng(12700) for _ in range(2)]
+        for side in (CourtSide.A, CourtSide.B) * 12:
+            start, velocity = full.draw(side, rngs[0])
+            same_start, level = straight.draw(side, rngs[1])
+            np.testing.assert_array_equal(start, same_start)
+            assert velocity[1] != 0 and level[1] == 0
+            assert velocity[2] == level[2]
+            assert np.linalg.norm(velocity) == pytest.approx(np.linalg.norm(level))
+        # Both draw the same random numbers, so later feeds stay paired too.
+        assert rngs[0].bit_generator.state == rngs[1].bit_generator.state
 
 
 class TestP4MirroringIdentity:

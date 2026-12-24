@@ -9,25 +9,20 @@ usually means. Both must degrade gracefully on partial/crashed runs.
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import zipfile
 from pathlib import Path
-from typing import Any, ClassVar
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from gymnasium import Env
-from gymnasium.spaces import Box
 
 from courtside_dynamics.notebook_utils import (
     RunConfigPlanMismatch,
-    _rollout_wall_ball_seed,
-    _summarize_wall_ball_episodes,
-    _wall_ball_constructor_kwargs_match,
+    _canonicalize_constructor_value,
+    _load_vec_normalizer,
     check_run_artifacts,
-    evaluate_best_wall_ball,
     load_campaign_manifest,
     next_stage_attempt_dir,
     paddle_campaign_metrics,
@@ -219,15 +214,6 @@ def test_disconnect_runtime_is_a_no_op_outside_colab(monkeypatch):
     notebook_utils.disconnect_runtime(delay_seconds=0)
 
 
-def test_check_run_artifacts_accepts_conditional_post_training_outputs(
-    tmp_path, capsys
-):
-    extras = (("long_eval", "best_model_long_horizon_eval.json"),)
-    missing = check_run_artifacts(tmp_path, extra_artifacts=extras)
-    assert "best_model_long_horizon_eval.json" in missing
-    assert "long_eval:" in capsys.readouterr().out
-
-
 def _write_synthetic_evaluations(tmp_path, best_mean=6.0, tail_mean=-1.0):
     """An evaluations.npz whose curve peaks mid-run then collapses."""
     import numpy as np
@@ -417,7 +403,7 @@ def test_plot_learning_curve_marks_the_headline_selected_checkpoint(tmp_path):
     from courtside_dynamics.notebook_utils import plot_learning_curve
 
     reward_best = _write_synthetic_evaluations(tmp_path)
-    _write_wall_ball_best_artifacts(tmp_path, timestep=900_000)
+    _write_best_artifacts(tmp_path, timestep=900_000)
     path = tmp_path / "best_model_meta.json"
     meta = json.loads(path.read_text())
     fig = plot_learning_curve(tmp_path, show=False)
@@ -536,388 +522,13 @@ def test_write_run_summary_lists_artifacts_from_shared_registry(tmp_path):
     assert "stage_summary:" not in text
 
 
-def test_wall_ball_constructor_comparison_accepts_only_omitted_new_defaults():
-    legacy_training = {
-        "episode_len": 750,
-        "min_force": 20.0,
-        "nested": {"range": [-3.2, -2.2]},
-    }
-    evaluated_defaults = {
-        "episode_len": 5_000,
-        "min_force": 20.0,
-        "nested": {"range": (-3.2, -2.2)},
-        "style_violation_penalty": 1.0,
-        "rally_style": "open",
-        "paddle_home_x": -1.7,
-        "paddle_x_target_range": None,
-        "recovery_reset_probability": 0.0,
-        "post_bounce_reset_fraction": 0.5,
-        "recoverable_bounce_bonus": 0.0,
-        "recoverable_bounce_lateral_limit": 0.0,
-    }
-
-    assert _wall_ball_constructor_kwargs_match(
-        legacy_training, evaluated_defaults
-    )
-    assert not _wall_ball_constructor_kwargs_match(
-        legacy_training,
-        {**evaluated_defaults, "rally_style": "one_bounce"},
-    )
-    assert not _wall_ball_constructor_kwargs_match(
-        legacy_training,
-        {**evaluated_defaults, "unrelated_new_setting": 1},
-    )
-    assert _wall_ball_constructor_kwargs_match(
-        {**legacy_training, "rally_style": "one_bounce"},
-        {**evaluated_defaults, "rally_style": "one_bounce"},
-    )
-
-
-def _wall_ball_row(
-    *,
-    reward: float,
-    length: int,
-    returns: int,
-    floor_total: int,
-    terminal_floor: int,
-    reason: str,
-    legal_paddle_hits: int | None = None,
-    pre_bounce_legal_hits: int = 0,
-    post_bounce_legal_hits: int | None = None,
-    opening_volleys: int = 0,
-    post_bounce_completed_returns: int = 0,
-    one_bounce_recoveries: int = 0,
-    one_bounce_returns: int = 0,
-    style_violation_reason: str | None = None,
-) -> dict[str, object]:
-    resolved_legal_hits = (
-        returns + 1 if legal_paddle_hits is None else legal_paddle_hits
-    )
-    resolved_post_bounce_hits = (
-        resolved_legal_hits - pre_bounce_legal_hits
-        if post_bounce_legal_hits is None
-        else post_bounce_legal_hits
-    )
-    row: dict[str, object] = {
-        "episode_reward": reward,
-        "episode_length": length,
-        "completed_returns": returns,
-        "paddle_hit_count": returns + 1,
-        "legal_paddle_hit_count": resolved_legal_hits,
-        "pre_bounce_legal_paddle_hit_count": pre_bounce_legal_hits,
-        "post_bounce_legal_paddle_hit_count": resolved_post_bounce_hits,
-        "opening_volley_count": opening_volleys,
-        "post_bounce_completed_return_count": (
-            post_bounce_completed_returns
-        ),
-        "wall_contact_count": returns,
-        "floor_bounce_total": floor_total,
-        "terminal_floor_bounce_count": terminal_floor,
-        "one_bounce_recovery_count": one_bounce_recoveries,
-        "one_bounce_return_count": one_bounce_returns,
-        "post_floor_bounce_paddle_recoveries": 0,
-        "post_floor_bounce_completed_returns": 0,
-        "unrecovered_floor_bounces": floor_total,
-        "termination_reason": reason,
-        "term_style_violation": reason == "style_violation",
-        "style_violation_reason": style_violation_reason,
-    }
-    for key in (
-        "rew_wall",
-        "rew_paddle",
-        "rew_shaping",
-        "rew_oob",
-        "rew_double_bounce",
-        "rew_stall",
-        "rew_style_violation",
-        "rew_recoverable_bounce",
-        "rew_early_touch",
-        "rew_weak_return",
-        "rew_first_hit",
-    ):
-        row[f"{key}_total"] = reward if key == "rew_wall" else 0.0
-    return row
-
-
-def test_summarize_wall_ball_episodes_survival_and_floor_proxy():
-    rows = [
-        _wall_ball_row(
-            reward=10.0,
-            length=5_000,
-            returns=20,
-            floor_total=2,
-            terminal_floor=0,
-            reason="timeout",
-        ),
-        _wall_ball_row(
-            reward=4.0,
-            length=1_200,
-            returns=5,
-            floor_total=2,
-            terminal_floor=2,
-            reason="double_bounce",
-        ),
-    ]
-
-    summary = _summarize_wall_ball_episodes(
-        rows, survival_steps=(750, 1_500, 3_000, 5_000)
-    )
-
-    assert summary["metrics"]["completed_returns"]["mean"] == 12.5
-    assert summary["step_survival"]["750"] == {"count": 2, "rate": 1.0}
-    assert summary["step_survival"]["1500"] == {"count": 1, "rate": 0.5}
-    assert summary["step_survival"]["5000"] == {"count": 1, "rate": 0.5}
-    assert summary["return_survival_curve"]["5"]["rate"] == 1.0
-    assert summary["return_survival_curve"]["6"]["rate"] == 0.5
-    assert summary["terminations"]["timeout"] == {"count": 1, "rate": 0.5}
-    assert summary["terminations"]["out_of_bounds"] == {"count": 0, "rate": 0.0}
-    assert summary["terminations"]["style_violation"] == {
-        "count": 0,
-        "rate": 0.0,
-    }
-    assert summary["style_violation_reasons"] == {}
-    assert summary["floor_bounce_diagnostics"] == {
-        "total_contacts": 4,
-        "episodes_with_any": 2,
-        "episodes_with_any_rate": 1.0,
-        "post_floor_bounce_paddle_recoveries": 0,
-        "episodes_with_paddle_recovery": 0,
-        "episodes_with_paddle_recovery_rate": 0.0,
-        "post_floor_bounce_completed_returns": 0,
-        "episodes_with_completed_return": 0,
-        "episodes_with_completed_return_rate": 0.0,
-        "contacts_reset_before_terminal_upper_bound": 2,
-    }
-
-
-def test_summarize_wall_ball_episodes_reports_strict_style_metrics():
-    rows = [
-        _wall_ball_row(
-            reward=-1.0,
-            length=100,
-            returns=0,
-            floor_total=0,
-            terminal_floor=0,
-            reason="style_violation",
-            legal_paddle_hits=0,
-            style_violation_reason="premature_volley",
-        ),
-        _wall_ball_row(
-            reward=3.0,
-            length=500,
-            returns=2,
-            floor_total=2,
-            terminal_floor=0,
-            reason="timeout",
-            legal_paddle_hits=2,
-            post_bounce_completed_returns=2,
-            one_bounce_recoveries=2,
-            one_bounce_returns=2,
-        ),
-    ]
-
-    summary = _summarize_wall_ball_episodes(rows, survival_steps=(100, 500))
-
-    assert summary["metrics"]["legal_paddle_hit_count"]["mean"] == 1.0
-    assert summary["metrics"]["one_bounce_recovery_count"]["mean"] == 1.0
-    assert summary["metrics"]["one_bounce_return_count"]["mean"] == 1.0
-    assert summary["contact_sequence_diagnostics"][
-        "post_bounce_completed_return_rate"
-    ] == 1.0
-    assert summary["terminations"]["style_violation"] == {
-        "count": 1,
-        "rate": 0.5,
-    }
-    assert summary["style_violation_reasons"] == {
-        "premature_volley": {"count": 1, "rate": 0.5}
-    }
-    assert "rew_style_violation" in summary["reward_components"]
-    assert summary["return_survival_curve"]["3"] == {
-        "count": 0,
-        "rate": 0.0,
-    }
-    assert summary["return_survival_curve"]["5"] == {
-        "count": 0,
-        "rate": 0.0,
-    }
-
-
-class _FakeWallBallEnv(Env):
-    metadata: ClassVar[dict[str, Any]] = {"render_modes": []}
-
-    def __init__(self, episode_len: int, instances: list[_FakeWallBallEnv]):
-        self.episode_len = episode_len
-        self._ezpickle_kwargs = {
-            "episode_len": episode_len,
-            "min_force": 20.0,
-            "paddle_x_target_range": (-3.2, -2.2),
-        }
-        self.observation_space = Box(-100.0, 100.0, shape=(2,), dtype=np.float32)
-        self.action_space = Box(-1.0, 1.0, shape=(1,), dtype=np.float32)
-        self.reset_seeds: list[int | None] = []
-        self.closed = False
-        self._step = 0
-        instances.append(self)
-
-    def reset(self, *, seed=None, options=None):
-        del options
-        self.reset_seeds.append(seed)
-        self._step = 0
-        return np.zeros(2, dtype=np.float32), {}
-
-    def step(self, action):
-        assert np.asarray(action).shape == (1,)
-        self._step += 1
-        truncated = self._step >= self.episode_len
-        info = {
-            "bounce_count": self._step,
-            "paddle_hit_count": self._step,
-            "wall_contact_count": self._step,
-            "floor_bounce_total": 0,
-            "floor_bounce_count": 0,
-            "legal_paddle_hit_count": self._step,
-            "pre_bounce_legal_paddle_hit_count": self._step,
-            "post_bounce_legal_paddle_hit_count": 0,
-            "opening_volley_count": 1,
-            "post_bounce_completed_return_count": 0,
-            "one_bounce_recovery_count": 0,
-            "one_bounce_return_count": 0,
-            "style_violation_reason": None,
-            "rew_wall": 1.0,
-            "rew_paddle": 0.0,
-            "rew_shaping": 0.0,
-            "rew_oob": 0.0,
-            "rew_double_bounce": 0.0,
-            "rew_stall": 0.0,
-            "rew_style_violation": 0.0,
-            "rew_recoverable_bounce": 0.0,
-            "rew_early_touch": 0.0,
-            "rew_weak_return": 0.0,
-            "rew_first_hit": 0.0,
-            "term_oob": False,
-            "term_double_bounce": False,
-            "term_stall": False,
-            "term_style_violation": False,
-            "term_timeout": truncated,
-            "term_nonfinite": False,
-        }
-        obs = np.full(2, self._step, dtype=np.float32)
-        return obs, 1.0, False, truncated, info
-
-    def close(self):
-        self.closed = True
-
-
-class _FakeModel:
-    observation_space = Box(-100.0, 100.0, shape=(2,), dtype=np.float32)
-    action_space = Box(-1.0, 1.0, shape=(1,), dtype=np.float32)
-
-    def __init__(self):
-        self.num_timesteps = 123
-        self.deterministic_values: list[bool] = []
-        self.observations: list[np.ndarray] = []
-
-    def predict(self, observation, *, deterministic):
-        obs = np.asarray(observation)
-        assert bool((obs >= 10.0).all()), "paired normalizer was not applied"
-        self.observations.append(obs.copy())
-        self.deterministic_values.append(deterministic)
-        return np.zeros(1, dtype=np.float32), None
-
-
-def test_rollout_counts_post_floor_bounce_recovery_and_return():
-    instances: list[_FakeWallBallEnv] = []
-
-    class ScriptedEnv(_FakeWallBallEnv):
-        def step(self, action):
-            assert np.asarray(action).shape == (1,)
-            self._step += 1
-            snapshots = (
-                (0, 0, 0, 1),  # floor bounce
-                (0, 1, 0, 1),  # paddle recovers it
-                (1, 1, 1, 1),  # gated wall return completes the cycle
-            )
-            returns, paddle_hits, wall_contacts, floor_total = snapshots[
-                self._step - 1
-            ]
-            truncated = self._step == len(snapshots)
-            info = {
-                "bounce_count": returns,
-                "paddle_hit_count": paddle_hits,
-                "wall_contact_count": wall_contacts,
-                "floor_bounce_total": floor_total,
-                "floor_bounce_count": 0,
-                "legal_paddle_hit_count": paddle_hits,
-                "pre_bounce_legal_paddle_hit_count": 0,
-                "post_bounce_legal_paddle_hit_count": paddle_hits,
-                "opening_volley_count": 0,
-                "post_bounce_completed_return_count": returns,
-                "one_bounce_recovery_count": int(self._step >= 2),
-                "one_bounce_return_count": int(self._step >= 3),
-                "style_violation_reason": None,
-                "rew_wall": float(returns),
-                "rew_paddle": 0.0,
-                "rew_shaping": 0.0,
-                "rew_oob": 0.0,
-                "rew_double_bounce": 0.0,
-                "rew_stall": 0.0,
-                "rew_style_violation": 0.0,
-                "rew_recoverable_bounce": 0.0,
-                "rew_early_touch": 0.0,
-                "rew_weak_return": 0.0,
-                "rew_first_hit": 0.0,
-                "term_oob": False,
-                "term_double_bounce": False,
-                "term_stall": False,
-                "term_style_violation": False,
-                "term_timeout": truncated,
-                "term_nonfinite": False,
-            }
-            return np.zeros(2, dtype=np.float32), float(returns), False, truncated, info
-
-    class ZeroModel:
-        @staticmethod
-        def predict(_observation, *, deterministic):
-            assert deterministic is True
-            return np.zeros(1, dtype=np.float32), None
-
-    env = ScriptedEnv(3, instances)
-    try:
-        row = _rollout_wall_ball_seed(
-            env,
-            ZeroModel(),
-            lambda obs: obs,
-            seed=9,
-            episode_len=3,
-            deterministic=True,
-        )
-    finally:
-        env.close()
-
-    assert row["floor_bounce_total"] == 1
-    assert row["post_floor_bounce_paddle_recoveries"] == 1
-    assert row["post_floor_bounce_completed_returns"] == 1
-    assert row["unrecovered_floor_bounces"] == 0
-    assert row["legal_paddle_hit_count"] == 1
-    assert row["pre_bounce_legal_paddle_hit_count"] == 0
-    assert row["post_bounce_legal_paddle_hit_count"] == 1
-    assert row["opening_volley_count"] == 0
-    assert row["post_bounce_completed_return_count"] == 1
-    assert row["one_bounce_recovery_count"] == 1
-    assert row["one_bounce_return_count"] == 1
-
-
-def _write_wall_ball_best_artifacts(tmp_path, *, timestep=123):
+def _write_best_artifacts(tmp_path, *, timestep=123):
     (tmp_path / "config.json").write_text(
         json.dumps(
             {
                 "env": {
-                    "class": "WallBallEnv",
-                    "constructor_kwargs": {
-                        "episode_len": 750,
-                        "min_force": 20.0,
-                        "paddle_x_target_range": [-3.2, -2.2],
-                    },
+                    "class": "BallBounceEnv",
+                    "constructor_kwargs": {"episode_len": 750},
                 },
                 "seed_plan": {
                     "trainer": 0,
@@ -967,188 +578,38 @@ def _write_wall_ball_best_artifacts(tmp_path, *, timestep=123):
     )
 
 
-def test_evaluate_best_wall_ball_writes_drive_ready_metrics(tmp_path, monkeypatch):
-    from stable_baselines3.common.vec_env import VecNormalize
+def test_the_saved_normalizer_must_match_the_recorded_settings(tmp_path):
+    from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
-    from courtside_dynamics.training import algos
+    from courtside_dynamics.envs import BallBalanceEnv
 
-    _write_wall_ball_best_artifacts(tmp_path)
-    instances: list[_FakeWallBallEnv] = []
-    model = _FakeModel()
+    path = tmp_path / "best_vec_normalize.pkl"
+    venv = VecNormalize(DummyVecEnv([BallBalanceEnv]), clip_obs=5.0)
+    venv.save(str(path))
+    venv.close()
 
-    class WallBallEnv(_FakeWallBallEnv):
-        """Retain the recorded task name in this lightweight test double."""
-
-    class FakeAlgo:
-        @staticmethod
-        def load(path, *, device):
-            assert path.endswith("best_model.zip")
-            assert device == "cpu"
-            return model
-
-    class FakeNormalizer:
-        observation_space = model.observation_space
-        training = True
-        norm_reward = True
-        norm_obs = True
-        clip_obs = 10.0
-        normalize_obs_excluded_indices = ()
-
-        @staticmethod
-        def normalize_obs(obs):
-            return np.asarray(obs) + 10.0
-
-    monkeypatch.setattr(algos, "resolve_algo", lambda _name: FakeAlgo)
-    monkeypatch.setattr(
-        VecNormalize,
-        "load",
-        staticmethod(lambda _path, _venv: FakeNormalizer()),
-    )
-
-    payload = evaluate_best_wall_ball(
-        tmp_path,
-        lambda: WallBallEnv(3, instances),
-        episode_len=3,
-        seeds=(101, 102),
-    )
-
-    assert payload["policy"]["best_model_meta"]["timestep"] == 123
-    assert payload["policy"]["pair_verification"] == (
-        "verified_by_best_model_meta_sha256"
-    )
-    assert payload["environment"]["verification"] == (
-        "verified_against_training_constructor"
-    )
-    assert payload["metrics"]["completed_returns"]["mean"] == 3.0
-    assert payload["schema_version"] == 3
-    assert payload["contact_sequence_diagnostics"] == {
-        "legal_hit_total": 6,
-        "pre_bounce_legal_hit_total": 6,
-        "post_bounce_legal_hit_total": 0,
-        "post_bounce_legal_hit_rate": 0.0,
-        "opening_volley_total": 2,
-        "episodes_with_opening_volley": 2,
-        "opening_volley_episode_rate": 1.0,
-        "completed_return_total": 6,
-        "post_bounce_completed_return_total": 0,
-        "post_bounce_completed_return_rate": 0.0,
-    }
-    assert payload["evaluation"]["return_survival_thresholds"] == [1, 2, 3, 5]
-    assert payload["return_survival_curve"]["5"] == {
-        "count": 0,
-        "rate": 0.0,
-    }
-    assert payload["terminations"]["timeout"] == {"count": 2, "rate": 1.0}
-    assert payload["terminations"]["double_bounce"] == {
-        "count": 0,
-        "rate": 0.0,
-    }
-    assert payload["step_survival"]["3"] == {"count": 2, "rate": 1.0}
-    assert model.deterministic_values == [True] * 6
-    assert any(instance.reset_seeds == [101, 102] for instance in instances)
-    assert all(instance.closed for instance in instances)
-
-    # The registry places the long-horizon outputs under reports/.
-    summary_path = tmp_path / RUN_LAYOUT["best_long_eval"]
-    episodes_path = tmp_path / RUN_LAYOUT["best_long_eval_episodes"]
-    assert json.loads(summary_path.read_text()) == payload
-    with episodes_path.open(newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    assert {row["evaluation_id"] for row in rows} == {payload["evaluation_id"]}
-    assert payload["outputs"]["episodes_csv"]["sha256"]
-    assert [int(row["seed"]) for row in rows] == [101, 102]
-    assert [int(row["completed_returns"]) for row in rows] == [3, 3]
-
-
-def test_evaluate_best_wall_ball_requires_task_selected_artifacts(tmp_path):
-    _write_wall_ball_best_artifacts(tmp_path)
-    (tmp_path / "best_vec_normalize.pkl").unlink()
-
-    try:
-        evaluate_best_wall_ball(
-            tmp_path,
-            lambda: None,
-            episode_len=3,
-            seeds=(1,),
+    def load(**changes):
+        recorded = {"normalize_obs": True, "clip_obs": 5.0, **changes}
+        checkpoint = SimpleNamespace(
+            normalizer=path, config={"train_config": recorded}
         )
-    except (FileNotFoundError, ValueError) as exc:
-        assert "best_vec_normalize.pkl" in str(exc)
-    else:
-        raise AssertionError("missing paired normalizer did not fail")
+        return _load_vec_normalizer(checkpoint, BallBalanceEnv)
+
+    assert load().training is False
+    for changes, setting in (
+        ({"normalize_obs": False}, "norm_obs"),
+        ({"clip_obs": 10.0}, "clip_obs"),
+        ({"normalize_obs_excluded_indices": [0]}, "excluded observation"),
+    ):
+        with pytest.raises(ValueError, match=setting):
+            load(**changes)
 
 
-def test_evaluate_best_wall_ball_rejects_hash_mismatched_pair(tmp_path):
-    _write_wall_ball_best_artifacts(tmp_path)
-    (tmp_path / "best_vec_normalize.pkl").write_bytes(b"stale-normalizer")
-
-    try:
-        evaluate_best_wall_ball(
-            tmp_path,
-            lambda: None,
-            episode_len=3,
-            seeds=(1,),
-        )
-    except ValueError as exc:
-        assert "best_vec_normalize.pkl" in str(exc)
-    else:
-        raise AssertionError("hash-mismatched model/normalizer pair did not fail")
-
-
-@pytest.mark.parametrize(
-    ("offset", "source"),
-    [
-        (0, "train_workers"), (1, "train_workers"), (2, "reward_and_closing_worker"),
-        (3, "info_workers"), (4, "video"), (5, "final_info_worker"),
-    ],
-)
-def test_wall_ball_audit_refuses_a_worker_seed(tmp_path, offset, source):
-    from dataclasses import asdict
-
-    from courtside_dynamics.training.train import TrainConfig, resolve_seed_plan
-
-    _write_wall_ball_best_artifacts(tmp_path)
-    path = tmp_path / "config.json"
-    config = json.loads(path.read_text())
-    cfg = TrainConfig(
-        env_fn=lambda: None, seed=10_000 - offset, n_envs=2, headline_key="bounce_count",
-        record_video=True, video_freq=10, final_info_eval=True,
-    )
-    config["seed_plan"] = asdict(resolve_seed_plan(cfg))
-    path.write_text(json.dumps(config))
-    with pytest.raises(ValueError, match=source):
-        evaluate_best_wall_ball(tmp_path, lambda: None, seeds=(10_000,))
-
-
-def test_evaluate_best_wall_ball_refuses_seeds_the_paired_selection_replayed(
-    tmp_path,
-):
-    """The audit checks the actual selection and confirmation batches."""
-    from courtside_dynamics.notebook_utils import (
-        _audit_seed_overlap,
-    )
-
-    _write_wall_ball_best_artifacts(tmp_path)
-    config = json.loads((tmp_path / "config.json").read_text())
-    config["train_config"]["final_eval_episodes"] = 1000
-    plan = config["seed_plan"]
-    plan["info_episodes"] = 60
-    plan["streams"].update(eval_info=10_000, eval_info_confirmation=110_000)
-    (tmp_path / "config.json").write_text(json.dumps(config))
-
-    with pytest.raises(ValueError, match="not held out"):
-        evaluate_best_wall_ball(tmp_path, lambda: None, episode_len=3)
-    with pytest.raises(ValueError, match="eval_info_confirmation"):
-        evaluate_best_wall_ball(
-            tmp_path, lambda: None, episode_len=3, seeds=(110_059,)
-        )
-    # Seeds past every block, and any unpaired run, pass the guard.
-    assert _audit_seed_overlap(config, range(20_000, 20_050)) == []
-    assert _audit_seed_overlap(config, (10_060, 110_060)) == []
-    plan["streams"].update(eval_info=None, eval_info_confirmation=None)
-    assert _audit_seed_overlap(config, range(10_000, 10_050)) == []
-    del config["seed_plan"]
-    with pytest.raises(ValueError, match="seed_plan"):
-        _audit_seed_overlap(config, range(10_000, 10_050))
+def test_constructor_tuples_compare_equal_to_recorded_arrays():
+    runtime = {"box": (1.0, (2, 3)), "name": "a"}
+    recorded = json.loads(json.dumps(runtime))
+    assert _canonicalize_constructor_value(runtime) == recorded
+    assert _canonicalize_constructor_value(recorded) == recorded
 
 
 class TestResolveRunConfigFile:
@@ -1157,9 +618,9 @@ class TestResolveRunConfigFile:
 
         root = tmp_path / "configs"
         path = resolve_run_config_file(
-            "WallBallBaseline", local_root=str(root)
+            "PaddleTennis", local_root=str(root)
         )
-        assert path == root / "wall_ball_baseline.toml"
+        assert path == root / "paddle_tennis.toml"
         assert path.exists()
         assert "created from packaged starter" in capsys.readouterr().out
 
@@ -1167,7 +628,7 @@ class TestResolveRunConfigFile:
         # after the user edits it (their experiment file wins).
         path.write_text("[train]\nn_envs = 2\n", encoding="utf-8")
         again = resolve_run_config_file(
-            "WallBallBaseline", local_root=str(root)
+            "PaddleTennis", local_root=str(root)
         )
         assert again == path
         assert path.read_text(encoding="utf-8") == "[train]\nn_envs = 2\n"
@@ -1253,7 +714,7 @@ class TestResolveRunConfigFile:
 
         # No /content/drive in test environments: must fall back loudly.
         path = resolve_run_config_file(
-            "WallBallBaseline",
+            "PaddleTennis",
             use_drive=True,
             local_root=str(tmp_path / "cfg"),
         )
@@ -1889,7 +1350,7 @@ def test_campaign_leg_resume_point_scores_only_what_the_scorer_accepts(
                 "wrong_env",
                 config={
                     "train_config": {"algo": "SAC", "normalize_obs": True},
-                    "evaluation_env": {"class": "WallBallEnv"},
+                    "evaluation_env": {"class": "BallBounceEnv"},
                 },
             ),
             "train",
@@ -2292,7 +1753,7 @@ def test_score_paddle_stage_requires_finished_paddle_run(tmp_path):
     with pytest.raises(FileNotFoundError, match="best model"):
         score_paddle_stage(tmp_path, bars=bars)
 
-    _write_wall_ball_best_artifacts(tmp_path)
+    _write_best_artifacts(tmp_path)
     with pytest.raises(ValueError, match="PaddleTennisEnv"):
         score_paddle_stage(tmp_path, bars=bars)
     config_file = tmp_path / "config.json"
@@ -2369,9 +1830,9 @@ def _write_paddle_best_pair(run_dir, *, normalizer_bytes=b"pkl", meta=True):
 
 def test_score_paddle_stage_refuses_a_mismatched_pair(tmp_path, monkeypatch):
     """The 2026-10-05 review's 5b #10: the gate loaded model + normalizer
-    without the sha256 pairing check evaluate_best_wall_ball performs.
-    A normalizer the selection record does not vouch for is refused
-    before any policy loads or any report is written."""
+    without the sha256 pairing check. A normalizer the selection record
+    does not vouch for is refused before any policy loads or any report
+    is written."""
     from courtside_dynamics.training import algos
 
     def must_not_load(*args, **kwargs):
@@ -2837,7 +2298,7 @@ def test_validate_run_config_against_plan_lists_every_mismatch(tmp_path):
                 "seed": 1,
                 "total_timesteps": 3_000_000,
                 "n_envs": 4,  # matches: not reported
-                "env_class": "WallBallEnv",
+                "env_class": "BallBounceEnv",
                 "env_kwargs": {
                     "contact_reward_scale": 0.5,
                     "hold_reward_scale": 0.25,
@@ -2851,7 +2312,7 @@ def test_validate_run_config_against_plan_lists_every_mismatch(tmp_path):
     assert "train_config.seed: expected 1" in message
     assert "config.json records 0" in message
     assert "train_config.total_timesteps: expected 3000000" in message
-    assert "env.class: expected 'WallBallEnv'" in message
+    assert "env.class: expected 'BallBounceEnv'" in message
     assert "env kwarg 'contact_reward_scale': expected 0.5" in message
     assert (
         "env kwarg 'hold_reward_scale': expected 0.25, config.json records "

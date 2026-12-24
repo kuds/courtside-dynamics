@@ -1,5 +1,8 @@
 # Design sketch: PaddleTennis — 1v1 rally play on the full court
 
+> P5 (champion transfer) closed with WallBall on 2026-12-24, without a result
+> for the champions. The text below still calls it open.
+
 Status: **Adopted — phase-P1 environment shipped**, 2026-08-02
 (originally proposed the same day against v0.25.0). The probe battery
 ran first, per doctrine: P0–P4 froze the geometry, reference band,

@@ -81,7 +81,6 @@ from courtside_dynamics.envs import (
     BallBounceEnv,
     CourtSide,
     PaddleTennisEnv,
-    WallBallEnv,
 )
 from courtside_dynamics.envs._paddle_court import (
     scripted_ground_opponent,
@@ -92,8 +91,6 @@ from courtside_dynamics.envs.paddle_tennis import IneligibleDrill, is_drill_appr
 from courtside_dynamics.recipes import RECIPES
 from courtside_dynamics.scripted_policies import (
     ball_bounce_oracle_action,
-    wall_ball_baseline_oracle_action,
-    wall_ball_oracle_action,
 )
 from courtside_dynamics.task_identity import task_identity
 
@@ -298,59 +295,6 @@ class StreamStep:
 Policy = Callable[[np.ndarray], np.ndarray]
 
 
-def _wall_ball_oracle(env: WallBallEnv) -> Policy:
-    """The scripted_policies oracle matching a WallBall env's geometry.
-
-    - A fenced full-workspace mapping (the depth-curriculum family:
-      GoalRally, TrueBaseline) plans inside the fence and inverts the
-      env's actual mapping, per ``wall_ball_baseline_oracle_action``'s
-      decoupling contract.
-    - An unfenced ``one_bounce`` lane (WallBallBaseline, Bootstrap) is
-      the baseline oracle's calibration case: lane == mapping.
-    - Anything else is the legacy open/volley paddle, driven by
-      ``wall_ball_oracle_action`` on the env's live pivot and range.
-    """
-    home = float(env.paddle_home_x)
-    # Resolved to a concrete world-space span at construction (None
-    # selects the frozen historical default there, never here).
-    target_range = env.paddle_x_target_range
-    assert target_range is not None
-    mapping = (float(target_range[0]), float(target_range[1]))
-    fence = env.paddle_x_fence
-    if fence is not None:
-        lane = (float(fence[0]), float(fence[1]))
-
-        def fenced(obs: np.ndarray) -> np.ndarray:
-            return wall_ball_baseline_oracle_action(
-                obs,
-                paddle_x_target_range=lane,
-                paddle_home_x=home,
-                action_mapping_range=(mapping[0], mapping[1]),
-                action_mapping_home=home,
-            )
-
-        return fenced
-    if env.rally_style == "one_bounce":
-
-        def lane_oracle(obs: np.ndarray) -> np.ndarray:
-            return wall_ball_baseline_oracle_action(
-                obs,
-                paddle_x_target_range=(mapping[0], mapping[1]),
-                paddle_home_x=home,
-            )
-
-        return lane_oracle
-
-    def legacy(obs: np.ndarray) -> np.ndarray:
-        return wall_ball_oracle_action(
-            obs,
-            paddle_home_x=home,
-            paddle_x_target_range=(mapping[0], mapping[1]),
-        )
-
-    return legacy
-
-
 def _oracle_policy(env: gymnasium.Env) -> Policy:
     """The env's scripted feasibility controller, applied to the policy obs.
 
@@ -367,8 +311,6 @@ def _oracle_policy(env: gymnasium.Env) -> Policy:
         return scripted_lead_charge_opponent
     if isinstance(base, BallBounceEnv):
         return ball_bounce_oracle_action
-    if isinstance(base, WallBallEnv):
-        return _wall_ball_oracle(base)
     raise ValueError(f"no scripted oracle for {type(base).__name__}")
 
 
@@ -1230,24 +1172,6 @@ def _cases(*, seeds: tuple[int, ...], steps: int, humanoid_steps: int) -> tuple[
                 reset="seed_once",
             )
             for policy in ("random", "oracle")
-        ),
-        *(
-            StreamCase(
-                name=f"wall_ball_true_baseline/{policy}",
-                recipe="WallBallTrueBaseline",
-                policy=policy,
-                seeds=seeds,
-                steps=steps,
-            )
-            for policy in ("random", "oracle")
-        ),
-        StreamCase(
-            name="wall_ball_true_baseline/oracle_seed_once",
-            recipe="WallBallTrueBaseline",
-            policy="oracle",
-            seeds=seeds,
-            steps=steps,
-            reset="seed_once",
         ),
         *(
             StreamCase(

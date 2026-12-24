@@ -65,6 +65,9 @@ independent runs. The experiment does not select a new default.
 
 ## Reproduction
 
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
+
 Use a clean checkout with the training dependencies and the original
 evaluation software versions. From the repository root use the extracted
 `study` directory from `paddle-phase5e.zip` or the earlier `paddle-phase5d.zip`.

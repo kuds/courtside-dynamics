@@ -61,9 +61,10 @@ counting them would give about 48%. The test ran on seeds
 
 ## Plan
 
-- **View.** `PlainViewEnv` in
-  `src/courtside_dynamics/envs/_paddle_plain_view.py` sets the ten values to
-  0 for the policy. Among the values that stay are the three that the rules
+- **View.** `PlainViewEnv`, in
+  `src/courtside_dynamics/envs/_paddle_plain_view.py` at the same commits as
+  the tool, sets the ten values to 0 for the policy.
+  Among the values that stay are the three that the rules
   need: whether the ball is the policy's to return, whether it is on its
   side, and how often it has bounced. The scripted player uses only these
   three besides the physics. The time left and the contacts of the policy's
@@ -119,7 +120,8 @@ tell the difference. If `plain` helps, it does not say which of the ten
 values was in the way. Who served and the rally count are the first
 candidates. The count is also not scaled and grows with the rally.
 
-`tools/paddle_plain_view.py` runs, scores and reports the jobs.
+`tools/paddle_plain_view.py` ran, scored and reported the jobs.
+[Reproduce](#reproduce) names the commits that have it.
 
 **Changed before the first run.** The first version of this plan, at
 `b552529`, decided by rally returns. A review pointed out that they skip the

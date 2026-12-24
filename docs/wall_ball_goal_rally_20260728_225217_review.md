@@ -1,5 +1,9 @@
 # WallBallGoalRally 20260728_225217 review — the campaign goal is met
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version. To play this run's policy, check out `5f38c82`,
+> which trained it.
+
 Status: review snapshot of run `WallBallGoalRally/sac/20260728_225217`
 (v0.24.0, git `5f38c82`, seed 0, one L4, launched 2026-07-28 22:52 UTC,
 early-stopped cleanly at 1,825,000 of 6,000,000 steps after ~6.6 h,

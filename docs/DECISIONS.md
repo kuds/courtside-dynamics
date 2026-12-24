@@ -16,8 +16,10 @@ remembering, it goes here.
 - The deep source material lives in the review snapshots under `docs/` (see
   [`docs/README.md`](README.md)); this file distills their durable conclusions.
   Per-release migration notes live in the root [`CHANGELOG.md`](../CHANGELOG.md).
-- **Status caveat:** WallBall entries were tracked through implementation
-  (0.9.0 → 0.13.0) and their statuses are current. The humanoid-tennis entries
+- **Status caveat:** WallBall's code left on 2026-12-24 (see
+  [its section](#wallball--reward-curriculum--geometry)). An entry in any
+  section that names its gate, ladder, schedules or audit describes commit
+  `dfe644a` or earlier. The humanoid-tennis entries
   are from the v0.7.0 review; spot-checks against the current tree are noted
   inline, but they have **not** been fully re-audited — treat "open" there as
   "open as of 0.7.0, not since disproven."
@@ -141,11 +143,10 @@ interval 0.93 to 1.03). The mark is 0.9.
 **What it retires.** Policies, normalization statistics, demonstrations and
 drill libraries of `paddle-tennis-ground/2` and of the three trials are
 refused. `paddle-npoint@v5` and `paddle-shaped@v5` replace the v4 protocols.
-The commands of the closed studies that play or train the old task refuse to
-run, but their published tables can still be recounted. Commit `a614266`
-has the old task. It is the one for the tag `paddle-tennis-ground-2-final`,
-which was not on GitHub yet when this was written. Commit `3adaa85` has the
-trial controls.
+The code of the closed studies is no longer in `main`. Their published tables
+can be recounted at commit `dfe644a`. Commit `a614266` has the old task. It is
+the one for the tag `paddle-tennis-ground-2-final`, which was not on GitHub yet
+when this was written. Commit `3adaa85` has the trial controls.
 
 **What stays.** The observation has the same 48 values, names and units, so
 its version stays `paddle-world-spin/2`. The
@@ -623,6 +624,35 @@ Source: [`wall_ball_baseline_review.md`](wall_ball_baseline_review.md) (runs fro
 2026-07-14, reviewed at `cdb17d4`/v0.9.0, with addenda through the 0.11.0
 package). See also `CHANGELOG.md` 0.9.0 → 0.13.0. Depth-campaign entries
 below distill [`wall_ball_rally_diagnosis_20260728_review.md`](wall_ball_rally_diagnosis_20260728_review.md).
+
+### WallBall leaves the code, its record stays — *implemented (unreleased, 2026-12-24)*
+
+The campaign met its goal on two of three seeds and closed on 2026-08-02. The
+one later use was the P5 transfer probe for PaddleTennis. It has no result for
+the champions and closes too. But the performance gate, ladder certification and
+attribute schedules of WallBall still had 2,161 lines of their own, with more
+code in the trainer, and every change had to keep them working. Commit `dfe644a`
+has the last version of all of it. The entries below and the pages they link to
+stay as the record.
+
+- **One small check stays in place of the code.** `refuse_closed` in
+  `task_identity.py` names the commit when somebody asks for a WallBall recipe
+  or wants to play, score or continue one of its runs. Without it the
+  same request ends in a missing name or a mismatch of versions.
+- **Reading needs no WallBall code.** The run index, the summary and the plots
+  work on old runs as before. `verify` and `seal` need a run record. No published
+  WallBall run has one, because run records are newer (2026-10-17).
+- **A policy needs the commit that trained it.** `dfe644a` refuses the policies
+  of the goal-rally and true-baseline runs (2026-07-28 to 2026-08-01) too,
+  because the ball's spin has changed since. Use `5f38c82` for the goal rally,
+  `877ca53` for seed 0 of the true baseline and `f8886e2` for seed 1. The run
+  index has them.
+- **`config.json` lost three fields:** `env_attr_schedules`, `performance_gate`
+  and `ladder_certification`. They were empty in every recipe that stays. This
+  changes the checksum of the study kit's setup, but not the setup. With the
+  three empty fields put back, the old checksum comes out again.
+- **No golden value was recorded again.** The entries of WallBall and the three
+  empty fields were deleted from the golden files, and nothing else changed.
 
 ### PaddleTennis P0–P2: premise measured, court scaled to paddle physics, loft is the frontier — *probe result (2026-08-02)*
 The pivot's premise is now a measurement, not an argument: on a
@@ -1942,7 +1972,7 @@ text only.
   against `$HOME` and then mirrored into a literal `./~/Drive/run` on
   local disk, reported as a success.
 - **A mirror deletes only what it wrote.** `sync_run_dir`, the public
-  manual re-sync the error message and notebook section 9d call,
+  manual re-sync the error message and notebook section 9c call,
   deleted every destination file the source lacked: one slip in the
   path (the Drive root) wiped unrelated files silently. A pass now
   overwrites or removes only files it can prove are this run's: copied
@@ -3289,10 +3319,10 @@ without a GPU).
 
 ## Use one set of calibrated paddle controls
 
-WallBall delegates target calibration, fence handling and damping to
-`PaddleInterface`. The two-sided probe and PaddleTennis share action
-application, court transforms and physical observation construction.
-Each game still owns its rules and reward settlement.
+The two-sided probe and PaddleTennis share action application, court
+transforms and physical observation construction. Each game still owns its
+rules and reward settlement. WallBall also used `PaddleInterface`, for its
+fence, movable home and damping. Those parts left with it.
 
 The refactor [66738e8](https://github.com/kuds/courtside-dynamics/tree/66738e89cde294a9d11d448ee449e9bb2da9754b)
 passed `tools/verify_refactor.py` against the

@@ -106,6 +106,9 @@ record the point outcomes, first changed steps and action counts.
 The [full report](paddle_swing_evidence/report.json) includes per-role
 differences, paired resampling intervals and hit transitions.
 
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
+
 Run the following from the repository root to verify the file digests
 and recompute the report without inference. To check the physical
 approaches again, use the [simulation instructions](paddle_swing.md#reproduction)

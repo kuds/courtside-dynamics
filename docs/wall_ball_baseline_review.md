@@ -1,5 +1,8 @@
 # WallBall Baseline Experiment Review
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version.
+
 Review of the two `WallBallBaseline` SAC runs uploaded to Google Drive on
 2026-07-14 (`WallBallBaseline/sac/20260714_050506` and
 `.../20260714_211111`), cross-referenced against the environment, recipe,

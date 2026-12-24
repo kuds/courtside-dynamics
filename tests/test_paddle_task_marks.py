@@ -59,8 +59,10 @@ def test_the_physics_step_is_part_of_the_task():
 
 def test_both_paddles_reach_one_metre_behind_the_baseline(env):
     for side in CourtSide:
-        world = env._paddles[side].physical_world_range
-        near, far = sorted(abs(x) for x in world)
+        slide = env.data.joint(f"player_{side.label}_slide_x").qpos[0]
+        origin = env._paddles[side].world_x(env.data) - slide
+        ends = env.model.actuator(f"player_{side.label}_target_x").ctrlrange
+        near, far = sorted(abs(origin + ends))
         assert (near, far) == pytest.approx((0.1, env._rules.court.half_length + 1.0))
 
 
@@ -97,6 +99,11 @@ def test_the_limit_only_holds_back_a_forward_target(env, side, x):
 
 def test_top_forward_speed(env):
     assert marks.top_speed(env) == pytest.approx(FORWARD_LIMIT, abs=0.1)
+
+
+def test_holding_full_forward_still_returns_a_serve(env, monkeypatch):
+    monkeypatch.setattr(marks, "SERVES", 2)
+    assert [marks.full_forward(env, server) for server in "ba"] == [2, 2]
 
 
 def test_the_bounce_does_not_depend_on_its_timing(env):
