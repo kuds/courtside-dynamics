@@ -24,8 +24,7 @@ Registered protocols (:func:`get_protocol`):
     alternating first serves and no training aids. Select on the k>=2
     headline, success rate and task reward. Confirm on the block 100,000
     seeds later. Versions 2 to 4 scored earlier versions of the task, so
-    their policies require their producing revision. The studies that
-    used version 4 read its values from ``experiments.paddle_ground2``.
+    their policies require their producing revision.
 ``paddle-shaped@v5``
     A control for the same task with contact and reach shaping enabled.
     These escrows are absent from the observations. Under the same policy

@@ -6,8 +6,8 @@ plays both sides, on seeds that only this tool uses.
 Usage::
 
     export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-    python tools/paddle_task_marks.py run marks.json
-    python tools/paddle_task_marks.py report docs/paddle_task_marks.json marks.json
+    python -m tools.paddle_task_marks run marks.json
+    python -m tools.paddle_task_marks report docs/paddle_task_marks.json marks.json
 
 ``run`` measures the current task in about two minutes. ``report`` prints a
 table and says which marks each task misses. docs/paddle_task_marks.json has
@@ -34,11 +34,7 @@ from courtside_dynamics.envs.paddle_tennis import PaddleTennisEnv
 from courtside_dynamics.envs.tennis_rules import CourtSide, RallyStateMachine
 from courtside_dynamics.experiments import records
 from courtside_dynamics.seed_ledger import PASS_MARKS
-
-try:
-    from tools import paddle_reach_comparison as reach
-except ModuleNotFoundError:  # invoked via python tools/paddle_task_marks.py
-    import paddle_reach_comparison as reach  # type: ignore[no-redef]
+from studies import _kit as kit
 
 CURRENT, TODAY = "current", "today"
 TOP_SPEED = {"limit": 4.75, "speed": 5.0, CURRENT: FORWARD_LIMIT}
@@ -159,8 +155,7 @@ def rebounds(env: PaddleTennisEnv) -> list[list[float]]:
 
 def measure() -> dict[str, Any]:
     task = PaddleTennisEnv
-    scored = reach.score(task.scripted_player, PASS_MARKS)
-    rates = reach.rates(scored)
+    rates = kit.rates(kit.pool(kit.score(task.scripted_player, PASS_MARKS)))
     with task(points_per_episode=1) as env:
         kept = np.array(rebounds(env))
         row = {

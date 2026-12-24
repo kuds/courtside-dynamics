@@ -12,6 +12,20 @@ statistics with their producing revision. Follow the
 [spin migration](docs/paddle_tennis_world_spin.md) before transferring
 policies. Rebuild normalization statistics on the new task.
 
+- **Removed: the code of the finished PaddleTennis studies.** Commit
+  `dfe644a` has all of it. Every page and every evidence file stays. The
+  tables of the closed studies can be counted again at that commit. To play
+  or train a study, check out the commit that its page names.
+  - 23 study modules in `courtside_dynamics.experiments`, eight study tools,
+    `tools/paddle_control_check.py`, `envs/_paddle_plain_view.py` and their
+    tests. The forward-limit study stays as the example for the kit.
+  - Options that only these studies used: `train_worker_wrapper` and
+    `closing_eval_callback` of `train()`, `point_limit` of `run_episode()`
+    and `EpisodeTrace.first_hit_observation`.
+  - The six policies of [the plain-view study](docs/paddle_plain_view.md) now
+    need an old commit, because their environment is gone.
+  - `tools/paddle_task_marks.py` gives the same numbers as before, but runs as
+    `python -m tools.paddle_task_marks`.
 - **One PPO setup and one kit for PaddleTennis studies.**
   `run_configs/paddle_tennis_ppo.toml`, named `paddle-ppo/1`, has the
   settings of the constant-rate runs in

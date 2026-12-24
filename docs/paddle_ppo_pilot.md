@@ -7,6 +7,11 @@ on new runs. Historical scores are descriptive only.
 
 ## Freeze and benchmark
 
+The code of this study is no longer in `main`. To start a new study with the
+commands below, check out commit `a614266`. To audit the original one, use
+commit `cdb9eda`, which produced it. No other version of the code passes the
+check against its plan.
+
 Install the training dependencies with `python -m pip install '.[train]'`
 or use the corresponding editable checkout. Use one new directory for this
 experiment. Keep its contents together, including failed attempts.

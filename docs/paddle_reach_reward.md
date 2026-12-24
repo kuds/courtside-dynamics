@@ -83,7 +83,8 @@ ball on incoming serves more often than `bounce`?
   observation, so a policy cannot fully predict this pay. The current
   escrow is also hidden from it.
 
-`tools/paddle_reach_comparison.py` runs, scores and reports the jobs.
+`tools/paddle_reach_comparison.py` ran, scored and reported the jobs.
+[Reproduce](#reproduce) names the commits that have it.
 
 ## Results
 

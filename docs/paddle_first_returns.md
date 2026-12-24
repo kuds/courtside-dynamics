@@ -57,6 +57,9 @@ They do not establish a cause. The face was fixed at 10° for all players.
 
 ## Reproduce the comparison
 
+`main` has a newer version of the task and gives other numbers. For the
+commands below, check out commit `a614266`.
+
 Use the training dependencies and the extracted Phase 4 pilot archive.
 The CLI checks the saved policy and observation statistics. Omit `--json`
 for a text summary.

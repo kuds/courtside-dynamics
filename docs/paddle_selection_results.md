@@ -119,6 +119,9 @@ There were 36 distinct confirmation batches and eight fresh batches,
 each of 30 episodes. No new PPO training ran. The protected holdout
 remains sealed.
 
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
+
 From the repository root with the training dependencies installed, run
 the following to replay the choices and recompute the paired results
 without loading a model.

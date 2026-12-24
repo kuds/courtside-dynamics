@@ -19,6 +19,7 @@ from courtside_dynamics.seed_ledger import LIMIT_RUNS
 from courtside_dynamics.training.algos import CheckpointPolicy
 from courtside_dynamics.training.train import resolve_seed_plan
 from studies import _kit as kit
+from studies import limit_runs
 
 STUDIES = [
     importlib.import_module(f"studies.{path.stem}")
@@ -352,7 +353,7 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     policy = CheckpointPolicy(records.resolve_checkpoint(final), TrialEnv, algo="PPO")
     assert saved["scores"]["384"] == kit.score(policy, study.score_seeds)
     for seen in np.random.default_rng(0).normal(size=(5, 48)):
-        assert kit.Watched(policy)(seen) == pytest.approx(policy(seen), abs=1e-5)
+        np.testing.assert_array_equal(kit.Watched(policy)(seen), policy(seen))
 
     # Scoring was killed. Only the study that trained this folder may go on.
     (folder / "score.json").unlink()
@@ -443,11 +444,12 @@ def test_the_log_gives_the_real_noise_and_each_thirds_updates(tmp_path):
         "time/total_timesteps,train/action_std,train/std,"
         "train/approx_kl,train/clip_fraction\n"
         "100,,,,\n200,0.9,9,0.1,0.2\n300,0.5,9,0.3,0.4\n400,0.2,9,0.5,0.6\n"
+        "500,0.2,9,0.7,0.8\n"
     )
     config = SimpleNamespace(log_dir=tmp_path, action_noise_floor=0.2)
-    assert kit.logged(config, (250, 400)) == {
-        "noise": {"250": 0.5, "400": 0.2, "first_at_floor": 400},
-        "updates": {"approx_kl": [0.1, 0.3, 0.5], "clip_fraction": [0.2, 0.4, 0.6]},
+    assert kit.logged(config, (250, 300, 500)) == {
+        "noise": {"250": 0.5, "300": 0.5, "500": 0.2, "first_at_floor": 400},
+        "updates": {"approx_kl": [0.2, 0.5, 0.7], "clip_fraction": [0.3, 0.6, 0.8]},
     }
 
 
@@ -531,3 +533,28 @@ def test_returned_balls_are_counted_in_whole_shots():
     for returns, landed in ((1.17, 0.0), (1.18, 0.01)):
         scored = {"episodes": [row | {"returns": returns}], "pooled": 100}
         assert kit.rates(scored)["returned"] == landed
+
+
+def test_the_falling_arm_lowers_the_learning_rate_and_nothing_else(tmp_path):
+    study = limit_runs.STUDY
+    constant, falling = (study.config(f"{arm}-3", tmp_path) for arm in study.arms)
+    rate = falling.model_kwargs["learning_rate"]
+    assert [rate(left) for left in (1.0, 0.5, 0.0)] == [3e-4, 1.5e-4, 0.0]
+    recorded = [kit.settings(config)["train_config"] for config in (constant, falling)]
+    rates = [config["model_kwargs"].pop("learning_rate") for config in recorded]
+    assert rates[0] == 3e-4
+    # The run record names the schedule.
+    assert "LinearSchedule(start=0.0003, end=0.0" in json.dumps(rates[1])
+    assert recorded[0] == recorded[1]
+
+
+@pytest.mark.parametrize(
+    ("shares", "expected"),
+    [
+        ([0.9] * 5, "INCOMPLETE"),
+        ([0.10] * 5 + [0.0], "RELIABLE"),
+        ([0.9] * 4 + [0.09, 0.09], "NOT RELIABLE"),
+    ],
+)
+def test_the_bar_of_the_limit_runs(shares, expected):
+    assert limit_runs.reliable(shares) == expected

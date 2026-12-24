@@ -72,8 +72,11 @@ of `paddle-tennis-ground/2` and on other training seeds, so a better result
 here does not say what helped. Both
 arms have the noise floor, so its effect stays unknown.
 
-`tools/paddle_limit_runs.py` runs, scores and reports the jobs. The scripted
-player plays the same 100 episodes, for comparison only.
+`tools/paddle_limit_runs.py` ran, scored and reported the jobs.
+[Reproduce](#reproduce) names the commits that have it.
+[`studies/limit_runs.py`](../studies/limit_runs.py) describes the same study
+with the study kit. The scripted player plays the same 100 episodes, for
+comparison only.
 
 ## Results
 

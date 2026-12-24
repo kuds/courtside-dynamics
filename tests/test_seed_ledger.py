@@ -118,6 +118,21 @@ def test_ledger_is_the_union_of_the_former_tool_tables():
     assert {(9030, 9099), (9148, 9167), (9168, 9187)} <= ledger
 
 
+def test_the_evaluation_seeds_of_the_paddle_studies_stay_reserved():
+    """The code of most of them is gone. Their seeds are used all the same."""
+    ledger = {(block.low, block.high) for block in RESERVED_BLOCKS}
+    for first, blocks, step, episodes in (
+        (60_000_000, 6, 100, 30),  # docs/paddle_ppo_pilot.md
+        (61_000_000, 2, 100, 30),  # docs/paddle_serves.md
+        (62_000_000, 4, 100, 30),  # docs/paddle_selection.md
+        (63_000_000, 1, 0, 240),  # docs/paddle_receiving.md
+        (64_000_000, 6, 1_000_000, 100),  # the reach reward to the pass marks
+        (83_000_000, 1, 0, 100),  # docs/paddle_limit_runs.md
+    ):
+        for low in (first + step * number for number in range(blocks)):
+            assert (low, low + episodes - 1) in ledger
+
+
 #: The design docs' seed-ledger sections that record scratch
 #: consumption, with the ranges each names that are NOT wholly held:
 #: the scratch bookings themselves (partly consumed) and the

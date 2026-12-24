@@ -58,6 +58,7 @@ class TestPaddleInterface:
         with WallBallEnv(**kwargs) as env:
             assert env.paddle_x_target_range == lane
             assert env._paddle.physical_world_range == pytest.approx((-8.2, 0.3))
+            assert env._paddle.reachable_world_range == pytest.approx(fence or lane)
             assert env.paddle_home_x == home
             assert env.paddle_x_fence == fence
             origin = -1.7
@@ -302,6 +303,21 @@ class TestPaddleCourtPrototype:
             PaddleCourtServe(start_distance_from_net=7.0)  # > 6.5 half
         with pytest.raises(ValueError, match="speed must remain positive"):
             PaddleCourtServe(speed=1.0, speed_noise=2.0)
+        with pytest.raises(ValueError, match="angle noise"):
+            PaddleCourtServe(lateral_noise_degrees=-1.0)
+
+    def test_a_straight_serve_changes_only_the_sideways_angle(self):
+        full, straight = PaddleCourtServe(), PaddleCourtServe(lateral_noise_degrees=0.0)
+        rngs = [np.random.default_rng(12700) for _ in range(2)]
+        for side in (CourtSide.A, CourtSide.B) * 12:
+            start, velocity = full.draw(side, rngs[0])
+            same_start, level = straight.draw(side, rngs[1])
+            np.testing.assert_array_equal(start, same_start)
+            assert velocity[1] != 0 and level[1] == 0
+            assert velocity[2] == level[2]
+            assert np.linalg.norm(velocity) == pytest.approx(np.linalg.norm(level))
+        # Both draw the same random numbers, so later feeds stay paired too.
+        assert rngs[0].bit_generator.state == rngs[1].bit_generator.state
 
 
 class TestP4MirroringIdentity:

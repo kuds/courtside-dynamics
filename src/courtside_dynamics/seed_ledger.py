@@ -57,7 +57,7 @@ LADDER_CALIBRATION = (30_000, 30_029)
 # docs/paddle_ppo_pilot.md. Each selected policy gets an independent block.
 PPO_FRESH_BLOCKS = tuple((s, s + 29) for s in range(60_000_000, 60_000_600, 100))
 
-# experiments.serve_training. Each matched pair shares one fresh block.
+# docs/paddle_serves.md. Each matched pair shares one fresh block.
 SERVE_FRESH_BLOCKS = ((61_000_000, 61_000_029), (61_000_100, 61_000_129))
 
 

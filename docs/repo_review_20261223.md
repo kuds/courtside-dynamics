@@ -22,6 +22,13 @@ and [`paddle_december_runs.md`](paddle_december_runs.md). Two points of section
 5 stay open. A run with the defaults of the recipe or the notebooks can still
 end early, and no rerun on another machine was tried.
 
+**Change 2 is done.** The forward-limit study stays in `studies/` as the
+example. The code of all other finished studies is at `dfe644a`. Two files went
+that this page does not name: `tools/paddle_control_check.py`, which imported
+two of the deleted modules and already refused the current task, and the
+environment of the plain-view study. The six policies of that study can now be
+played only at an old commit.
+
 Six reviewers each measured one part of the repository in scratch copies.
 Four more then attacked their claims, and one of the four carried out the
 removals together and ran the full test suite. Numbers come from commands run
@@ -335,6 +342,9 @@ one paired run, less than the difference between two runs of the same code.
      whether the drill goes, whether the old rule that lets volleys count goes,
      and whether to replace three `np.hypot` calls. The last one makes the
      digests equal on Ubuntu 26.04 too. None of the three was rehearsed.
+   - Added after change 2: whether the command-limit cost of PPO goes
+     (`action_bound_cost` and `action_bound_ramp_steps`). Only a deleted tool
+     set it, no weight passed its test, and the golden recipe file names it.
 
 **Left over from the overnight report.**
 

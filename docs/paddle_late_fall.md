@@ -114,8 +114,9 @@ decline, not a shown one.
 **Also reported, without a rule:** landed shots from returned balls, rally
 returns, second hits, the noise and `approx_kl`.
 
-`tools/paddle_late_fall.py` runs, scores and reports the jobs. The schedule
-is `HoldThenFall` in `src/courtside_dynamics/training/schedules.py`.
+`tools/paddle_late_fall.py` ran, scored and reported the jobs.
+[Reproduce](#reproduce) names the commits that have it. The schedule is
+`HoldThenFall` in `src/courtside_dynamics/training/schedules.py`.
 
 ## Results
 

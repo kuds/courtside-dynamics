@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from gymnasium import Env, spaces
+from gymnasium import spaces
 from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import (
     BaseCallback,
@@ -3812,19 +3812,8 @@ def _reset_policy_log_std(model: BaseAlgorithm) -> float:
     return float(log_std_init)
 
 
-def train(
-    cfg: TrainConfig,
-    *,
-    train_worker_wrapper: Callable[[Env], Env] | None = None,
-    closing_eval_callback: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
-) -> BaseAlgorithm:
+def train(cfg: TrainConfig) -> BaseAlgorithm:
     """Run an end-to-end training loop for one ``TrainConfig``.
-
-    Optional experiment hooks run only on the named streams. The worker
-    wrapper is applied once per training environment after the Monitor.
-    The closing callback receives SB3 evaluate_policy step locals and globals
-    on normal completion. Experiments supplying hooks must record their
-    settings alongside the run. Both are independent of checkpoint selection.
 
     Returns the trained model. Side effects: writes monitor logs,
     TensorBoard events, evaluation npz, video MP4s, ``best_model`` /
@@ -3905,8 +3894,6 @@ def train(
             warm_start_artifacts=warm_start_artifacts,
             monitor_info_keywords=monitor_info_keywords,
             seed_plan=seed_plan,
-            train_worker_wrapper=train_worker_wrapper,
-            closing_eval_callback=closing_eval_callback,
         )
     except BaseException as error:
         run.close(error)
@@ -3923,8 +3910,6 @@ def _train_in_log_dir(
     warm_start_artifacts: _WarmStartArtifacts | None,
     monitor_info_keywords: tuple[str, ...],
     seed_plan: SeedPlan,
-    train_worker_wrapper: Callable[[Env], Env] | None,
-    closing_eval_callback: Callable[[dict[str, Any], dict[str, Any]], None] | None,
 ) -> BaseAlgorithm:
     """``train()`` once ``config.json`` and the running record exist.
 
@@ -4001,7 +3986,6 @@ def _train_in_log_dir(
                 seed=seed_plan.trainer,
                 monitor_dir=artifact_path(cfg.log_dir, "monitor_dir"),
                 monitor_kwargs=train_monitor_kwargs,
-                wrapper_class=train_worker_wrapper,
                 vec_env_cls=DummyDtypeSubprocVecEnv,
             )
         else:
@@ -4011,7 +3995,6 @@ def _train_in_log_dir(
                 seed=seed_plan.trainer,
                 monitor_dir=artifact_path(cfg.log_dir, "monitor_dir"),
                 monitor_kwargs=train_monitor_kwargs,
-                wrapper_class=train_worker_wrapper,
             )
         opened_envs.append(train_env)
 
@@ -4891,7 +4874,6 @@ def _train_in_log_dir(
             closing_started = time.monotonic()
             mean_reward, std_reward = evaluate_policy(
                 model, eval_env, n_eval_episodes=cfg.n_eval_episodes,
-                callback=closing_eval_callback,
             )
             run.eval_clock.closing_seconds += time.monotonic() - closing_started
             mean_reward_value = (
