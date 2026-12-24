@@ -73,6 +73,12 @@ def test_importing_the_package_pins_mkl():
     assert numerics["pinned"] is True
 
 
+def test_the_weekly_ppo_check_runs_with_mkl_pinned():
+    """The tool imports the package before Stable-Baselines3 loads torch."""
+    numerics = _outputs(prelude="import tools.ppo_learning_probe")["numerics"]
+    assert numerics["pinned"] is True
+
+
 def test_an_empty_mkl_cbwr_counts_as_unset():
     """An exported but empty MKL_CBWR is no operator choice (MKL ignores
     it); the pin still applies."""

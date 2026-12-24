@@ -20,7 +20,8 @@ policies. Rebuild normalization statistics on the new task.
   configuration files without the key work as before. The recipe still trains
   SAC by default. `studies/_kit.py` runs, scores and reports a study, and
   `studies/limit_runs.py` gives the published report of the forward-limit
-  study. The kit refuses a run that does not use one CPU thread.
+  study. The kit refuses a run that does not use one CPU thread, and never
+  replaces published evidence.
   [How to add a study](docs/experiments.md#adding-a-paddletennis-study).
 - **Run records name the CPU threads.** `config.json` and
   `run_record.json` have a `cpu_threads` block: the number torch used,
@@ -35,7 +36,8 @@ policies. Rebuild normalization statistics on the new task.
 - **CI checks every Monday that PPO still learns BallBalance.** The new job
   runs `tools/ppo_learning_probe.py` on the weekly schedule and on request,
   never on a pull request. It trains for the full 1,000,000 steps, so a slow
-  runner takes longer instead of training less.
+  runner takes longer instead of training less. The tool now uses the same
+  pinned CPU numerics as every other run.
 - **The December studies have the commands and versions to repeat them.** The
   eight PaddleTennis study pages end with a "Reproduce" section.
   [`docs/paddle_december_runs.md`](docs/paddle_december_runs.md) lists all

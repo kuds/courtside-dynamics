@@ -1391,7 +1391,9 @@ def verify_run_dir(
                 f"{record_status!r}: the directory was never sealed -- a "
                 f"mirror pass that did not finish (re-run "
                 f"experiments.sync.sync_run_dir from the sealed local run "
-                f"directory), or a run that died while sealing itself"
+                f"directory), or a run that died while sealing itself. If "
+                f"experiments.seal was stopped while it closed this run, run "
+                f"the same seal command again"
             )
         else:
             cause = (
