@@ -1,9 +1,8 @@
 # WallBallDepthCurriculumAligned patience experiment — the stage-2 bar is unreachable
 
 > WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
-> the last version. To play the policy of the second run, check out
-> `89dbe61`, which trained it. The commit of the first run is not in the
-> history of `main`.
+> the last version. To play a policy, check out the commit that trained it:
+> `3fd9fb3` for the first run and `89dbe61` for the second.
 
 Status: review of the matched pair
 `WallBallDepthCurriculumAligned/sac/20260724_152530` (v0.19.0, git
