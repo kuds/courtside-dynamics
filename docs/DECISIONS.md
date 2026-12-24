@@ -116,11 +116,10 @@ interval 0.93 to 1.03). The mark is 0.9.
 **What it retires.** Policies, normalization statistics, demonstrations and
 drill libraries of `paddle-tennis-ground/2` and of the three trials are
 refused. `paddle-npoint@v5` and `paddle-shaped@v5` replace the v4 protocols.
-The commands of the closed studies that play or train the old task refuse to
-run, but their published tables can still be recounted. Commit `a614266`
-has the old task. It is the one for the tag `paddle-tennis-ground-2-final`,
-which was not on GitHub yet when this was written. Commit `3adaa85` has the
-trial controls.
+The code of the closed studies is no longer in `main`. Their published tables
+can be recounted at commit `dfe644a`. Commit `a614266` has the old task. It is
+the one for the tag `paddle-tennis-ground-2-final`, which was not on GitHub yet
+when this was written. Commit `3adaa85` has the trial controls.
 
 **What stays.** The observation has the same 48 values, names and units, so
 its version stays `paddle-world-spin/2`. The

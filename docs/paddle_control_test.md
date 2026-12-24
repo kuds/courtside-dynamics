@@ -103,8 +103,8 @@ that PPO ends up better.
   control of pace.
 
 The scripted player also plays these 100 episodes with each control, for
-comparison only. `tools/paddle_control_test.py` runs, scores and reports the
-jobs.
+comparison only. `tools/paddle_control_test.py` ran, scored and reported the
+jobs. [Reproduce](#reproduce) names the commits that have it.
 
 ## Results
 

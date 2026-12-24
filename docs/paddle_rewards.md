@@ -135,6 +135,9 @@ The audit compares physical observation sequences, counts returns from
 rule events and checks all nine reward terms at every step. The two
 complete runs produced identical `controls.json` files.
 
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
+
 From the repository root with the `train` extra installed, use a new
 output directory. Omit `--serve-study` on both commands to run the
 controls alone. For the full audit, point it at the extracted `study`

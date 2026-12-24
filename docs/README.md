@@ -16,6 +16,15 @@ mistaken for a point-in-time snapshot:
 - **Review snapshot** — an analysis pinned to a specific commit/date; not
   updated. Its durable conclusions are distilled into `DECISIONS.md`.
 
+**When a study is closed, its code leaves `main`.** Its page and its evidence
+stay, and the page names the commit for its commands. Commit `dfe644a` has the
+code of all studies up to December 2026. [`studies/`](../studies) has the study
+kit, one example and the open studies.
+
+No test counts the tables of closed studies again. Instead,
+[`closed_studies.sha256`](closed_studies.sha256) has a checksum of their
+evidence and of the December pages, and a test fails if one of them changes.
+
 | Document | Kind | Pinned to | What it covers |
 |---|---|---|---|
 | [`DECISIONS.md`](DECISIONS.md) | Living | — | Decisions & lessons-learned journal: the non-obvious choices, bugs, and dead ends, distilled from the reviews and version history. **Start here** for "why is it built this way." |

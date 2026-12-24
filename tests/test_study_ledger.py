@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -96,3 +97,20 @@ def test_each_page_says_how_to_repeat_its_runs(study):
     assert f"\ngit checkout {commit[:7]}\n" in section
     assert VERSIONS.relative_to(ROOT).as_posix() in section
     assert "OMP_NUM_THREADS=1" in section
+
+
+def test_closed_studies_do_not_change():
+    """The code that counted these tables is gone, so nothing else guards them.
+
+    If you correct a page, replace its line (``sha256sum``, in docs/), and
+    check in the diff that no result moved.
+    """
+    frozen = {}
+    for line in (DOCS / "closed_studies.sha256").read_text().splitlines():
+        digest, name = line.split("  ")
+        frozen[name] = digest
+    for study in PAGES.keys() - {"limit"}:  # tests/test_studies.py counts that one
+        assert {PAGES[study], f"paddle_{study}_evidence.json"} <= frozen.keys()
+    assert {
+        name: hashlib.sha256((DOCS / name).read_bytes()).hexdigest() for name in frozen
+    } == frozen

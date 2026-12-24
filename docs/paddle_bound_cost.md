@@ -138,7 +138,8 @@ runs per setting, on training and evaluation seeds that are not used here:
 - With the gradual start to 0.1 that this plan uses, seed 3 had landed none
   of 125 when the rise ended. It hit 108 of them and swung at 17.
 
-`tools/paddle_bound_cost.py` runs, scores and reports the jobs.
+`tools/paddle_bound_cost.py` ran, scored and reported the jobs.
+[Reproduce](#reproduce) names the commits that have it.
 
 ## Results
 

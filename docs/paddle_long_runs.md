@@ -78,7 +78,8 @@ own evaluation seeds:
 | 5 | 32.7% | 22.8% | 47.0% |
 | 6 | 0.3% | 0.3% | 7.4% |
 
-`tools/paddle_long_runs.py` runs, scores and reports the jobs.
+`tools/paddle_long_runs.py` ran, scored and reported the jobs.
+[Reproduce](#reproduce) names the commits that have it.
 
 ## Results
 

@@ -73,9 +73,10 @@ def test_importing_the_package_pins_mkl():
     assert numerics["pinned"] is True
 
 
-def test_the_weekly_ppo_check_runs_with_mkl_pinned():
-    """The tool imports the package before Stable-Baselines3 loads torch."""
-    numerics = _outputs(prelude="import tools.ppo_learning_probe")["numerics"]
+@pytest.mark.parametrize("module", ["tools.ppo_learning_probe", "studies.limit_runs"])
+def test_the_weekly_ppo_check_and_a_study_run_with_mkl_pinned(module):
+    """Each imports the package before Stable-Baselines3 loads torch."""
+    numerics = _outputs(prelude=f"import {module}")["numerics"]
     assert numerics["pinned"] is True
 
 

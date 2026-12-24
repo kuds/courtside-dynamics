@@ -784,7 +784,9 @@ def test_a_failed_snapshot_is_a_gap_the_rescore_names(tiny_runs, capsys, tmp_pat
 # -- protocols ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("old", ["paddle-npoint@v2", "paddle-npoint@v3"])
+@pytest.mark.parametrize(
+    "old", ["paddle-npoint@v2", "paddle-npoint@v3", "paddle-npoint@v4"]
+)
 def test_paddle_retires_old_protocols_instead_of_changing_their_measurement(old):
     with pytest.raises(KeyError, match="unknown evaluation protocol"):
         get_protocol(old)

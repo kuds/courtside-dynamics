@@ -115,7 +115,6 @@ class _FirstApproach:
     face_elevation_deg: float | None = None
     approach_angle_deg: float | None = None
     paddle_forward_m_s: float | None = None
-    observation: np.ndarray | None = None
 
     def sample_gap(self, observation: np.ndarray) -> None:
         """Minimum 3D center distance in the playable window, before contact."""
@@ -140,7 +139,6 @@ class _FirstApproach:
             math.atan2(face[2], math.hypot(face[0], face[1]))
         )
         self.paddle_forward_m_s = float(before[12])
-        self.observation = before
         relative = before[3:6] - before[12:15]
         speed = float(np.linalg.norm(relative))
         if speed > 0:
@@ -198,8 +196,6 @@ class EpisodeTrace:
     episode_rally_returns_a: int = 0
     episode_valid_return_count_a: int = 0
     first_return: dict[str, Any] | None = None
-    #: What the policy saw when it chose the command of its first legal hit.
-    first_hit_observation: np.ndarray | None = None
 
 
 def _attribute_ender(
@@ -247,7 +243,6 @@ def run_episode(
     seed: int,
     *,
     first_server: str | None = None,
-    point_limit: int | None = None,
 ) -> tuple[list[EpisodeTrace], list[float]]:
     """Walk an episode's event stream into per-POINT traces.
 
@@ -277,13 +272,7 @@ def run_episode(
     keep alternating exactly as the instrument always measured them.
     Use ``first_server`` to fix the first serve independently of the
     number of points in the previous episode.
-
-    For isolated comparisons, stop after recording the requested point.
-    The environment's original clock, observation and point endings stay
-    intact. A prefix is not a completed episode.
     """
-    if point_limit is not None and (type(point_limit) is not int or point_limit < 1):
-        raise ValueError("point_limit must be a positive integer")
     observation, reset_info = env.reset(
         seed=seed,
         options={"serve_side": env._next_serving_side if first_server is None else first_server},
@@ -507,11 +496,8 @@ def run_episode(
                     episode_rally_returns_a=int(info["episode_rally_returns_a"]),
                     episode_valid_return_count_a=int(info["episode_valid_return_count_a"]),
                     first_return=approach.record(shots, termination),
-                    first_hit_observation=approach.observation,
                 )
             )
-            if len(traces) == point_limit:
-                break
             point_crossings_start = int(info["crossings"])
             if point_ended and not (terminated or truncated):
                 # A new point was relaunched inside this step: reset

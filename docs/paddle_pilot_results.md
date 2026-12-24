@@ -62,4 +62,5 @@ All three jobs completed without failed attempts or unsafe endings.
 Recorded time totaled 1.345 job hours including the benchmark and fresh
 scoring. The two pilots overlapped. See the [evidence and replay
 instructions](paddle_pilot_evidence/README.md) for the frozen settings,
-per-job timing, manifests and point records.
+per-job timing, manifests and point records. The code of this study is no
+longer in `main`. For the commands there, check out commit `a614266`.

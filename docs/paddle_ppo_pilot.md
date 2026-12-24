@@ -7,6 +7,9 @@ on new runs. Historical scores are descriptive only.
 
 ## Freeze and benchmark
 
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
+
 Install the training dependencies with `python -m pip install '.[train]'`
 or use the corresponding editable checkout. Use one new directory for this
 experiment. Keep its contents together, including failed attempts.

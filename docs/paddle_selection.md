@@ -67,6 +67,9 @@ extra jobs or access to the sealed holdout.
 
 ## Reproduction
 
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
+
 Use the repository root with the training dependencies, the producing
 versions and the extracted Phase 5B `paddle-phase5.zip` study. The
 original study is read-only. The output directory must be new.

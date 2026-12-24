@@ -19,6 +19,7 @@ from courtside_dynamics.seed_ledger import LIMIT_RUNS
 from courtside_dynamics.training.algos import CheckpointPolicy
 from courtside_dynamics.training.train import resolve_seed_plan
 from studies import _kit as kit
+from studies import limit_runs
 
 STUDIES = [
     importlib.import_module(f"studies.{path.stem}")
@@ -531,3 +532,28 @@ def test_returned_balls_are_counted_in_whole_shots():
     for returns, landed in ((1.17, 0.0), (1.18, 0.01)):
         scored = {"episodes": [row | {"returns": returns}], "pooled": 100}
         assert kit.rates(scored)["returned"] == landed
+
+
+def test_the_falling_arm_lowers_the_learning_rate_and_nothing_else(tmp_path):
+    study = limit_runs.STUDY
+    constant, falling = (study.config(f"{arm}-3", tmp_path) for arm in study.arms)
+    rate = falling.model_kwargs["learning_rate"]
+    assert [rate(left) for left in (1.0, 0.5, 0.0)] == [3e-4, 1.5e-4, 0.0]
+    recorded = [kit.settings(config)["train_config"] for config in (constant, falling)]
+    rates = [config["model_kwargs"].pop("learning_rate") for config in recorded]
+    assert rates[0] == 3e-4
+    # The run record names the schedule.
+    assert "LinearSchedule(start=0.0003, end=0.0" in json.dumps(rates[1])
+    assert recorded[0] == recorded[1]
+
+
+@pytest.mark.parametrize(
+    ("shares", "expected"),
+    [
+        ([0.9] * 5, "INCOMPLETE"),
+        ([0.10] * 5 + [0.0], "RELIABLE"),
+        ([0.9] * 4 + [0.09, 0.09], "NOT RELIABLE"),
+    ],
+)
+def test_the_bar_of_the_limit_runs(shares, expected):
+    assert limit_runs.reliable(shares) == expected

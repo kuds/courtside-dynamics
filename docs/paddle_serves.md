@@ -58,6 +58,9 @@ extra seed, automatic promotion or change to the Phase 4 verdict.
 
 ## Run and audit
 
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
+
 Use the training dependencies on a clean revision with the registered
 CPU settings. Start a new study once. Archive the printed digest and
 `plan.json` before launching the four jobs.

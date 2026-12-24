@@ -152,7 +152,8 @@ had no floor:
   run the same setup on three other seeds. They had 8.8%, 6.1% and 0.2% of
   first shots in, and 29.1%, 41.2% and 0.2% over the net.
 
-`tools/paddle_shot_comparison.py` runs, scores and reports the jobs.
+`tools/paddle_shot_comparison.py` ran, scored and reported the jobs.
+[Reproduce](#reproduce) names the commits that have it.
 
 ## Results
 

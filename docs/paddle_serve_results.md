@@ -66,6 +66,9 @@ closing evaluations and fresh scoring are additional. Recorded cost
 was 10,296.499 job seconds, about 2.86 job hours. Concurrent jobs
 overlapped. The protected holdout remains sealed. No extension ran.
 
+The code of this study is no longer in `main`. For the commands below, check
+out commit `a614266`.
+
 The [frozen plan](paddle_serve_evidence/plan.json) and
 [verified report](paddle_serve_evidence/report.json) link to the four
 sets of training records, manifests, selection traces and fresh points.

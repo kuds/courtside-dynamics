@@ -99,6 +99,11 @@ def test_top_forward_speed(env):
     assert marks.top_speed(env) == pytest.approx(FORWARD_LIMIT, abs=0.1)
 
 
+def test_holding_full_forward_still_returns_a_serve(env, monkeypatch):
+    monkeypatch.setattr(marks, "SERVES", 2)
+    assert [marks.full_forward(env, server) for server in "ba"] == [2, 2]
+
+
 def test_the_bounce_does_not_depend_on_its_timing(env):
     rows = np.array(marks.rebounds(env))
     assert 0.60 <= rows.mean() <= 0.64
