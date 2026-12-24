@@ -21,7 +21,7 @@
 | M10 | One serve draw is done (`4f347f6`). The rest is dropped |
 | M11 | Dropped |
 | M12 | Replaced by two smaller versions: `paddle-tennis-ground/2` corrected the spin (`bfe0a25`), and `paddle-tennis-ground/3` corrected the bounce (`501ec13`). The forecast was not built. Taking back unearned pay at a time-out stays, as decided on 2026-10-05. How time-outs count is **open**, see the closing entry |
-| M13 | **Open.** The owner approved a study of PPO that starts from a copy of the scripted player |
+| M13 | Partly done. PPO can start from a copy of the scripted player, but in the [copy study](paddle_copy_start.md) (`d7d3f68`) no tested setup kept enough of its skill. Which setup does is **open**. The extra loss that pulls PPO toward the scripted player (kickstarting) was not built |
 | S1 to S4 | S1 is built (`95fb930`) and has never run on an L4: **open**. The others were not started |
 | Rungs | P1 is the active task. R0, P2 to P6 and H0 to H4 have no code |
 | Section 7 | Run 3 is spike S1. Nothing records that the other four ran. For run 5, the [plain-view study](paddle_plain_view.md) is the nearest test, and the labels stay |

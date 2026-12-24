@@ -14,8 +14,9 @@
 >   ([`paddle_tennis_ppo.toml`](../src/courtside_dynamics/run_configs/paddle_tennis_ppo.toml)).
 > - **The WallBall profile** left with WallBall (`cac9967`), and so did the
 >   gate that `reset_log_std_on_advance` was meant for.
-> - **The critic warm-up** (`critic_warmup_rollouts`) is still open, together
->   with step M13 of the [ladder design](design_env_ladder_and_structure_20261016.md).
+> - **The critic warm-up** (`critic_warmup_rollouts`) is still open. The first
+>   study of step M13 of the [ladder design](design_env_ladder_and_structure_20261016.md)
+>   ran without it ([copy study](paddle_copy_start.md)).
 > - **The humanoid profile** and its subprocess workers were never tested. That
 >   waits until the humanoid environment is needed. Its notebook was pinned
 >   (`6bfee45`).

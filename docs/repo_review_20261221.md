@@ -5,6 +5,11 @@ Kind: **Review snapshot**, pinned to `main`@`2df2f21` (the merge of PR
 [`repo_review_20261127.md`](repo_review_20261127.md) and does not repeat
 that review's open items unless something new was measured.
 
+**Update, 2026-12-24.** The teacher start, next step 5, has its first study on
+the current version: [`paddle_copy_start.md`](paddle_copy_start.md). PPO started
+from copies of the scripted player, without a value warm-up. No tested setup kept
+enough of the copied skill.
+
 **Update, 2026-12-23.** Section 7 is replaced by
 [`repo_review_20261223.md`](repo_review_20261223.md). It tried this
 section's plan and advises deleting finished studies instead of moving them,

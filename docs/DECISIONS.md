@@ -1125,7 +1125,7 @@ refactors it when it is needed.
 
 | What | Where |
 |---|---|
-| PPO that starts from a copy of the scripted player, with a warm-up for its critic (M13, part of M9) | Approved by the owner on 2026-12-24 as the next study. Its page gets a row in [`docs/README.md`](README.md) |
+| PPO that starts from a copy of the scripted player, with a warm-up for its critic (M13, part of M9) | The first study is done, and no setup is adopted. [Its entry](#adopt-no-setup-for-ppo-from-a-copied-player-yet) says what to test next. The warm-up is not built, and the study did not test it |
 | Deleting hold shaping, crossing shaping, demonstration SAC and other options that no recipe uses (L7) | Change 5 in the [December review](repo_review_20261223.md#8-decisions-for-the-owner). Not decided |
 | GPU speed test S1, then S2 to S4 and the robot rungs H0 to H4 | The entry on [spike S1](#humanoid-tennis-environment) and the table of spikes in [`docs/README.md`](README.md#spikes). S1 has never run on an L4. S2 to S4 and H0 to H4 are in sections 5 and 3 of the ladder design |
 | The paddle rungs after rallies, P2 to P6 | Section 3 of the ladder design. No code exists |
