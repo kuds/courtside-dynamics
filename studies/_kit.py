@@ -1,10 +1,11 @@
 """Describe a PaddleTennis PPO study once: run, score and report come from here.
 
 A study file names its arms, its training seeds and its rules. See
-studies/limit_runs.py. An arm is one change to the named setup ``SETUP``, or
-runs that another study has published. docs/experiments.md says how to add a
-study, with ``start_noise`` as the example. One CPU thread per job, from a
-clean clone that stays untouched until the last job has started::
+studies/limit_runs.py. An arm is one change to the named setup ``SETUP``, runs
+that another study has published, or policies made without PPO, from which
+other arms can start (studies/copy_start.py). docs/experiments.md says how to
+add a study, with ``start_noise`` as the example. One CPU thread per job, from
+a clean clone that stays untouched until the last job has started::
 
     export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
     python -m studies.start_noise run DIR base-1
@@ -417,9 +418,9 @@ def pinned(config: TrainConfig) -> dict[str, Any]:
 
 
 def run(study: Study, root: Path, job: str) -> None:
-    """Train and score one job, writing ``DIR/JOB/score.json`` last.
+    """Train or make one job and score it, writing ``DIR/JOB/score.json`` last.
 
-    If only the training finished, the same commit can score it.
+    If only the scoring is missing, the same commit can add it.
     """
     import torch  # after the package, or its CPU results are not the pinned ones
 
