@@ -11,12 +11,11 @@ and M3; ``docs/design_campaign_structure_20261016.md`` step L2.
   evaluator's (``make_vec_env``, one worker, Monitor-wrapped, the
   normalizer frozen with raw rewards). So, on the same device, a
   snapshot's row under the run's own protocol (``inloop``) equals that
-  evaluation's ``eval_info.csv`` row bit for bit for an ungated run:
-  every evaluation's when the run evaluated paired, only the first
-  one's when it evaluated unpaired (its in-loop stream continues
-  across evaluations, and its confirmation block is a fresh block with
-  no in-loop counterpart). A performance-gated run has no such
-  protocol (``protocols.GatedEvaluationError``).
+  evaluation's ``eval_info.csv`` row bit for bit: every evaluation's
+  when the run evaluated paired, only the first one's when it
+  evaluated unpaired (its in-loop stream continues across evaluations,
+  and its confirmation block is a fresh block with no in-loop
+  counterpart).
 - :func:`rescore` scores a run's saved artifacts -- its best model, its
   evaluation snapshots (``snapshots/``), its periodic checkpoints,
   including the pre-snapshot layout of the August runs
@@ -90,7 +89,7 @@ from courtside_dynamics.experiments.snapshots import (
     read_snapshot_index,
     unindexed_files,
 )
-from courtside_dynamics.task_identity import check_task_identity
+from courtside_dynamics.task_identity import check_task_identity, refuse_closed
 
 #: The directory rescored rows go to (``records.POST_TRAINING_DIRS``
 #: tolerates it beside a sealed run).
@@ -925,17 +924,15 @@ def rescore(
     ``"inloop"``: each run's own in-loop evaluation, rebuilt from its
     ``config.json`` (``protocols.protocol_for_run``). Under it a paired
     run's snapshot rows equal its ``eval_info.csv`` rows, an unpaired
-    run's only at the first evaluation (see the module docstring), and a
-    performance-gated run is refused: no protocol is its staged
-    evaluation. ``blocks`` defaults to both
-    blocks when the protocol confirms, so ``select()`` can confirm
-    within block. ``steps`` scores only the snapshots and checkpoints
-    saved at those env steps, besides the best model (a quick look; see
-    :func:`run_artifacts`). ``n_envs > 1`` scores paired, deterministic
-    protocols across reused parallel subprocess workers
-    (``SubprocEvalVecEnv``), matching ``n_envs=1`` bit for bit. Unpaired
-    protocols require ``n_envs=1``, and stochastic policies require one
-    active worker.
+    run's only at the first evaluation (see the module docstring).
+    ``blocks`` defaults to both blocks when the protocol confirms, so
+    ``select()`` can confirm within block. ``steps`` scores only the
+    snapshots and checkpoints saved at those env steps, besides the best
+    model (a quick look; see :func:`run_artifacts`). ``n_envs > 1``
+    scores paired, deterministic protocols across reused parallel
+    subprocess workers (``SubprocEvalVecEnv``), matching ``n_envs=1``
+    bit for bit. Unpaired protocols require ``n_envs=1``, and stochastic
+    policies require one active worker.
     Every run's artifacts are enumerated and checked against their digests
     before anything is scored, and any problem (including an in-place
     partial rescore that would overwrite a fuller
@@ -975,6 +972,7 @@ def rescore(
         try:
             run_blocks = _score_blocks(resolved, blocks)
             config = _run_config(root)
+            refuse_closed(config)
             resolve_seed_block(
                 resolved, run_config=config, seed_start=seed_start, blocks=run_blocks
             )

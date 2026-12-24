@@ -361,8 +361,8 @@ def _probe_env_profile(env_fn: Any) -> tuple[dict[str, Any], type | None]:
         if isinstance(constructor_kwargs, dict):
             # EzPickle captures every resolved constructor default, including
             # environment physics/reward settings that observation/action
-            # spaces alone cannot identify. The long-horizon evaluator uses
-            # this to reject recipe drift apart from its intentional horizon.
+            # spaces alone cannot identify. Re-scoring rebuilds a run's
+            # evaluation env from these.
             info["constructor_kwargs"] = dict(constructor_kwargs)
         # The k=2 drill library's consumed hash: the kwargs above pin
         # only the PATH, and hashing that path at audit time proves the
@@ -589,9 +589,6 @@ def write_run_config(
                 if cfg.phase_labels
                 else None
             ),
-            "env_attr_schedules": [
-                dict(schedule) for schedule in cfg.env_attr_schedules
-            ],
             "best_metric_keys": (
                 list(cfg.best_metric_keys)
                 if cfg.best_metric_keys is not None
@@ -621,50 +618,6 @@ def write_run_config(
             ),
             "monitor_info_keywords": list(cfg.monitor_info_keywords),
             "reuse_log_dir": cfg.reuse_log_dir,
-            "performance_gate": (
-                {
-                    "metric_key": cfg.performance_gate["metric_key"],
-                    "threshold": cfg.performance_gate["threshold"],
-                    "sustain_evals": cfg.performance_gate["sustain_evals"],
-                    # Mirror train()'s resolution defaults so the block
-                    # records the gate as actually run whether the keys
-                    # came from a recipe, a TOML, or were left unset.
-                    "promotion_rule": cfg.performance_gate.get(
-                        "promotion_rule", "consecutive"
-                    ),
-                    "advance_update_pause_steps": cfg.performance_gate.get(
-                        "advance_update_pause_steps", 0
-                    ),
-                    "clear_replay_buffer_on_advance": (
-                        cfg.performance_gate.get(
-                            "clear_replay_buffer_on_advance", False
-                        )
-                    ),
-                    "reset_entropy_on_advance": cfg.performance_gate.get(
-                        "reset_entropy_on_advance", False
-                    ),
-                    "entropy_reset_value": cfg.performance_gate.get(
-                        "entropy_reset_value"
-                    ),
-                    "stage_eval_budget": cfg.performance_gate.get(
-                        "stage_eval_budget"
-                    ),
-                    "stage_eval_budget_action": cfg.performance_gate.get(
-                        "stage_eval_budget_action", "stop"
-                    ),
-                    "stages": [
-                        dict(stage)
-                        for stage in cfg.performance_gate["stages"]
-                    ],
-                }
-                if cfg.performance_gate is not None
-                else None
-            ),
-            "ladder_certification": (
-                dict(cfg.ladder_certification)
-                if cfg.ladder_certification is not None
-                else None
-            ),
             "checkpoint_diagnosis": (
                 dict(cfg.checkpoint_diagnosis)
                 if cfg.checkpoint_diagnosis is not None
@@ -1287,9 +1240,9 @@ RUN_LAYOUT: dict[str, str] = {
     "best_model_meta": "model/best_model_meta.json",
     "final_model": "model/final_model.zip",
     "vec_normalize": "model/vec_normalize.pkl",
-    # Per-stage champions archived by the performance gate before each
-    # advance resets selection state (stage_bests/stage_NN/ holds the
-    # same best_model/best_vec_normalize/best_model_meta triple).
+    # Per-stage champions of the closed WallBall ladders
+    # (stage_bests/stage_NN/ holds the same best_model,
+    # best_vec_normalize and best_model_meta triple).
     "stage_bests_dir": "model/stage_bests",
     # metrics/: machine-readable training/eval series. ``progress.csv``
     # lives directly in metrics/ (it is pandas-readable metrics, not TB
@@ -1406,23 +1359,19 @@ def is_empty_directory(path: str | os.PathLike[str]) -> bool:
 
 
 #: Artifacts that only exist for specific configurations (TOML-driven
-#: runs, ``final_info_eval`` recipes, WallBall post-training audits) or
-#: that nothing audits directly (the TensorBoard event dir, whose useful
-#: scalars are mirrored to ``progress.csv``). Excluded from the default
-#: expectations below; the notebook passes the WallBall long-horizon
-#: extras to ``check_run_artifacts`` explicitly.
+#: runs, ``final_info_eval`` recipes) or that nothing audits directly
+#: (the TensorBoard event dir, whose useful scalars are mirrored to
+#: ``progress.csv``). Excluded from the default expectations below.
 _CONDITIONAL_ARTIFACTS: frozenset[str] = frozenset(
     {
         "run_config_toml",
         "tensorboard_dir",
         "eval_info_final_csv",
+        # Only in the run directories of the closed WallBall recipes.
         "best_long_eval",
         "best_long_eval_episodes",
-        # Written only by performance-gated curriculum runs.
         "stage_bests_dir",
         "curriculum_stages",
-        # Written only by runs whose recipe opts into startup
-        # ladder certification.
         "ladder_certification",
         # Written only by runs with checkpoint diagnosis enabled
         # (``TrainConfig.checkpoint_diagnosis``, PaddleTennis recipe).
@@ -1446,7 +1395,7 @@ EXPECTED_ARTIFACTS: tuple[tuple[str, str], ...] = tuple(
 
 
 def _env_display_name(cfg: TrainConfig) -> str:
-    """Friendly env name (e.g. ``WallBallEnv`` -> ``WallBall``)."""
+    """Friendly env name (e.g. ``PaddleTennisEnv`` -> ``PaddleTennis``)."""
     if cfg.recipe_name:
         return cfg.recipe_name
     info = _probe_env(cfg)
@@ -1880,13 +1829,6 @@ def write_run_summary(
             desc += updates_note(selected_updates)
             if primary is not None and primary in values:
                 desc += f" ({primary} {float(values[primary]):.2f})"
-            # Curriculum context: a matched-stage score is meaningless
-            # without its stage (run 20260721_004722's "best 3.80" took
-            # a progress.csv join to attribute to stage-2 geometry).
-            context = best_meta.get("context") or {}
-            stage = context.get("curriculum_stage_index")
-            if isinstance(stage, (int, float)):
-                desc += f" [at curriculum stage {int(stage)}]"
             desc += "  [task-metric selection]"
             if selected_updates == 0:
                 untrained_best_step = selected_step

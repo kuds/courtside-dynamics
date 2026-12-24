@@ -1,5 +1,8 @@
 # Plan: resolve the aligned ladder's deep-stage feasibility
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version.
+
 Status: **closed 2026-07-28 — Phase D no-go fired.** Phase D (the
 stage-1 training A/B, run locally scaled per
 `wall_ball_rally_diagnosis_20260728_review.md` §4) favoured the

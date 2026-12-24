@@ -7,11 +7,39 @@ versions. Newest releases first.
 
 ## Unreleased
 
-All five tasks have changed. Keep historical scores, policies and
+One task is gone and the other four have changed. Keep historical scores, policies and
 statistics with their producing revision. Follow the
 [spin migration](docs/paddle_tennis_world_spin.md) before transferring
 policies. Rebuild normalization statistics on the new task.
 
+- **Removed: WallBall.** The environment met its goal and closed on
+  2026-08-02. Commit `dfe644a` has the last version of its code. All its pages
+  stay. The entries below that name it are history.
+  - `envs/wall_ball.py` with its model file, the ID
+    `CourtsideDynamics/WallBall`, the eight `WallBall*` recipes and their run
+    files, and its scripted players.
+  - What only its recipes used: the performance gate, the ladder certification
+    and the attribute schedules, with `callbacks/performance_gate.py`,
+    `callbacks/env_attr_schedule.py` and `training/ladder_certification.py`,
+    the methods `archive_best`, `reset_selection_state` and
+    `set_context_metric` and the attribute `last_metrics` of the info-dict
+    evaluator, and the `live_settings` of the environments.
+  - `tools/depth_stage_sweep.py`, `tools/paddle_tennis_p5_transfer.py`, the
+    long audit in `notebook_utils` and the training notebook, and the option
+    `extra_artifacts` of `check_run_artifacts()`.
+  - **`TrainConfig` and `config.json` lost three fields:**
+    `env_attr_schedules`, `performance_gate` and `ladder_certification`. A run
+    file that sets one is refused. Old `config.json` files with the fields
+    still verify, score and warm start.
+  - **Old WallBall runs are refused by name.** The run index, the summary and
+    the plots still read them. `verify` and `seal` need a run record, which no
+    published WallBall run has. Playing, scoring or continuing one stops with a
+    message that names the commit. A policy needs the commit that trained it.
+    The run index has it for the goal-rally and true-baseline runs
+    (2026-07-28 to 2026-08-01).
+  - No environment stream, resolved recipe or training path of the other
+    environments changed. `notebooks/sb3_training.ipynb` and the README now
+    start with BallBalance.
 - **Removed: the code of the finished PaddleTennis studies.** Commit
   `dfe644a` has all of it. Every page and every evidence file stays. The
   tables of the closed studies can be counted again at that commit. To play
@@ -935,7 +963,7 @@ policies. Rebuild normalization statistics on the new task.
     directory is sealed (`experiments.sync.sync_run_dir` re-runs it).
     `sync_dir` must be absent or empty, outside `log_dir`, with an
     existing parent, checked before any output. Notebook knobs, default
-    off: `sb3_training` `LOCAL_THEN_SYNC` (section 9d mirrors the
+    off: `sb3_training` `LOCAL_THEN_SYNC` (section 9c mirrors the
     post-training plots and video before the disconnect) and
     `paddle_tennis_campaign` `LOCAL_THEN_SYNC` (each leg trains locally
     and mirrors into its Drive attempt dir; operational, not

@@ -6,7 +6,7 @@ Courtside Dynamics is a progression of MuJoCo environments and deep
 reinforcement-learning tools aimed at one long-term goal: **teach humanoid
 agents to rally and play tennis**.
 
-The project moves from simple ball control to racket-and-wall tasks and an
+The project moves from simple ball control to two-sided paddle tennis and an
 experimental two-humanoid tennis curriculum. Full learned humanoid tennis has
 not yet been demonstrated.
 
@@ -62,9 +62,9 @@ from courtside_dynamics.recipes import build_train_config
 from courtside_dynamics.training import train
 
 config = build_train_config(
-    "WallBall",
+    "BallBalance",
     algo="SAC",
-    log_dir="./logs/WallBall",
+    log_dir="./logs/BallBalance",
     quick_test=True,
     seed=0,
 )
@@ -85,7 +85,6 @@ used by the trainer, workers and evaluation batches.
 |---|---|---|
 | `CourtsideDynamics/BallBalance` | Keep a ball on a 6-DoF tray. | Available |
 | `CourtsideDynamics/BallBounce` | Deliberately rebound a ball from a 6-DoF paddle's top face. | Available |
-| `CourtsideDynamics/WallBall` | Rally against a wall with a face-only paddle at a fixed 10° upward pitch, three target-controlled DoFs, and gated rewards. | Available |
 | `CourtsideDynamics/PaddleTennis` | Rally 1v1 across a regulation net on the probe-frozen 13 m paddle court, against a scripted (or injected) opponent through an exact side mirror. | Available |
 | `CourtsideDynamics/HumanoidTennisCoop` | Control two simulated Unitree G1 humanoids through one policy. | Available (experimental; free-standing default) |
 
@@ -97,9 +96,14 @@ learning curves stay comparable across versions; see
 notes, and [`docs/DECISIONS.md`](docs/DECISIONS.md) for why the
 non-obvious choices were made.
 
-| Ball Balance | Ball Bounce | Wall Ball |
+| Ball Balance | Ball Bounce | Wall Ball (closed) |
 |:---:|:---:|:---:|
 | ![A trained agent balancing a ball on a tray](Images/sac_ball_balance.gif) | ![A trained agent bouncing a ball on a paddle](Images/sac_ball_bounce.gif) | ![A trained agent rallying a ball against a wall](Images/sac_wall_ball.gif) |
+
+`WallBall` met its goal and closed on 2026-08-02. Its environment, recipes and
+tools are at commit `dfe644a`, and [`docs/README.md`](docs/README.md) lists its
+pages. The run index, the stage summary and the plots still read its old runs.
+`verify` and `seal` need a run record, which no published WallBall run has.
 
 `HumanoidTennisCoop` exposes a centralized single-agent Gymnasium interface:
 one policy controls both players. It is compatible with the shared SB3
@@ -114,21 +118,8 @@ calibrated settings block per algorithm family (see Algorithms below),
 training budget, evaluation metric, recording schema, and artifact
 schedule. The available recipe keys are:
 
-- `BallBalance`
+- `BallBalance` (the quick check that the training pipeline learns)
 - `BallBounce`
-- `WallBall`
-- `WallBallVolley`
-- `WallBallBaseline`
-- `WallBallBootstrap` (historical — its reward package was falsified;
-  see the recipe description)
-- `WallBallDepthCurriculum` (historical — the sliding-fence ladder was
-  retired by the 0.24.0 campaign diagnosis)
-- `WallBallDepthCurriculumAligned` (historical — the aligned arm closed
-  on the 2026-07-28 Phase D no-go)
-- `WallBallGoalRally` (0.24.0 — direct goal-task training at the
-  workspace baseline; the campaign-goal recipe)
-- `WallBallTrueBaseline` (0.25.0 — the current era task on the extended
-  ITF-baseline workspace)
 - `PaddleTennis` (unreleased — the first two-sided rung: 1v1 cooperative
   rally on the probe-frozen paddle court vs the frozen scripted opponent,
   in continuous n-point play with the escrowed contact and reach
@@ -156,16 +147,13 @@ calibrated block per family, and `build_train_config(recipe, algo=...)`
 applies the block for the run's family, so an SAC bundle never reaches
 a PPO run. Every recipe carries a PPO profile (rollout geometry,
 `target_kl`, exploration noise and reward normalization; see the PPO
-design's section 3); the two historical depth ladders refuse PPO, since
-their gates use SAC-only levers. The trainer runs PPO by on-policy
-rules:
+design's section 3). The trainer runs PPO by on-policy rules:
 
 - Evaluation and checkpoint cadences must be whole rollouts of
   `n_steps × n_envs`, and the minibatch must divide the rollout.
   `train()` refuses anything else before writing a file.
 - Early stops wait for `min_policy_updates_before_stop` (20) policy
-  updates, and curriculum gates and schedules change the task only
-  between rollouts.
+  updates.
 - An MLP-policy run trains on the CPU unless it sets a device, and a
   reward-normalizing run discounts its return statistics with the
   model's own gamma.
@@ -361,14 +349,14 @@ enabled.
 | `stage_summary.txt` | Final evaluation and, when scheduled evaluation ran, best evaluation, plus duration, throughput, device, and final training-health metrics |
 | `run_record.json` | What ran and how it ended (`courtside-run-record/2`): status (`running`, then `completed`, `early_stop`, `interrupted` or `crashed`) and stop reason, budget, algorithm, task fingerprints, comparability key, seeds, git state, warm start, selection, evaluation snapshots, and wall clock with its evaluation share. Written when `train()` starts and rewritten on every terminal path |
 | `sync_manifest.json` | Path, size and sha256 of every other file, written last. A run directory without one that verifies is incomplete: `python -m courtside_dynamics.experiments.verify <run_dir>`. With `TrainConfig.sync_dir` (the notebooks' `LOCAL_THEN_SYNC`), a run trains on local disk and mirrors itself there at every checkpoint and at the end, each mirror sealed by its own manifest |
-| `model/` | The protected best pair (`best_model.zip`, `best_vec_normalize.pkl`) with `best_model_meta.json` binding them by sha256 and recording the step they hold, on both selection paths (a reward-selected run's meta reads `"selected_by": "reward"`), each written to a temporary file and renamed into place, the meta last, and checked against the saves `train()` committed when the run seals its record; the end-of-run `final_model.zip` and `vec_normalize.pkl`, written the same way; and `stage_bests/`, one archived best per curriculum stage |
-| `metrics/` | `eval_info.csv` (matched-stage info metrics), `eval_info_final.csv` (the unsynced goal-task stream), `evaluations.npz`, `progress.csv`, and the `tensorboard/` and `monitor/` directories |
+| `model/` | The protected best pair (`best_model.zip`, `best_vec_normalize.pkl`) with `best_model_meta.json` binding them by sha256 and recording the step they hold, on both selection paths (a reward-selected run's meta reads `"selected_by": "reward"`), each written to a temporary file and renamed into place, the meta last, and checked against the saves `train()` committed when the run seals its record; and the end-of-run `final_model.zip` and `vec_normalize.pkl`, written the same way. Old WallBall runs can also have `stage_bests/`, the best model of each stage |
+| `metrics/` | `eval_info.csv` (info metrics of each evaluation), `eval_info_final.csv` (a second, unpaired evaluation, when `final_info_eval` is on), `evaluations.npz`, `progress.csv`, and the `tensorboard/` and `monitor/` directories |
 | `checkpoints/` | Periodic checkpoints every `checkpoint_freq` steps (`<prefix>_<N>_steps.zip` with `<prefix>_vecnormalize_<N>_steps.pkl`), each written to a temporary file and renamed into place: hashed by the manifest, not bound to each other |
 | `media/videos/` | Milestone rollout recordings |
 | `snapshots/` | With `TrainConfig.snapshot_evals` (on in the PaddleTennis recipe): the policy and normalizer at every evaluation (not `checkpoints/`: those follow `checkpoint_freq` and nothing binds them), bound by sha256 in `snapshots/index.json`, for offline re-scoring |
 | `scores/` | Written after training by `python -m courtside_dynamics.experiments.rescore --protocol <id> <run_dir>`: one row per scored model under an evaluation protocol |
 | `reports/diagnosis/` | Scheduled PaddleTennis JSON and text measurements with per-episode and per-point evidence, partial points and unsafe endings |
-| `reports/` | `curriculum_stages.json` (per-stage entry/exit, promotion windows, per-stage bests), `ladder_certification.json` (the startup scripted sweep of the gate's stages, 0.23.0+), the held-out long-horizon audit (`best_model_long_horizon_eval.json` and its per-episode CSV), and the diagnostic plots |
+| `reports/` | The diagnostic plots and, for PaddleTennis, the checkpoint diagnosis. Runs of the closed WallBall recipes also have stage and long-horizon reports here |
 
 `courtside_dynamics.notebook_utils` can replay the stage summary, audit a run
 directory, explain missing optional artifacts, and plot learning, evaluation,
@@ -387,7 +375,8 @@ and Colab use.
 offline under a versioned evaluation protocol, with the in-loop evaluator's
 own code (under the run's own protocol, a snapshot's row equals its
 `eval_info.csv` row bit for bit on CPU: every evaluation of a paired run, the
-first of an unpaired one; a performance-gated run has no such protocol);
+first of an unpaired one; an old run with a performance gate has no such
+protocol);
 `experiments.select.select()` picks a best from the rows, and
 `python -m courtside_dynamics.experiments.probe` scores the scripted
 witnesses or any model under a protocol. `paddle-npoint@v5`, the PaddleTennis
@@ -397,7 +386,7 @@ statistics and libraries of `paddle-tennis-ground/2` are refused. Use
 them at commit `a614266`. [The spin
 guide](docs/paddle_tennis_world_spin.md) explains the older versions. Each run's
 `config.json` names its in-loop protocol (id and fingerprint) in the
-comparability key (a gated run says it has none). See
+comparability key. See
 [`docs/experiments.md`](docs/experiments.md) for the
 protocols, re-scoring a Drive folder with `notebooks/rescore_runs.ipynb`,
 and the probe CLI.
@@ -453,7 +442,7 @@ training paths bit-identical unless the change is declared. Three gates
 check it, and a mismatch means "declare it", never "re-record it":
 
 1. **Env digests** (`tools/golden_digest.py`). Per-step digests of
-   seeded scripted streams: 22 cases in the CI set, or five spaced
+   seeded scripted streams: 19 cases in the CI set, or five spaced
    seeds per case with `--full` (two for the humanoid case; the NaN
    witnesses keep the one seed each is calibrated on). CI runs the CI
    set through `tests/test_golden_digests.py`; run `--full` by hand.

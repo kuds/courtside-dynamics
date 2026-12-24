@@ -84,20 +84,13 @@ def finite_positive(name: str, value: float) -> float:
 BALL_WORLD_SPIN_NAMES = tuple(f"ball_world_spin_{axis}" for axis in "xyz")
 
 
-def ball_world_spin(
-    data: mujoco.MjData, qposadr: int, dofadr: int, *, normalize_quaternion: bool = False
-) -> np.ndarray:
+def ball_world_spin(data: mujoco.MjData, qposadr: int, dofadr: int) -> np.ndarray:
     """Rotate the free ball's body-local angular velocity into world coordinates.
 
     Use the integrated pose. The derived MuJoCo body fields can still refer
-    to the previous substep after mj_step. WallBall perturbs every reset
-    coordinate, so normalize its quaternion on a private copy as mj_forward
-    does when computing the body transform.
+    to the previous substep after mj_step.
     """
     rotation = data.qpos[qposadr + 3 : qposadr + 7]
-    if normalize_quaternion:
-        rotation = rotation.copy()
-        mujoco.mju_normalize4(rotation)
     result = np.empty(3, dtype=np.float64)
     mujoco.mju_rotVecQuat(result, data.qvel[dofadr + 3 : dofadr + 6], rotation)
     return result
@@ -113,8 +106,8 @@ def piecewise_targets(
 
     Each half of the action range scales independently, so action zero
     is exactly ``home`` even when the physical limits are asymmetric
-    around it -- the calibrated mapping both the wall-ball paddle and
-    the humanoid PD targets use. Callers clip/validate ``normalized``
+    around it -- the calibrated mapping that the court paddles and the
+    humanoid PD targets use. Callers clip/validate ``normalized``
     first; this is the pure mapping.
     """
     normalized = np.asarray(normalized, dtype=np.float64)
@@ -168,16 +161,6 @@ class CourtsideMujocoEnv(MujocoEnv):
         ],
         "render_fps": 100,
     }
-
-    # Gates and schedules use force=False. Only opt in settings the env
-    # reads again or whose setter also updates all derived state.
-    live_settings = frozenset({"episode_len"})
-
-    def set_wrapper_attr(self, name: str, value: Any, *, force: bool = True) -> bool:
-        """Reject unsupported curriculum writes without changing the environment."""
-        if not force and name not in self.live_settings:
-            return False
-        return super().set_wrapper_attr(name, value, force=force)
 
     def __init__(
         self,

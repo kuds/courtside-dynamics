@@ -1,5 +1,8 @@
 # Checkpoint selection audit: run 20260727_004014
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version.
+
 Paired re-scoring of four checkpoints from the first depth run to clear
 stage 2, on the goal geometry with fresh held-out seeds. It was run to
 test a specific claim — that the late-run policy beat the shipped

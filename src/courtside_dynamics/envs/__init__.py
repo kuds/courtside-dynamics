@@ -58,7 +58,6 @@ from courtside_dynamics.envs.tennis_rules import (
     RallyTransition,
     TerminationReason,
 )
-from courtside_dynamics.envs.wall_ball import WallBallEnv
 
 __all__ = [
     "BallBalanceEnv",
@@ -100,7 +99,6 @@ __all__ = [
     "TerminationReason",
     "TennisRewardConfig",
     "TennisServeConfig",
-    "WallBallEnv",
     "coerce_curriculum_stage",
     "get_curriculum_config",
     "get_curriculum_preset",

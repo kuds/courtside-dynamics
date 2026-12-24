@@ -137,9 +137,10 @@ class TestLoader:
                 '[train.algo.sac.model_kwargs]\nuse_sde = "true"\n',
                 r"\[train.algo.sac.model_kwargs\] key 'use_sde'",
             ),
+            # Removed with WallBall: an old file fails, it is not ignored.
             (
                 "[train.algo.ppo.performance_gate]\nthreshold = 1.0\n",
-                r"\[train.algo.ppo\]: \[train.performance_gate\]",
+                r"unknown \[train.algo.ppo\] key 'performance_gate'",
             ),
         ],
     )
@@ -170,19 +171,16 @@ class TestLoader:
             "model_kwargs": '[train.model_kwargs]\nuse_sde = "true"\n',
             "env": '[env]\nfragment_resets = "False"\n',
             "eval_env": '[eval_env]\nfragment_resets = "TRUE"\n',
-            "gate_stage": (
-                "[train.performance_gate]\n"
-                'metric_key = "bounce_count_ep_mean"\n'
-                "threshold = 1.0\n"
-                "sustain_evals = 2\n"
-                "[[train.performance_gate.stages]]\n"
-                'fragment_resets = "false"\n'
-            ),
+            "table_in_an_array": '[[train.eval_reset_options]]\nserve_side = "false"\n',
         }
         for name, text in cases.items():
             path = _write(tmp_path, text, f"{name}.toml")
             with pytest.raises(ValueError, match="bare TOML boolean"):
                 load_run_config(path)
+
+    def test_tables_inside_arrays_get_the_none_sentinel(self, tmp_path):
+        path = _write(tmp_path, '[[train.eval_reset_options]]\nserve_side = "none"\n')
+        assert load_run_config(path).train["eval_reset_options"] == [{"serve_side": None}]
 
     def test_phase_labels_bad_key_and_collision_fail_loudly(self, tmp_path):
         # int() alone would accept "1_0" (-> 10), "+2", " 3 " -- silently
@@ -327,318 +325,6 @@ class TestLoader:
             with pytest.raises(ValueError, match="bare TOML boolean"):
                 load_run_config(path)
 
-    def test_incomplete_performance_gate_fails_at_load(self, tmp_path):
-        # Wholesale replacement means a partial gate is a broken gate;
-        # it must fail here, not as a KeyError mid-train().
-        path = _write(
-            tmp_path,
-            '[train.performance_gate]\nmetric_key = "bounce_count"\n',
-        )
-        with pytest.raises(ValueError, match=r"must define.*threshold"):
-            load_run_config(path)
-        path = _write(
-            tmp_path,
-            "[train.performance_gate]\n"
-            'metric_key = "m"\n'
-            "threshold = 1.0\n"
-            "sustain_evals = 2\n"
-            "stages = []\n",
-            "empty_stages.toml",
-        )
-        with pytest.raises(ValueError, match="non-empty"):
-            load_run_config(path)
-        path = _write(
-            tmp_path, "[train]\nperformance_gate = 5\n", "not_table.toml"
-        )
-        with pytest.raises(ValueError, match="must be a table"):
-            load_run_config(path)
-
-    def test_performance_gate_none_sentinel_disables(self, tmp_path):
-        path = _write(tmp_path, '[train]\nperformance_gate = "none"\n')
-        assert load_run_config(path).train["performance_gate"] is None
-
-    def test_performance_gate_optional_keys_load_and_type_check(
-        self, tmp_path
-    ):
-        # The 0.15.1 gate options (window-mean promotion + warm-up
-        # package) are file-configurable with per-key type validation.
-        base = (
-            "[train.performance_gate]\n"
-            'metric_key = "bounce_count_ep_mean"\n'
-            "threshold = 3.0\n"
-            "sustain_evals = 2\n"
-            'promotion_rule = "window_mean"\n'
-            "advance_update_pause_steps = 50_000\n"
-            "clear_replay_buffer_on_advance = true\n"
-            "[[train.performance_gate.stages]]\n"
-            "serve_vy_max = 1.2\n"
-        )
-        gate = load_run_config(_write(tmp_path, base)).train[
-            "performance_gate"
-        ]
-        assert gate["promotion_rule"] == "window_mean"
-        assert gate["advance_update_pause_steps"] == 50_000
-        assert gate["clear_replay_buffer_on_advance"] is True
-
-        for broken, match in (
-            (
-                base.replace(
-                    'promotion_rule = "window_mean"\n',
-                    "promotion_rule = 3\n",
-                ),
-                "promotion_rule must be a string",
-            ),
-            (
-                base.replace(
-                    "advance_update_pause_steps = 50_000\n",
-                    'advance_update_pause_steps = "lots"\n',
-                ),
-                "advance_update_pause_steps must be an integer",
-            ),
-            (
-                base.replace(
-                    "clear_replay_buffer_on_advance = true\n",
-                    "clear_replay_buffer_on_advance = 1\n",
-                ),
-                "clear_replay_buffer_on_advance must be a boolean",
-            ),
-        ):
-            path = _write(tmp_path, broken, "broken_gate.toml")
-            with pytest.raises(ValueError, match=match):
-                load_run_config(path)
-
-    def test_gate_unknown_keys_and_bad_scalar_types_fail_at_load(
-        self, tmp_path
-    ):
-        # train() reads exactly four gate keys; anything else would be a
-        # silent no-op recorded in config.json as applied.
-        base = (
-            "[train.performance_gate]\n"
-            'metric_key = "bounce_count_ep_mean"\n'
-            "threshold = 1.0\n"
-            "sustain_evals = 2\n"
-            "[[train.performance_gate.stages]]\n"
-            "serve_vy_max = 1.2\n"
-        )
-        # The unknown key must sit in the gate table itself, before the
-        # [[stages]] header, or TOML files it under the stage.
-        path = _write(
-            tmp_path,
-            base.replace(
-                "sustain_evals = 2\n",
-                "sustain_evals = 2\nmetric_window = 5\n",
-            ),
-        )
-        with pytest.raises(ValueError, match="metric_window"):
-            load_run_config(path)
-        # A near-miss typo also gets a did-you-mean hint.
-        path = _write(
-            tmp_path,
-            base.replace(
-                "threshold = 1.0\n", "thresold = 1.0\nthreshold = 1.0\n"
-            ),
-            "typo.toml",
-        )
-        with pytest.raises(
-            ValueError, match="did you mean.*threshold"
-        ):
-            load_run_config(path)
-        for name, text, message in (
-            (
-                "threshold",
-                base.replace("threshold = 1.0", 'threshold = "none"'),
-                "threshold must be a number",
-            ),
-            (
-                "threshold_bool",
-                base.replace("threshold = 1.0", "threshold = true"),
-                "threshold must be a number",
-            ),
-            (
-                "sustain",
-                base.replace("sustain_evals = 2", "sustain_evals = 2.5"),
-                "sustain_evals must be an integer",
-            ),
-            (
-                "sustain_bool",
-                base.replace("sustain_evals = 2", "sustain_evals = true"),
-                "sustain_evals must be an integer",
-            ),
-            (
-                "metric",
-                base.replace(
-                    'metric_key = "bounce_count_ep_mean"', "metric_key = 5"
-                ),
-                "metric_key must be a string",
-            ),
-        ):
-            path = _write(tmp_path, text, f"{name}.toml")
-            with pytest.raises(ValueError, match=message):
-                load_run_config(path)
-
-    def test_gate_stages_shape_is_fully_validated(self, tmp_path):
-        head = (
-            "[train.performance_gate]\n"
-            'metric_key = "m"\n'
-            "threshold = 1.0\n"
-            "sustain_evals = 2\n"
-        )
-        for name, tail in (
-            ("scalar", "stages = 5\n"),
-            ("non_table_items", "stages = [1, 2]\n"),
-            ("empty_table", "[[train.performance_gate.stages]]\n"),
-        ):
-            path = _write(tmp_path, head + tail, f"stages_{name}.toml")
-            with pytest.raises(
-                ValueError, match="non-empty array of non-empty tables"
-            ):
-                load_run_config(path)
-
-    def test_gate_stage_values_get_the_none_sentinel(self, tmp_path):
-        # Stage attrs are env kwargs; "none" must reach the env as None,
-        # not as a truthy string, when the gate advances mid-run.
-        path = _write(
-            tmp_path,
-            "[train.performance_gate]\n"
-            'metric_key = "m"\n'
-            "threshold = 1.0\n"
-            "sustain_evals = 2\n"
-            "[[train.performance_gate.stages]]\n"
-            'early_touch_penalty = "none"\n',
-        )
-        gate = load_run_config(path).train["performance_gate"]
-        assert gate["stages"] == [{"early_touch_penalty": None}]
-
-    def test_gate_staleness_and_entropy_keys_load_and_type_check(
-        self, tmp_path
-    ):
-        # The 0.20.0 entropy pair and the 0.24.0 staleness pair:
-        # train() accepted all four since their releases, but the
-        # loader's hand-copied allowlist rejected the staleness pair
-        # for two releases. The allowlist is now derived from
-        # train.PERFORMANCE_GATE_KEYS; this pins the levers as
-        # file-configurable with per-key validation.
-        base = (
-            "[train.performance_gate]\n"
-            'metric_key = "bounce_count_ep_mean"\n'
-            "threshold = 3.0\n"
-            "sustain_evals = 2\n"
-            "reset_entropy_on_advance = true\n"
-            "entropy_reset_value = 0.05\n"
-            "stage_eval_budget = 40\n"
-            'stage_eval_budget_action = "advance"\n'
-            "[[train.performance_gate.stages]]\n"
-            "serve_vy_max = 1.2\n"
-        )
-        gate = load_run_config(_write(tmp_path, base)).train[
-            "performance_gate"
-        ]
-        assert gate["reset_entropy_on_advance"] is True
-        assert gate["entropy_reset_value"] == 0.05
-        assert gate["stage_eval_budget"] == 40
-        assert gate["stage_eval_budget_action"] == "advance"
-
-        for broken, match in (
-            (
-                base.replace(
-                    "reset_entropy_on_advance = true\n",
-                    "reset_entropy_on_advance = 1\n",
-                ),
-                "reset_entropy_on_advance must be a boolean",
-            ),
-            (
-                base.replace(
-                    "entropy_reset_value = 0.05\n",
-                    'entropy_reset_value = "auto"\n',
-                ),
-                "entropy_reset_value must be a number",
-            ),
-            (
-                base.replace(
-                    "stage_eval_budget = 40\n",
-                    "stage_eval_budget = 0\n",
-                ),
-                "stage_eval_budget must be a positive integer",
-            ),
-            (
-                base.replace(
-                    "stage_eval_budget = 40\n",
-                    "stage_eval_budget = true\n",
-                ),
-                "stage_eval_budget must be a positive integer",
-            ),
-            (
-                base.replace(
-                    'stage_eval_budget_action = "advance"\n',
-                    'stage_eval_budget_action = "pause"\n',
-                ),
-                "stage_eval_budget_action must be",
-            ),
-        ):
-            path = _write(tmp_path, broken, "broken_gate.toml")
-            with pytest.raises(ValueError, match=match):
-                load_run_config(path)
-
-        # The "none" sentinel is accepted only by the levers whose
-        # downstream type admits None (budget off, gate-derived entropy
-        # target).
-        nulls = base.replace(
-            "stage_eval_budget = 40\n", 'stage_eval_budget = "none"\n'
-        ).replace(
-            "entropy_reset_value = 0.05\n",
-            'entropy_reset_value = "none"\n',
-        )
-        gate = load_run_config(
-            _write(tmp_path, nulls, "nulls.toml")
-        ).train["performance_gate"]
-        assert gate["stage_eval_budget"] is None
-        assert gate["entropy_reset_value"] is None
-
-    def test_loader_allowlists_are_derived_from_the_consumers(self):
-        # The drift class behind the 0.24.0/0.25.0 gaps: train() and
-        # the certifier grew keys the loader's hand-copied lists never
-        # learned, so live-recipe specs were unwritable as TOML. The
-        # allowlists are now derived; this pins the derivation, and
-        # pins train's constant to the gate callback's actual
-        # constructor surface so the next lever cannot ship half-wired.
-        import inspect
-
-        from courtside_dynamics import run_config
-        from courtside_dynamics.callbacks.performance_gate import (
-            PerformanceGatedEnvStagesCallback,
-        )
-        from courtside_dynamics.training import ladder_certification
-        from courtside_dynamics.training.train import (
-            PERFORMANCE_GATE_KEYS,
-        )
-
-        assert set(run_config._gate_known_keys()) == set(
-            PERFORMANCE_GATE_KEYS
-        )
-        assert set(run_config._ladder_cert_known_keys()) == set(
-            ladder_certification.SPEC_KEYS
-        )
-        # Constructor params that are runtime wiring, not gate data.
-        # A new *data* lever on the callback must be added to
-        # PERFORMANCE_GATE_KEYS (making it file-configurable and
-        # provenance-recorded) or fail here; a new wiring param must be
-        # added to this exclusion set with a reason.
-        wiring = {
-            "self",
-            "info_eval",
-            "extra_target_envs",  # live VecEnv handles
-            "stage_bests_dir",
-            "stage_history_path",
-            "run_config_path",
-            "verbose",
-        }
-        params = set(
-            inspect.signature(
-                PerformanceGatedEnvStagesCallback.__init__
-            ).parameters
-        )
-        assert PERFORMANCE_GATE_KEYS == params - wiring
-
 
 class TestBuildTrainConfig:
     def test_file_overrides_recipe_and_deep_merges_model_kwargs(
@@ -652,18 +338,18 @@ class TestBuildTrainConfig:
             'ent_coef = "auto_0.05"\n',
         )
         cfg = build_train_config(
-            "WallBallBootstrap", log_dir=str(tmp_path), config_file=path
+            "PaddleTennis", log_dir=str(tmp_path), config_file=path
         )
         assert cfg.n_envs == 4
         # The tweaked key wins; the recipe's calibrated bundle survives.
-        recipe_kwargs = RECIPES["WallBallBootstrap"].algo_cfg["SAC"][
+        recipe_kwargs = RECIPES["PaddleTennis"].algo_cfg["SAC"][
             "model_kwargs"
         ]
         assert cfg.model_kwargs["ent_coef"] == "auto_0.05"
-        assert cfg.model_kwargs["learning_starts"] == (
-            recipe_kwargs["learning_starts"]
+        assert cfg.model_kwargs["target_entropy"] == (
+            recipe_kwargs["target_entropy"]
         )
-        assert cfg.model_kwargs["buffer_size"] == recipe_kwargs["buffer_size"]
+        assert cfg.model_kwargs["use_sde"] == recipe_kwargs["use_sde"]
         # The recipe registry itself is never mutated.
         assert recipe_kwargs["ent_coef"] == "auto_0.02"
         assert cfg.run_config_file is not None
@@ -724,7 +410,7 @@ class TestBuildTrainConfig:
             "[train.algo.sac]\ntotal_timesteps = 999_999\nn_envs = 4\n",
         )
         cfg = build_train_config(
-            "WallBallBootstrap",
+            "PaddleTennis",
             log_dir=str(tmp_path),
             config_file=path,
             quick_test=True,
@@ -739,7 +425,7 @@ class TestBuildTrainConfig:
             "[train]\ntotal_timesteps = 999_999\nn_envs = 4\n",
         )
         cfg = build_train_config(
-            "WallBallBootstrap",
+            "PaddleTennis",
             log_dir=str(tmp_path),
             config_file=path,
             quick_test=True,
@@ -756,28 +442,28 @@ class TestBuildTrainConfig:
         path = _write(
             tmp_path,
             "[env]\n"
-            "paddle_joint_damping = 6.0\n"
-            "serve_vy_max = 1.3\n"
+            "fault_penalty = 0.6\n"
+            "reach_shaping = 0.5\n"
             "[eval_env]\n"
             "episode_len = 900\n",
         )
         cfg = build_train_config(
-            "WallBallBootstrap", log_dir=str(tmp_path), config_file=path
+            "PaddleTennis", log_dir=str(tmp_path), config_file=path
         )
         train_env = cfg.env_fn()
         try:
             # [env] reaches the training env.
-            assert train_env.paddle_joint_damping == 6.0
-            assert train_env.serve_vy_max == 1.3
+            assert train_env.fault_penalty == 0.6
+            assert train_env.reach_shaping == 0.5
         finally:
             train_env.close()
         eval_env = cfg.eval_env_fn()
         try:
-            # Physics tweaks reach the eval env too (no silent split)...
-            assert eval_env.paddle_joint_damping == 6.0
-            # ...but the recipe's canonical eval serve still wins over
+            # [env] reaches the eval env too (no silent split)...
+            assert eval_env.fault_penalty == 0.6
+            # ...but the recipe's unshaped evaluation still wins over
             # [env], and [eval_env] wins last.
-            assert eval_env.serve_vy_max == 2.0
+            assert eval_env.reach_shaping == 0.0
             assert eval_env.episode_len == 900
         finally:
             eval_env.close()
@@ -786,7 +472,7 @@ class TestBuildTrainConfig:
         path = _write(tmp_path, "[env]\nserve_vy_maximum = 1.3\n")
         with pytest.raises((TypeError, ValueError)):
             build_train_config(
-                "WallBallBootstrap", log_dir=str(tmp_path), config_file=path
+                "PaddleTennis", log_dir=str(tmp_path), config_file=path
             )
 
     def test_run_config_file_override_is_rejected(self, tmp_path):
@@ -795,7 +481,7 @@ class TestBuildTrainConfig:
         # Rejected ALWAYS: without a config_file...
         with pytest.raises(ValueError, match="config_file"):
             build_train_config(
-                "WallBallBootstrap",
+                "PaddleTennis",
                 log_dir=str(tmp_path),
                 run_config_file="fake.toml",
             )
@@ -803,7 +489,7 @@ class TestBuildTrainConfig:
         path = _write(tmp_path, "[train]\nn_envs = 4\n")
         with pytest.raises(ValueError, match="config_file"):
             build_train_config(
-                "WallBallBootstrap",
+                "PaddleTennis",
                 log_dir=str(tmp_path),
                 config_file=path,
                 run_config_file="fake.toml",
@@ -818,7 +504,7 @@ class TestBuildTrainConfig:
         for key in ("env_fn", "eval_env_fn"):
             with pytest.raises(ValueError, match=key):
                 build_train_config(
-                    "WallBallBootstrap",
+                    "PaddleTennis",
                     log_dir=str(tmp_path),
                     config_file=path,
                     **{key: lambda: None},
@@ -832,34 +518,11 @@ class TestBuildTrainConfig:
             raise AssertionError
 
         cfg = build_train_config(
-            "WallBallBootstrap",
+            "PaddleTennis",
             log_dir=str(tmp_path),
             env_fn=sentinel_factory,
         )
         assert cfg.env_fn is sentinel_factory
-
-    def test_performance_gate_replaces_wholesale(self, tmp_path):
-        path = _write(
-            tmp_path,
-            "[train.performance_gate]\n"
-            'metric_key = "bounce_count_ep_mean"\n'
-            "threshold = 1.0\n"
-            "sustain_evals = 3\n"
-            "[[train.performance_gate.stages]]\n"
-            "serve_vy_max = 1.2\n"
-            "[[train.performance_gate.stages]]\n"
-            "serve_vy_max = 2.0\n",
-        )
-        cfg = build_train_config(
-            "WallBallBootstrap", log_dir=str(tmp_path), config_file=path
-        )
-        gate = cfg.performance_gate
-        assert gate["sustain_evals"] == 3
-        # Wholesale replacement: the recipe's 4-stage ladder is gone.
-        assert [stage["serve_vy_max"] for stage in gate["stages"]] == [
-            1.2,
-            2.0,
-        ]
 
     def test_per_key_min_delta_table_replaces_the_recipe_mapping(
         self, tmp_path
@@ -884,7 +547,6 @@ class TestBuildTrainConfig:
             "episode_rally_returns_a_ep_mean": 0.1,
             "success_rate": 0.05,
         }
-
 
     def test_update_floor_and_worker_kind_load_per_family(self, tmp_path):
         """PPO plan Steps 6 and 13: both fields are file-settable; the
@@ -1125,7 +787,7 @@ class TestArtifacts:
         text = "[train]\nn_envs = 4\n"
         path = _write(tmp_path, text)
         cfg = build_train_config(
-            "WallBallBootstrap", log_dir=str(tmp_path), config_file=path
+            "PaddleTennis", log_dir=str(tmp_path), config_file=path
         )
         out = write_run_config(cfg, str(tmp_path))
 
@@ -1141,7 +803,7 @@ class TestArtifacts:
     def test_no_file_records_null_and_copies_nothing(self, tmp_path):
         from courtside_dynamics.training.artifacts import write_run_config
 
-        cfg = build_train_config("WallBallBootstrap", log_dir=str(tmp_path))
+        cfg = build_train_config("PaddleTennis", log_dir=str(tmp_path))
         out = write_run_config(cfg, str(tmp_path))
         assert (
             json.loads(Path(out).read_text(encoding="utf-8"))["run_config_file"]
@@ -1338,42 +1000,41 @@ class TestStarterHelpers:
             copy_starter_config,
         )
 
-        dest = copy_starter_config("WallBallBootstrap", tmp_path / "cfgs")
-        assert dest == tmp_path / "cfgs" / "wall_ball_bootstrap.toml"
+        dest = copy_starter_config("PaddleTennis", tmp_path / "cfgs")
+        assert dest == tmp_path / "cfgs" / "paddle_tennis.toml"
         assert (
             dest.read_bytes()
-            == available_run_configs()["WallBallBootstrap"].read_bytes()
+            == available_run_configs()["PaddleTennis"].read_bytes()
         )
         # The copy is loadable and buildable as-is.
         cfg = build_train_config(
-            "WallBallBootstrap", log_dir=str(tmp_path), config_file=dest
+            "PaddleTennis", log_dir=str(tmp_path), config_file=dest
         )
         assert cfg.run_config_file is not None
 
         # Re-running the copy cell after a runtime restart is a no-op
         # while the copy is unedited (byte-identical short-circuit).
         assert (
-            copy_starter_config("WallBallBootstrap", tmp_path / "cfgs")
+            copy_starter_config("PaddleTennis", tmp_path / "cfgs")
             == dest
         )
 
         # User edits must never be silently reset...
         dest.write_text("[train]\nn_envs = 2\n", encoding="utf-8")
         with pytest.raises(FileExistsError, match="overwrite=True"):
-            copy_starter_config("WallBallBootstrap", tmp_path / "cfgs")
+            copy_starter_config("PaddleTennis", tmp_path / "cfgs")
         assert dest.read_text(encoding="utf-8") == "[train]\nn_envs = 2\n"
         # ...unless explicitly requested.
         copy_starter_config(
-            "WallBallBootstrap", tmp_path / "cfgs", overwrite=True
+            "PaddleTennis", tmp_path / "cfgs", overwrite=True
         )
         assert b"n_envs = 8" in dest.read_bytes()
 
     def test_copy_starter_config_unknown_recipe(self, tmp_path):
         from courtside_dynamics.run_config import copy_starter_config
 
-        with pytest.raises(KeyError, match="WallBallBootstrap"):
+        with pytest.raises(KeyError, match="PaddleTennis"):
             copy_starter_config("NoSuchEnv", tmp_path)
-
 
     def test_copy_starter_config_rejects_bad_destination_shapes(
         self, tmp_path
@@ -1383,12 +1044,11 @@ class TestStarterHelpers:
         not_a_dir = tmp_path / "iamafile"
         not_a_dir.write_text("x", encoding="utf-8")
         with pytest.raises(NotADirectoryError, match="not a directory"):
-            copy_starter_config("WallBallBootstrap", not_a_dir)
+            copy_starter_config("PaddleTennis", not_a_dir)
 
-        (tmp_path / "wall_ball_bootstrap.toml").mkdir()
+        (tmp_path / "paddle_tennis.toml").mkdir()
         with pytest.raises(IsADirectoryError, match="is a directory"):
-            copy_starter_config("WallBallBootstrap", tmp_path)
-
+            copy_starter_config("PaddleTennis", tmp_path)
 
     def test_court_style_none_sentinel_builds(self, tmp_path):
         # [env] court_style = "none" becomes None via the sentinel; the
@@ -1396,7 +1056,7 @@ class TestStarterHelpers:
         path = tmp_path / "style.toml"
         path.write_text('[env]\ncourt_style = "none"\n', encoding="utf-8")
         cfg = build_train_config(
-            "WallBallBaseline", log_dir=str(tmp_path), config_file=path
+            "PaddleTennis", log_dir=str(tmp_path), config_file=path
         )
         env = cfg.env_fn()
         try:

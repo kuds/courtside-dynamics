@@ -45,17 +45,12 @@ def test_snapshot_spans_the_matrix():
         for algo in algos:
             for quick_test in (False, True):
                 assert f"{name}|{algo}|quick_test={quick_test}" in entries
-    # Every recipe records its PPO resolution, the PPO-default ones too;
-    # the depth ladders record their refusal (SAC-only gate levers).
+    # Every recipe records its PPO resolution, the PPO-default ones too.
     ppo_default = [n for n, r in RECIPES.items() if r.default_algo.upper() == "PPO"]
     assert ppo_default
-    refused = {"WallBallDepthCurriculum", "WallBallDepthCurriculumAligned"}
     for name in RECIPES:
         entry = entries[f"{name}|PPO|quick_test=False"]
-        if name in refused:
-            assert "clear_replay_buffer_on_advance" in entry["refused"]
-        else:
-            assert entry["train_config"]["algo"] == "PPO"
+        assert entry["train_config"]["algo"] == "PPO"
     # Paired evaluation survives only a seeded build, so it is recorded.
     seeded = entries["PaddleTennis|SAC|quick_test=False|seed=0"]["train_config"]
     assert seeded["eval_reset_options"] == [{"serve_side": "a"}, {"serve_side": "b"}]
@@ -130,6 +125,18 @@ def test_check_reports_a_diff_loudly(tmp_path, capsys):
     err = capsys.readouterr().err
     assert f"{key}:\n  $.train_config.n_envs: expected 99, got 8" in err
     assert recipe_snapshot.DIFF_EXPLANATION in err
+
+
+def test_a_refused_combination_is_recorded_as_refused(monkeypatch):
+    """No recipe refuses an algorithm today. One that does changes the snapshot."""
+
+    def refuse(env_name, **kwargs):
+        raise ValueError(f"{env_name} needs SAC")
+
+    monkeypatch.setattr("courtside_dynamics.recipes.build_train_config", refuse)
+    assert recipe_snapshot._resolve("BallBalance", "PPO", False, None) == {
+        "refused": "ValueError: BallBalance needs SAC"
+    }
 
 
 @pytest.mark.parametrize(

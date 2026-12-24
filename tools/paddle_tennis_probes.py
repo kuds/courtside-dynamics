@@ -28,7 +28,7 @@ The harness also owns the held-out certification of the frozen env
 (``--certify``): the registered ``PaddleTennisEnv`` with both sides
 scripted, on the reserved seed block, against floors pre-registered
 from calibration data only (see ``certify_frozen_env``). The repo's
-``ladder_certification`` machinery is WallBall-specific and is not
+``ladder_certification`` machinery was WallBall-specific and is not
 used here.
 
 Usage::

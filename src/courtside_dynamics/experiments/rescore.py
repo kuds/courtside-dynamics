@@ -10,9 +10,7 @@ and the rows go to ``<run_dir>/scores/<protocol>.jsonl`` (or one
 combined ``<DIR>/scores/<protocol>.jsonl``). ``--protocol inloop``
 re-derives each run's own in-loop evaluation from its ``config.json``:
 a paired run's snapshot rows must equal its ``eval_info.csv``, an
-unpaired run's only at the first evaluation (the summary says so), and
-a performance-gated run is refused (no protocol is its staged
-evaluation).
+unpaired run's only at the first evaluation (the summary says so).
 
 Each run's summary lists the scored artifacts with the protocol's
 selection keys, and, when the snapshots were scored, any snapshot the

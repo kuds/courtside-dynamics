@@ -22,11 +22,11 @@ Run hyperparameters currently live in three places with sharp edges:
 1. **Recipe defaults** (`src/courtside_dynamics/recipes.py`) — versioned and
    calibrated, but editing them means editing package code.
 2. **Notebook cell arguments** to `build_train_config(...)` — convenient, but
-   explicit arguments *replace* recipe values wholesale. The
+   explicit arguments *replace* recipe values wholesale. The since-closed
    `WallBallBootstrap` recipe made this a live footgun: a stale
-   `model_kwargs=MODEL_KWARGS` cell silently replaces the recipe's entire
+   `model_kwargs=MODEL_KWARGS` cell silently replaced the recipe's entire
    exploration package (auto-entropy, `learning_starts`, buffer size) with
-   old values, and nothing warns.
+   old values, and nothing warned.
 3. **`config.json`** — records what ran, but only after the fact.
 
 A user-editable configuration file gives experiments a durable, diffable
@@ -41,7 +41,7 @@ package already requires — **no new dependency**). One file describes one
 run configuration. Three optional top-level tables:
 
 ```toml
-# wall_ball_bootstrap.toml — everything is optional; omit what the
+# my_paddle_run.toml — everything is optional; omit what the
 # recipe already gets right.
 
 [train]                      # TrainConfig fields
@@ -53,14 +53,14 @@ early_stop_patience = 20
 gamma = 0.995                # shared by both algorithm families
 
 [train.algo.sac.model_kwargs]  # SAC and DemoSAC runs only
-ent_coef = "auto_0.05"       # tweak one key; the recipe's learning_starts,
-                             # buffer_size, gamma etc. survive untouched
+ent_coef = "auto_0.05"       # tweak one key; the recipe's use_sde,
+                             # target_entropy etc. survive untouched
 
 [train.algo.ppo]             # PPO runs only; any [train] field
 eval_freq = 32_768
 
 [env]                        # merged into the recipe's env_kwargs
-serve_vy_max = 1.1
+reach_shaping = 0.5
 
 [eval_env]                   # merged into recipe env_kwargs + the recipe's
                              # eval_env_overrides (this layer wins)
@@ -93,7 +93,7 @@ serve_vy_max = 1.1
   table have the same pairing requirement as flat settings.
 - `[env]` / `[eval_env]` keys are environment constructor kwargs. TOML has
   no `None`: a kwarg whose meaning requires `None` (e.g.
-  `early_touch_penalty = None` for the legacy terminal rule) uses the
+  `points_per_episode = None` for continuous play) uses the
   sentinel string `"none"`, which the loader converts **recursively**
   through nested tables (with two exceptions: `phase_labels` values are
   display text and stay verbatim — and must be strings — and any
@@ -101,15 +101,14 @@ serve_vy_max = 1.1
   `model_kwargs`, `record_video`, ...) rejects the sentinel outright —
   the smuggled `None` would only crash mid-`train()` or silently
   disable a falsy-checked feature; Optional fields like `phase_labels`,
-  `performance_gate`, `ladder_certification`, `normalize_reward`, and
-  `early_stop_patience` do accept `"none"` as a disable). The quoted strings
+  `normalize_reward`, and `early_stop_patience` do accept `"none"` as a
+  disable). The quoted strings
   `"true"`/`"false"` are rejected recursively everywhere except
   phase-label values — as Python strings both are truthy, silently
   enabling exactly what the file tried to disable. TOML arrays map to
   Python lists; env constructors already accept sequences where tuples
   are documented.
-- Nested tables under `[train]` (e.g. `performance_gate`) follow the merge
-  rules below.
+- Nested tables under `[train]` follow the merge rules below.
 - `[train.algo.<family>]` tables hold `[train]` fields for one algorithm
   family (`training.algos.algo_family`): `sac` for SAC and DemoSAC, `ppo`
   for PPO. Each is validated exactly like `[train]` (same rejected keys,
@@ -148,8 +147,6 @@ The layer-vs-layer footgun is *replacement*; the file layer fixes it:
 |---|---|
 | Scalars, strings, arrays | Replace |
 | Mapping-valued `TrainConfig` fields (`model_kwargs`, `phase_labels`, `info_eval_survival_thresholds`) | **Deep-merge, one level**: file keys override recipe keys, unmentioned recipe keys survive |
-| `performance_gate` | Replace **wholesale** — stage ladders are ordered lists whose element-wise merging would be ambiguous; a file that touches the gate must state the whole gate |
-| `ladder_certification` | Replace **wholesale**, same reasoning (`oracle_probes` is stage-ordered). A file that replaces the gate with fewer stages should also restate matching probes — or set `ladder_certification = "none"`; a probe/stage count mismatch at startup records a skipped certification report rather than training uncertified silently |
 | `[env]` / `[eval_env]` tables | `[env]` merges into the kwargs of **both** the training and evaluation environments (a physics tweak must not silently split the two); the recipe's `eval_env_overrides` then re-assert the canonical evaluation setup, and `[eval_env]` wins last for evaluation |
 | `[train.algo.<family>]` | Merged after `[train]` with the same rules, for runs of that family only |
 
@@ -197,12 +194,11 @@ run's algorithm does not accept is refused for every run
 | `eval_freq`, `checkpoint_freq` | any env-step count | whole rollouts, with `eval_freq // n_envs >= n_steps`; anything else is refused, naming the nearest whole-rollout value |
 | `total_timesteps` | the budget | the budget, at least one rollout; PPO trains whole rollouts, so the last can run past it (the summary says by how much) |
 | `n_envs` | worker count | worker count, and with `n_steps` the rollout every cadence above is counted in |
-| `min_policy_updates_before_stop` | must stay at its default, 20 (refused otherwise) | K: every early stop waits ceil(K · rollout / `eval_freq`) evaluations; a `performance_gate` `stage_eval_budget` stop at or below that many is refused |
+| `min_policy_updates_before_stop` | must stay at its default, 20 (refused otherwise) | K: every early stop waits ceil(K · rollout / `eval_freq`) evaluations |
 | `action_noise_floor` | refused | keeps each action's real noise (its standard deviation, in action units) at or above this value and logs it as `train/action_std`; `0` only logs, `"none"` turns it off. Not with `use_expln` or `squash_output`. Set it in `[train.algo.ppo]` |
 | `action_bound_cost` | refused | adds this weight times a cost to the loss, and logs the cost as `train/action_bound_cost`: the policy's squared distance beyond 1.1 times the action limits, in half ranges and summed over the actions. `0` only logs, `"none"` turns it off. SB3's `train/loss` leaves the cost out. Not with `squash_output`. Set it in `[train.algo.ppo]` |
 | `action_bound_ramp_steps` | refused | raises that weight in a straight line from 0 over this many steps; `0` (default) starts at the full weight. Needs `action_bound_cost` |
 | `normalize_reward` (unset) | off | on, with the model's gamma as the normalizer's discount |
-| `performance_gate` levers `advance_update_pause_steps`, `clear_replay_buffer_on_advance`, `reset_entropy_on_advance` | available | refused; a PPO gate advances between rollouts instead |
 | device (`model_kwargs["device"]`, `require_device` unset) | SB3's `"auto"` | the CPU, for SB3's MLP actor-critic |
 | `warm_start` (`TrainConfig` only, not file-configurable) | `transfer_log_ent_coef = False` skips the entropy temperature | `reset_log_std = True` restarts the exploration noise; `transfer_log_ent_coef = False` is refused |
 
@@ -232,31 +228,6 @@ therefore fails loudly on everything:
   the run's → `ValueError`.
 - Unknown family table under `[train.algo]`, or a non-table there →
   `ValueError` naming the families (`sac`, `ppo`).
-- `[train.performance_gate]` is validated structurally at load: the four
-  required keys (`metric_key`, `threshold`, `sustain_evals`, `stages`)
-  must all be present with sane types; the optional keys
-  (`promotion_rule`, `advance_update_pause_steps`,
-  `clear_replay_buffer_on_advance`, `reset_entropy_on_advance`,
-  `entropy_reset_value`, `stage_eval_budget`,
-  `stage_eval_budget_action`) are type-checked when present; any
-  other key is rejected (it would be silently ignored downstream), and
-  `stages` must be a non-empty array of non-empty tables. The
-  allowlist is derived from `train.PERFORMANCE_GATE_KEYS` — the exact
-  set `train()` reads — so a new gate lever is file-configurable the
-  release it ships. Deeper semantics (e.g.
-  `stage_eval_budget >= sustain_evals`) stay with
-  `PerformanceGatedEnvStagesCallback`.
-- `[train.ladder_certification]` is validated structurally at load:
-  `oracle_probes` is required (the table replaces the recipe's spec
-  wholesale) and must be a non-empty array of tables each carrying
-  exactly one of `run_up`/`charge_gap`/`lead_charge` with a numeric
-  value; `episodes` / `seed_start` / `max_episode_steps` are
-  integer-checked, `feasibility_ge2_floor` must be a number in (0, 1],
-  and `enforce` is boolean-checked when present; any other key is
-  rejected with suggestions. The allowlist is derived from
-  `ladder_certification.SPEC_KEYS` / `PROBE_KINDS`.
-  Probe-count-vs-stage-count consistency is checked
-  at `train()` startup instead, where the resolved gate is known.
 - `phase_labels` keys must be strict decimal strings (`"1_0"`, `"+2"`,
   and whitespace variants are rejected rather than silently relabeling a
   different phase), and colliding spellings of the same id (`"1"`/`"01"`)
@@ -273,7 +244,7 @@ therefore fails loudly on everything:
 
 ```json
 "run_config_file": {
-  "path": "/content/drive/.../wall_ball_bootstrap.toml",
+  "path": "/content/drive/.../paddle_tennis.toml",
   "sha256": "…",
   "content": { "train": { … }, "env": { … } }
 }
@@ -292,7 +263,7 @@ won". `stage_summary.txt` adds a one-line `Run config: <basename>
 
 ```python
 cfg = build_train_config(
-    "WallBallBootstrap",
+    "PaddleTennis",
     log_dir=LOG_DIR,
     seed=SEED,
     config_file=CONFIG_FILE,   # str | Path | None (default None)
@@ -348,7 +319,7 @@ defaults to `None` (pass-nothing); ad-hoc sweeps edit the TOML.
 - Precedence: recipe < file < `quick_test` < explicit kwargs, one test per
   boundary, plus `total_timesteps`-beats-`quick_test` preserved.
 - Deep-merge: file overriding one `model_kwargs` key preserves the
-  recipe's remaining keys; `performance_gate` replaces wholesale.
+  recipe's remaining keys.
 - Loud failure: unknown train key (with suggestion text), rejected field,
   unknown table, missing file, malformed TOML, typo'd env kwarg caught by
   the eager probe.
@@ -373,6 +344,6 @@ defaults to `None` (pass-nothing); ad-hoc sweeps edit the TOML.
    always be named explicitly? Leaning explicit-only: an implicitly
    discovered config that silently changes runs is the exact failure mode
    this repo keeps paying for.
-3. Per-recipe sections in one shared file (`[recipes.WallBallBootstrap]`)
+3. Per-recipe sections in one shared file (`[recipes.PaddleTennis]`)
    vs one file per experiment. Leaning one file per experiment for v1 —
    simpler mental model, better diffs.

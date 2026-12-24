@@ -3,7 +3,7 @@
 The long-term goal of this project is to train humanoid agents that can rally
 and play tennis. The environments in this package form a progression of
 stepping stones toward that goal, from simple ball balancing and paddle
-juggling up to full wall-rally and (eventually) humanoid tennis.
+juggling up to two-sided paddle tennis and (eventually) humanoid tennis.
 """
 from __future__ import annotations
 
@@ -149,18 +149,9 @@ register(
     additional_wrappers=_HORIZON,
 )
 
-# WallBall uses realistic ball restitution and a slide_z range that can
-# address a grounded ball. Results from the earlier, nearly inelastic
-# implementation are not comparable.
-register(
-    id="CourtsideDynamics/WallBall",
-    entry_point="courtside_dynamics.envs.wall_ball:WallBallEnv",
-    additional_wrappers=_HORIZON,
-)
-
-# PaddleTennis is the two-sided rung between wall-ball and humanoid
-# tennis: the calibrated paddles rally 1v1 across a regulation net on
-# the probe-frozen 13 m court (docs/design_paddle_tennis.md).
+# PaddleTennis is the two-sided rung between the closed WallBall and
+# humanoid tennis: the calibrated paddles rally 1v1 across a regulation
+# net on the probe-frozen 13 m court (docs/design_paddle_tennis.md).
 register(
     id="CourtsideDynamics/PaddleTennis",
     entry_point="courtside_dynamics.envs.paddle_tennis:PaddleTennisEnv",

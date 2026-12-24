@@ -59,8 +59,10 @@ def test_the_physics_step_is_part_of_the_task():
 
 def test_both_paddles_reach_one_metre_behind_the_baseline(env):
     for side in CourtSide:
-        world = env._paddles[side].physical_world_range
-        near, far = sorted(abs(x) for x in world)
+        slide = env.data.joint(f"player_{side.label}_slide_x").qpos[0]
+        origin = env._paddles[side].world_x(env.data) - slide
+        ends = env.model.actuator(f"player_{side.label}_target_x").ctrlrange
+        near, far = sorted(abs(origin + ends))
         assert (near, far) == pytest.approx((0.1, env._rules.court.half_length + 1.0))
 
 

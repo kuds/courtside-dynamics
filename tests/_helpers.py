@@ -125,17 +125,6 @@ def has_active_contact(
     return False
 
 
-class FakeGetEnvModel:
-    """The ``model.get_env()`` shape SB3 callbacks read a training env
-    through -- just enough for callback unit tests."""
-
-    def __init__(self, training_env) -> None:
-        self._training_env = training_env
-
-    def get_env(self):
-        return self._training_env
-
-
 #: The tiny PaddleTennis runs' episode length, evaluation cadence and
 #: budget (:func:`tiny_paddle_config`): four evaluations.
 TINY_EPISODE_LEN = 300

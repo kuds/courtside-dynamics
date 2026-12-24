@@ -29,6 +29,12 @@ two of the deleted modules and already refused the current task, and the
 environment of the plain-view study. The six policies of that study can now be
 played only at an old commit.
 
+**Change 3 is done.** WallBall's code is at `dfe644a`. More went than the review
+lists. `config.json` lost three fields, the paddle's movable range, fence, home
+and damping went because only WallBall set them, and environments no longer say
+which settings may change during training. The files of an old run can still
+be read, but the package refuses to play or train it.
+
 Six reviewers each measured one part of the repository in scratch copies.
 Four more then attacked their claims, and one of the four carried out the
 removals together and ran the full test suite. Numbers come from commands run

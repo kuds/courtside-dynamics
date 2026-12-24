@@ -29,9 +29,9 @@ dependencies = [
     # size and culled part of that band, and the Stage-1 oracle was
     # calibrated there. On 3.16 it takes 138 steps and misses the target
     # (the test pins 129 and a landed target); swapping only bvh_aabb
-    # makes the 3.15 and 3.16 streams bit-identical. The PaddleTennis,
-    # WallBall and BallBounce per-step digests are identical from 3.12
-    # through 3.16, so the cap costs the paddle work nothing. Lift it
+    # makes the 3.15 and 3.16 streams bit-identical. The PaddleTennis
+    # and BallBounce per-step digests are identical from 3.12 through
+    # 3.16, so the cap costs the paddle work nothing. Lift it
     # once the humanoid code is archived (design M8) or its oracle is
     # recalibrated on refreshed bounds; the golden digests then prove the
     # paddle streams unchanged. See docs/DECISIONS.md, "Humanoid tennis
@@ -39,13 +39,12 @@ dependencies = [
     # >=3.12: the supported range is exactly the range that reproduces
     # the golden digests (tests/golden/env_digests.json). 3.12 through
     # 3.15 reproduce every case and the oracle's 129 steps; 3.11 moves
-    # the humanoid stream, 3.10 every case but WallBallTrueBaseline's
-    # random stream, and on 3.3 the oracle takes 127 steps.
+    # the humanoid stream, 3.10 every case, and on 3.3 the oracle takes
+    # 127 steps.
     "mujoco>=3.12,<3.16",
-    # 1.1.1: the gate/schedule callbacks call set_wrapper_attr(..., force=False)
-    # and read its bool result; 1.0.0 has neither the keyword nor the return.
-    # 1.1.0 has both, but its MujocoEnv asserts a four-mode render_modes
-    # list ("rgbd_tuple" included), so every courtside env fails to construct.
+    # 1.1.1 is the oldest tested release. The MujocoEnv of 1.1.0 asserts a
+    # four-mode render_modes list ("rgbd_tuple" included), so every courtside
+    # env fails to construct.
     "gymnasium>=1.1.1",
     "numpy>=1.26",
     # Gymnasium imports these from its MuJoCo rendering module when the env

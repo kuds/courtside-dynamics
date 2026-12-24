@@ -56,9 +56,8 @@ def test_mujoco_range_stops_before_the_release_that_moved_the_humanoid_oracle() 
 def test_mujoco_floor_is_the_oldest_release_that_reproduces_the_goldens() -> None:
     """3.12.0 through 3.15 reproduce every golden digest; 3.11 does not.
 
-    On 3.11.0 the humanoid stream moves; on 3.10.0 every CI case but
-    WallBallTrueBaseline's random stream moves (21 of 22), and on 3.3.0
-    the Stage-1 oracle takes 127 steps instead of 129.
+    On 3.11.0 the humanoid stream moves; on 3.10.0 every CI case moves,
+    and on 3.3.0 the Stage-1 oracle takes 127 steps instead of 129.
     """
     dependencies = _pyproject()["project"]["dependencies"]
     specifier = _requirement("mujoco", dependencies).specifier

@@ -187,41 +187,17 @@ def test_humanoid_notebook_reports_optional_metrics_and_disconnects() -> None:
     assert "disconnect_runtime(delay_seconds=30)" in notebook_source
 
 
-def test_sb3_notebook_runs_long_horizon_eval_after_training() -> None:
+def test_sb3_notebook_records_and_audits_after_training() -> None:
     notebook = _load_sb3_notebook()
     source = "\n".join(_source(cell) for cell in notebook["cells"])
 
     train_index = source.index("model = train(cfg)")
-    long_eval_index = source.index("evaluate_best_wall_ball(")
     video_index = source.index("record_best_model_video(")
     audit_index = source.index("missing = check_run_artifacts(")
-    assert train_index < long_eval_index < video_index < audit_index
+    assert train_index < video_index < audit_index
 
-    assert "RUN_LONG_HORIZON_EVAL = True" in source
-    assert "LONG_HORIZON_EPISODE_LEN = 5_000" in source
-    assert "LONG_HORIZON_N_EPISODES = 50" in source
-    assert "LONG_HORIZON_SEED_START = 10_000" in source
-    assert "WallBallVolley" in source
-    assert "WallBallBaseline" in source
-    assert "issubclass(RECIPES[ENV].env_cls, WallBallEnv)" in source
-    assert "if is_wall_ball_recipe and RUN_LONG_HORIZON_EVAL:" in source
-    assert 'if ENV == "WallBall" and RUN_LONG_HORIZON_EVAL:' not in source
-    # The audit env layers the run config's [env]/[eval_env] tables so
-    # an edited Drive TOML does not make the recorded-vs-audited
-    # constructor-profile check raise on the default workflow.
-    assert "base_env_overrides=(file_cfg.env if file_cfg else None)" in source
-    assert "**(file_cfg.eval_env if file_cfg else {})," in source
-    assert '"episode_len": long_episode_len,' in source
-    assert "make_eval_env_fn(" in source
-    assert '"return_survival_curve": long_eval["return_survival_curve"]' in source
+    # The run config's [env]/[eval_env] tables reach the evaluation env.
     assert "cfg.eval_env_fn or cfg.env_fn" in source
-    assert "WALL_BALL_LONG_HORIZON_ARTIFACTS" in source
-    artifacts_index = source.index(
-        "long_horizon_artifacts = WALL_BALL_LONG_HORIZON_ARTIFACTS"
-    )
-    assert artifacts_index < long_eval_index
-    assert "best_model_long_horizon_eval.json" in source
-    assert "best_model_long_horizon_episodes.csv" in source
     assert "cfg.env_fn =" not in source
     assert "RECIPES[ENV].env_kwargs[" not in source
 
@@ -246,8 +222,8 @@ def test_sb3_notebook_uses_run_config_files_not_pinned_model_kwargs() -> None:
         _source(cell) for cell in _load_sb3_notebook()["cells"]
     )
     # The 20260717 A/B (run 025611 vs 165358) showed the old pinned
-    # bundle prevents WallBall from learning at all; the notebook must
-    # default to recipe/SB3 behavior and route tweaks through TOML files.
+    # bundle prevents learning at all; the notebook must default to
+    # recipe/SB3 behavior and route tweaks through TOML files.
     assert "MODEL_KWARGS = None" in source
     assert 'MODEL_KWARGS = {"ent_coef": 0.02' not in source
     # CONFIG_FILE is a mode switch: "auto" resolves the recipe's TOML
@@ -276,7 +252,6 @@ def test_sb3_notebook_uses_run_config_files_not_pinned_model_kwargs() -> None:
     # starters are copied (never edited in site-packages).
     assert "available_run_configs" in source
     assert "copy_starter_config" in source
-    assert "WallBallBootstrap" in source
     assert "cfg.run_config_file" in source
 
 
@@ -362,8 +337,8 @@ def test_sb3_notebook_replay_uses_tennis_court_style() -> None:
     # The replay env derives from the run's own factory (so a TOML's
     # [env]/[eval_env] overrides survive), with only the render-only
     # style applied on top -- on every court that supports styles
-    # (WallBall and PaddleTennis both expose ``court_style``; envs
-    # without it pass through untouched).
+    # (PaddleTennis exposes ``court_style``; envs without it pass
+    # through untouched).
     assert "base_replay_env_fn = cfg.eval_env_fn or cfg.env_fn" in source
     assert 'if hasattr(env, "court_style"):' in source
     assert "env.court_style = REPLAY_COURT_STYLE" in source
@@ -563,9 +538,9 @@ def test_sb3_notebook_demands_a_gpu_for_the_sac_family_only(
 
 @pytest.mark.parametrize("case", ["rendering_unavailable", "recording_fails"])
 def test_sb3_replay_cell_never_stops_the_notebook(monkeypatch, capsys, case) -> None:
-    """9b is optional evidence. Where rendering is unavailable (a Colab CPU
+    """9 is optional evidence. Where rendering is unavailable (a Colab CPU
     runtime has no display) or the recording raises (a codec), it says why
-    and returns, so the artifact audit (9c), the Drive mirror (9d) and the
+    and returns, so the artifact audit (9b), the Drive mirror (9c) and the
     disconnect (10) still run under Run-All."""
     from courtside_dynamics import notebook_utils
     from courtside_dynamics.callbacks import video_record

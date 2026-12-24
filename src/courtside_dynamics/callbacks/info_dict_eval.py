@@ -1,11 +1,10 @@
 """Per-episode ``info`` dict aggregation for evaluation rollouts.
 
 SB3's ``EvalCallback`` logs mean reward across eval episodes, but it
-ignores everything in the ``info`` dict. For WallBall that's most of
-the useful signal: without per-episode bounce counts, paddle/wall hit
-counts, and (for envs that have one) time spent in each phase, the
-TensorBoard curves don't tell you whether the agent is learning to
-rally or just drifting.
+ignores everything in the ``info`` dict. That's most of the useful
+signal: without per-episode bounce counts, hit counts, and (for envs that
+have one) time spent in each phase, the TensorBoard curves don't tell you
+whether the agent is learning to rally or just drifting.
 
 ``InfoDictEvalCallback`` rolls ``n_eval_episodes`` on a separate eval
 ``VecEnv``, collects every scalar ``info`` key it sees, and emits four
@@ -37,7 +36,6 @@ import hashlib
 import json
 import numbers
 import os
-import shutil
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
@@ -902,10 +900,10 @@ class InfoDictEvalCallback(BaseCallback):
         When ``success_key`` is set, an episode counts as a success if
         its terminal ``info[success_key]`` is ``>= success_threshold``,
         and the fraction of successful episodes is logged as
-        ``<prefix>/success_rate``. For WallBall, ``success_key=
+        ``<prefix>/success_rate``. For example, ``success_key=
         "bounce_count"`` with threshold 1 yields "fraction of eval
-        episodes that completed at least one full rally" -- the real task
-        metric that mean reward (shaping-dominated) obscures.
+        episodes with at least one bounce" -- the real task metric that
+        mean reward (shaping-dominated) obscures.
     info_keys:
         Optional allowlist of scalar keys to aggregate on every step. The
         default, ``None``, preserves the original all-scalars behaviour.
@@ -921,9 +919,9 @@ class InfoDictEvalCallback(BaseCallback):
         Mapping from a terminal counter key to positive integer thresholds.
         For every threshold, the callback logs the fraction of evaluation
         episodes whose terminal counter reached it as
-        ``<key>_ep_ge_<threshold>_rate``. For example, WallBall configures
-        ``{"bounce_count": (2, 3, 5)}`` so a one-return plateau remains
-        visible even when the mean counter improves through rare outliers.
+        ``<key>_ep_ge_<threshold>_rate``. For example,
+        ``{"bounce_count": (2, 3, 5)}`` keeps a one-return plateau visible
+        even when the mean counter improves through rare outliers.
     episode_sum_keys:
         Collected step keys treated as per-step increments and summed
         over each episode; the per-episode totals are averaged across
@@ -1010,8 +1008,9 @@ class InfoDictEvalCallback(BaseCallback):
     degenerate_guard_keys:
         Metric names that must all be exactly ``0.0`` for the
         degenerate-signal stop to fire. Pick the lowest rung of the
-        env's competence ladder (e.g. ``paddle_hit_count_ep_mean`` for
-        WallBall: no contact at all means nothing can improve). A key
+        env's competence ladder (e.g.
+        ``episode_legal_hit_count_a_ep_mean`` for PaddleTennis: no contact at
+        all means nothing can improve). A key
         missing from an evaluation blocks the guard -- absence of
         evidence is not a dead run.
     degenerate_flat_keys:
@@ -1070,7 +1069,7 @@ class InfoDictEvalCallback(BaseCallback):
         Record SB3's update count at evaluation in the CSV, logger
         and selected checkpoint metadata. It counts optimization epochs
         for PPO and gradient updates for SAC. The count stays separate
-        from the metrics used by the gate and selection rule.
+        from the metrics used by the selection rule.
     best_ledger:
         ``train()``'s ``experiments.records.BestSaveLedger``: every best
         save's digests, so the run record can tell a save split between
@@ -1290,28 +1289,14 @@ class InfoDictEvalCallback(BaseCallback):
         self._best_confirm_score: tuple[float, ...] | None = None
         self._evals_since_best = 0
         self._eval_count = 0
-        # Caller-owned scalars merged into every evaluation's metrics
-        # (see set_context_metric). Ordered dict so CSV rows stay stable.
-        self._context_metrics: dict[str, float] = {}
-        # Most recent evaluation's aggregated metrics and a monotonically
-        # increasing completion counter, for consumers that react to
-        # evaluations (e.g. performance-gated curriculum callbacks).
-        self.last_metrics: dict[str, float] | None = None
         # The confirmation batch's metrics when ``confirm_best`` re-sampled
         # a candidate on the most recent evaluation, else None. Published
         # as diagnostic surface: the batch is a full ``n_eval_episodes``
         # rollout that otherwise vanishes except for the copy stored in
-        # best_model_meta.json.
-        #
-        # Deliberately NOT pooled into the curriculum gate's promotion
-        # window, though it is tempting to -- see docs/DECISIONS.md. The
-        # batch is CONDITIONALLY sampled (it only runs when the primary
-        # batch beat the running best), so averaging it in regresses
-        # exactly the high draws toward the mean and leaves low draws
-        # alone. That biases the window downward, silently raising the
-        # gate bar.
+        # best_model_meta.json. Do not average it with the primary batches:
+        # it only runs when the primary batch beat the running best, so it
+        # would pull down the high draws alone (docs/DECISIONS.md).
         self.last_confirmation_metrics: dict[str, float] | None = None
-        self.completed_evals = 0
         # (score, guard values) for the most recent evaluations, sized to
         # the degenerate-signal window.
         self._recent_signal: deque[
@@ -1360,12 +1345,8 @@ class InfoDictEvalCallback(BaseCallback):
 
         self._last_episode_samples = None
         metrics = self._collect_metrics()
-        self._merge_context(metrics)
-        self.last_metrics = dict(metrics)
-        # Cleared per evaluation so a consumer never pools a stale
-        # confirmation from an earlier eval.
+        # Cleared, so that a new best never gets an old confirmation.
         self.last_confirmation_metrics = None
-        self.completed_evals += 1
 
         logger = self.logger
         rows = self._csv_rows(metrics)
@@ -1523,10 +1504,8 @@ class InfoDictEvalCallback(BaseCallback):
             # One readable line per evaluation, at eval_freq cadence --
             # the periodic progress SB3's EvalCallback used to print
             # before headline selection retired it. ``log_prefix``
-            # leads so the matched-stage and final-config streams stay
-            # distinguishable when both are verbose. The stage index is
-            # read from the context metrics because ``_merge_context``
-            # runs after this method returns.
+            # leads so two streams stay distinguishable when both are
+            # verbose.
             fields = [
                 f"step={self.num_timesteps}",
                 f"episodes={total_episodes}",
@@ -1538,9 +1517,6 @@ class InfoDictEvalCallback(BaseCallback):
             episode_length = metrics.get("episode_length")
             if episode_length is not None:
                 fields.append(f"len={episode_length:.0f}")
-            stage = self._context_metrics.get("curriculum_stage_index")
-            if stage is not None:
-                fields.append(f"stage={stage:.0f}")
             for key in self.best_metric_keys[:1]:
                 selection_value = metrics.get(key)
                 if selection_value is not None:
@@ -1590,10 +1566,9 @@ class InfoDictEvalCallback(BaseCallback):
 
         Mirrors :meth:`_collect_metrics`'s naming for an eval env whose
         ``info`` carries the scalar keys ``info_scalar_keys`` (e.g. from
-        one probe reset and step), plus the context metrics already
-        set. Phase fractions for integer phases without a declared
-        label cannot be enumerated; :meth:`unresolvable_metrics`
-        accepts those by pattern.
+        one probe reset and step). Phase fractions for integer phases
+        without a declared label cannot be enumerated;
+        :meth:`unresolvable_metrics` accepts those by pattern.
         """
         available = set(info_scalar_keys)
         if self.info_keys is None:
@@ -1601,7 +1576,6 @@ class InfoDictEvalCallback(BaseCallback):
         else:
             step_keys = {key for key in self.info_keys if key in available}
         names = {"episode_length", "episode_reward_mean"}
-        names.update(self._context_metrics)
         for key in step_keys:
             names.update(
                 (f"{key}_mean", f"{key}_max", f"{key}_final", f"{key}_ep_mean")
@@ -1641,21 +1615,15 @@ class InfoDictEvalCallback(BaseCallback):
         self,
         names: Iterable[str],
         info_scalar_keys: Iterable[str],
-        *,
-        context_names: Iterable[str] = (),
     ) -> list[str]:
         """The ``names`` no evaluation of this callback could ever emit.
 
-        ``context_names`` are context metrics a caller will set later
-        (a performance gate stamps its stage index at training start).
         An unresolvable selection key would invalidate every batch.
         An unresolvable guard key would keep the degenerate-signal
         stop disarmed for the whole run.
         """
         available = set(info_scalar_keys)
-        producible = self.producible_metric_names(available) | set(
-            context_names
-        )
+        producible = self.producible_metric_names(available)
         phase_prefix = (
             "phase_frac_"
             if self.phase_key is not None and self.phase_key in available
@@ -1671,57 +1639,6 @@ class InfoDictEvalCallback(BaseCallback):
                 and name[len(phase_prefix):].lstrip("-").isdigit()
             )
         ]
-
-    def set_context_metric(self, name: str, value: float) -> None:
-        """Attach a caller-owned scalar to every subsequent evaluation.
-
-        The value is merged into the aggregated metrics of each future
-        evaluation, so it reaches TensorBoard, the long-format CSV,
-        ``last_metrics`` consumers, and ``best_model_meta.json``. The
-        canonical use is a performance-gated curriculum stamping its
-        stage index onto the matched eval stream: run
-        20260721_004722's stage timeline was reconstructible only by
-        joining logger columns by timestep, because no eval artifact
-        recorded which geometry it measured. Setting the same name again
-        overwrites the previous value (a stage advance).
-        """
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError("context metric name must be a non-empty string")
-        resolved = float(value)
-        if not np.isfinite(resolved):
-            raise ValueError("context metric value must be finite")
-        self._context_metrics[name] = resolved
-
-    def _merge_context(self, metrics: dict[str, float]) -> None:
-        """Merge context scalars, refusing to shadow a collected metric.
-
-        A collision means an env info key and a context name overlap --
-        silently preferring either side would corrupt whichever consumer
-        expected the other, so fail loudly on the first evaluation.
-        """
-        for name, value in self._context_metrics.items():
-            if name in metrics:
-                raise ValueError(
-                    f"context metric '{name}' collides with a collected "
-                    f"evaluation metric of the same name"
-                )
-            metrics[name] = value
-
-    def reset_selection_state(self) -> None:
-        """Forget the best score, patience, and degenerate-signal window.
-
-        For callers that change the evaluation distribution mid-run (a
-        performance-gated curriculum advancing a stage): scores from
-        different distributions are not comparable, so a best banked on
-        an easier stage must not bar a genuinely better later policy --
-        nor should flatness or patience accrued across the boundary
-        count. Saved best artifacts stay on disk until a post-reset
-        evaluation produces a new best and overwrites them.
-        """
-        self._best_score = None
-        self._best_confirm_score = None
-        self._evals_since_best = 0
-        self._recent_signal.clear()
 
     def _warn_missing_guard_metrics(self, metrics: Mapping[str, float]) -> None:
         """A missing guard metric prevents a degenerate-signal stop."""
@@ -1740,7 +1657,6 @@ class InfoDictEvalCallback(BaseCallback):
     def _confirmation_metrics(self) -> dict[str, float]:
         """Publish the independent sample even if the challenger loses."""
         metrics = self._collect_confirmation_metrics()
-        self._merge_context(metrics)
         self.last_confirmation_metrics = dict(metrics)
         return metrics
 
@@ -1926,12 +1842,7 @@ class InfoDictEvalCallback(BaseCallback):
         # SB3 appends ".zip" only to a path without a suffix; the
         # temporary's ".tmp-<pid>" keeps it as given.
         artifact_paths = {"best_model.zip": staged.stage(model_path)}
-        from courtside_dynamics.callbacks.performance_gate import (
-            restore_paused_gradient_steps,
-        )
-
-        with restore_paused_gradient_steps(self.model):
-            self.model.save(artifact_paths["best_model.zip"])
+        self.model.save(artifact_paths["best_model.zip"])
         get_vec_norm = getattr(self.model, "get_vec_normalize_env", None)
         vec_norm = get_vec_norm() if get_vec_norm is not None else None
         if vec_norm is not None:
@@ -1987,14 +1898,6 @@ class InfoDictEvalCallback(BaseCallback):
                 if confirmation is not None
                 else {}
             ),
-            # Context scalars active at selection time (e.g. the
-            # curriculum stage this best was measured at), so "best 3.80"
-            # is never ambiguous about its geometry again.
-            **(
-                {"context": dict(self._context_metrics)}
-                if self._context_metrics
-                else {}
-            ),
             # Bind the checkpoint and its observation statistics to this
             # selection event. A same-shape normalizer from another run would
             # otherwise load successfully while silently changing every input.
@@ -2011,53 +1914,14 @@ class InfoDictEvalCallback(BaseCallback):
             json.dump(meta, f, indent=2)
             f.write("\n")
 
-    #: The co-produced triple ``_save_best`` writes; ``archive_best``
-    #: copies whichever of these exist (the normalizer is absent when
-    #: the model trains without VecNormalize).
-    _BEST_ARTIFACT_NAMES = (
-        "best_model.zip",
-        "best_vec_normalize.pkl",
-        "best_model_meta.json",
-    )
-
-    def archive_best(self, destination_dir: str) -> dict[str, Any] | None:
-        """Copy the current best artifacts into ``destination_dir``.
-
-        For stage-gated curricula, called immediately before
-        ``reset_selection_state``: the reset lets the next stage's first
-        evaluation overwrite ``best_model.zip``, which destroys the
-        departing stage's champion (runs 20260721_142121 and
-        20260722_002913 each ended wanting exactly that checkpoint --
-        the stage-entry policy was the best either run ever measured at
-        the next stage's geometry, and only one of them happened to
-        survive as the run-level best). Returns the parsed
-        ``best_model_meta.json`` of the archived best, or ``None`` when
-        there is nothing to archive (no save path configured, or no
-        completed evaluation yet).
-        """
-        if self.best_model_save_path is None:
-            return None
-        meta_path = os.path.join(
-            self.best_model_save_path, "best_model_meta.json"
-        )
-        if not os.path.isfile(meta_path):
-            return None
-        os.makedirs(destination_dir, exist_ok=True)
-        for name in self._BEST_ARTIFACT_NAMES:
-            source = os.path.join(self.best_model_save_path, name)
-            if os.path.isfile(source):
-                shutil.copy2(source, os.path.join(destination_dir, name))
-        with open(meta_path) as stream:
-            return json.load(stream)
-
     def _append_csv(self, metrics: Mapping[str, float], timestep: int) -> None:
         """Append one (timestep, metric, value) row per metric in long format.
 
         Diagnostic-only, like the npz writer: an I/O failure (a Google
         Drive FUSE hiccup, a full disk) logs and continues rather than
         propagating out of ``model.learn()`` and losing the run's
-        closing artifacts (lesson 7). TensorBoard and ``last_metrics``
-        still carry this evaluation's values.
+        closing artifacts (lesson 7). TensorBoard still carries this
+        evaluation's values.
         """
         path = self.csv_path
         if path is None:
