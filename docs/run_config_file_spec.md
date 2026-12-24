@@ -67,11 +67,11 @@ serve_vy_max = 1.1
 ```
 
 - `requires_algo = "PPO"`, above the first table, says that the file is for
-  one algorithm only. `build_train_config` then refuses every other one, also
-  when it is only the recipe's default. A file cannot choose the
-  algorithm, so the caller still passes `algo=`. Without the key a file works
-  with any algorithm. Use it for a file whose budget or reward was tuned for
-  one algorithm, as in `paddle_tennis_ppo.toml`.
+  one algorithm only. `build_train_config` then refuses every other algorithm,
+  even if it is the recipe's default. A file cannot choose the algorithm, so
+  the caller still passes `algo=`. Without the key a file works with any
+  algorithm. Use it for a file whose budget or reward was tuned for one
+  algorithm, as in `paddle_tennis_ppo.toml`.
 - `[train]` keys must be `TrainConfig` field names. Callable-valued,
   runtime-only, and builder-owned fields are **rejected**: `env_fn`,
   `eval_env_fn`, `extra_callbacks`, `info_row_fn`, `warm_start` (v1; see

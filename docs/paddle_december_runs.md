@@ -16,7 +16,7 @@ long runs. They are not in git, so use the owner's copies or train them first.
 The commands are at the end of each study page. Before you start:
 
 - **Python.** Ubuntu 24.04 itself has Python 3.12. Install 3.13.18 first, for
-  example with `uv`. If `uv` does not find this version, it may be too old.
+  example with `uv`. If `uv` does not find this version, update `uv` first.
 - **A second study.** The commands are written for an empty folder. If you have
   the clone and the environment from another study, wait until its last job has
   finished, because the next step changes the code. Then go to the clone, run

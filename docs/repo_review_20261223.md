@@ -16,12 +16,11 @@ The rest of this page was written before these decisions. Sections 1 to 3 and
 **Do not follow them there:** the environment, its recipes, its notebook and
 the robot files stay.
 
-**Change 1 is done,** so the gaps it lists are closed: see
-[`experiments.md`](experiments.md) and
-[`paddle_december_runs.md`](paddle_december_runs.md). Sections 4 and 5 describe
-the state before it. Two of their warnings still hold: a run with the defaults
-of the recipe or the notebooks can end early, and no rerun on another machine
-was tried.
+**Change 1 is done.** Sections 1, 4 and 5 describe the state before it. The
+gaps it lists in section 7 are closed: see [`experiments.md`](experiments.md)
+and [`paddle_december_runs.md`](paddle_december_runs.md). Two points of section
+5 stay open. A run with the defaults of the recipe or the notebooks can still
+end early, and no rerun on another machine was tried.
 
 Six reviewers each measured one part of the repository in scratch copies.
 Four more then attacked their claims, and one of the four carried out the
