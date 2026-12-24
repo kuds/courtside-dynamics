@@ -24,7 +24,8 @@
 # launches. WallBall: the 27 directories of the five era folders
 # (WallBallBaseline, WallBallDepthCurriculum,
 # WallBallDepthCurriculumAligned, WallBallGoalRally,
-# WallBallTrueBaseline).
+# WallBallTrueBaseline). WallBall is closed. Its last code is at commit
+# dfe644a, and an old policy needs the commit that trained it.
 
 # --- PaddleTennis ------------------------------------------------------
 
@@ -319,30 +320,32 @@ campaign = "wall_ball"
 lever = "era/goal_rally"
 verdict = "campaign goal met: a sustained rally from the workspace baseline (run 20260728_225217, replicated 2026-07-30)"
 doc = "docs/wall_ball_goal_rally_20260728_225217_review.md"
+note = "its policy needs commit 5f38c82, which trained it"
 
 [runs."20260729_140112"]
 campaign = "wall_ball"
 lever = "era/goal_rally"
 verdict = "campaign goal met: a sustained rally from the workspace baseline (run 20260728_225217, replicated 2026-07-30)"
 doc = "docs/wall_ball_goal_rally_replication_20260730_review.md"
-note = "replication, seed 1, patience 60"
+note = "replication, seed 1, patience 60; its policy needs commit 5f38c82, which trained it"
 
 [runs."20260730_005134"]
 campaign = "wall_ball"
 lever = "era/goal_rally"
 verdict = "campaign goal met: a sustained rally from the workspace baseline (run 20260728_225217, replicated 2026-07-30)"
 doc = "docs/wall_ball_goal_rally_replication_20260730_review.md"
-note = "replication, seed 2"
+note = "replication, seed 2; its policy needs commit 5f38c82, which trained it"
 
 [runs."20260731_132322"]
 campaign = "wall_ball"
 lever = "era/true_baseline"
 verdict = "the true-baseline era opened on its first run; the replication split (reliability 2/2, era skill 1/2) and the wall-ball chapter closed (2026-08-02)"
 doc = "docs/wall_ball_true_baseline_20260731_132322_review.md"
+note = "its policy needs commit 877ca53, which trained it"
 
 [runs."20260801_144043"]
 campaign = "wall_ball"
 lever = "era/true_baseline"
 verdict = "the true-baseline era opened on its first run; the replication split (reliability 2/2, era skill 1/2) and the wall-ball chapter closed (2026-08-02)"
 doc = "docs/wall_ball_true_baseline_replication_20260801_review.md"
-note = "replication"
+note = "replication; its policy needs commit f8886e2, which trained it"

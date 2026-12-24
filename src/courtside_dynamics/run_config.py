@@ -8,12 +8,10 @@ optional top-level tables:
 - ``[train]``: :class:`~courtside_dynamics.training.train.TrainConfig`
   fields. Mapping-valued fields (``model_kwargs``, ``phase_labels``,
   ``info_eval_survival_thresholds``) deep-merge one level onto the
-  recipe's values; ``performance_gate`` replaces wholesale (an ordered
-  stage ladder has no unambiguous element-wise merge), and so does a
-  ``[train.best_metric_min_delta]`` per-key table (a scalar and a
-  mapping have no element-wise merge, and a partial merge would keep
-  deltas for keys the file may have dropped); everything else
-  replaces.
+  recipe's values; a ``[train.best_metric_min_delta]`` per-key table
+  replaces wholesale (a scalar and a mapping have no element-wise merge,
+  and a partial merge would keep deltas for keys the file may have
+  dropped); everything else replaces.
 - ``[train.algo.sac]`` / ``[train.algo.ppo]``: the same fields for one
   algorithm family only (``training.algos.algo_family``; DemoSAC runs
   read ``sac``). The run family's table merges after the flat
@@ -32,10 +30,10 @@ arguments.
 
 TOML has no ``None``; the sentinel string ``"none"`` (any case) converts
 to ``None`` recursively throughout every table (including nested tables
-such as ``model_kwargs.policy_kwargs`` and ``performance_gate`` stages).
-Two exceptions: ``phase_labels`` values are display text (a phase
-legitimately named ``"none"`` stays one; its keys -- TOML forces
-strings -- convert strictly to ``int``, and values must be strings),
+such as ``model_kwargs.policy_kwargs``). Two exceptions:
+``phase_labels`` values are display text (a phase legitimately named
+``"none"`` stays one; its keys -- TOML forces strings -- convert
+strictly to ``int``, and values must be strings),
 and a ``[train]`` key whose ``TrainConfig`` field is not Optional
 (``n_envs``, ``model_kwargs``, ``record_video``, ...) rejects the
 sentinel outright -- the smuggled ``None`` would only crash
@@ -59,6 +57,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
+
+from courtside_dynamics.task_identity import refuse_closed
 
 _ALLOWED_TABLES = ("train", "env", "eval_env")
 
@@ -95,8 +95,7 @@ _REJECTED_TRAIN_KEYS = {
 }
 
 # Mapping-valued TrainConfig fields that deep-merge one level onto the
-# recipe's value. performance_gate is deliberately absent: it replaces
-# wholesale.
+# recipe's value.
 DEEP_MERGE_TRAIN_KEYS = (
     "model_kwargs",
     "phase_labels",
@@ -125,9 +124,9 @@ class RunFileConfig:
 def _convert_none_sentinels(value: Any) -> Any:
     """Recursively convert the ``"none"`` sentinel to ``None``.
 
-    Descends into tables and into tables nested inside arrays (e.g.
-    ``performance_gate`` stages); scalar array elements are left alone
-    -- a tuple-valued env kwarg has no meaningful ``None`` element.
+    Descends into tables and into tables nested inside arrays; scalar
+    array elements are left alone -- a tuple-valued env kwarg has no
+    meaningful ``None`` element.
     Always builds fresh containers, so ``raw`` keeps the file verbatim.
     """
     if isinstance(value, str) and value.lower() == "none":
@@ -197,141 +196,6 @@ def _convert_phase_labels(labels: Any, path: str) -> dict[int, Any]:
     return converted
 
 
-_GATE_REQUIRED_KEYS = ("metric_key", "threshold", "sustain_evals", "stages")
-
-
-def _gate_known_keys() -> tuple[str, ...]:
-    """The exact key set ``train()`` reads from a gate mapping.
-
-    Imported from ``train`` (lazily -- it pulls in SB3/torch, and every
-    caller of this helper is already inside a validation that imports
-    it) so the TOML allowlist can never lag a new gate lever again: the
-    0.24.0 ``stage_eval_budget`` pair was accepted by ``train()`` but
-    rejected here for two releases while the lists were hand-copied.
-    """
-    from courtside_dynamics.training.train import PERFORMANCE_GATE_KEYS
-
-    optional = sorted(PERFORMANCE_GATE_KEYS - set(_GATE_REQUIRED_KEYS))
-    return _GATE_REQUIRED_KEYS + tuple(optional)
-
-
-def _validate_performance_gate(gate: Any, path: str) -> None:
-    """Check the gate so a broken one fails here, with the file named,
-    instead of inside ``train()`` after environments and loggers have
-    spun up. ``train()`` reads exactly the four required keys, so an
-    unknown key is a silent no-op -- rejected like unknown ``[train]``
-    keys. (Deep semantic validation -- metric existence, stage attrs --
-    stays with ``PerformanceGatedEnvStagesCallback``.)"""
-    if not isinstance(gate, dict):
-        raise ValueError(
-            f"{path}: [train.performance_gate] must be a table (or the "
-            f'"none" sentinel to disable the recipe\'s gate)'
-        )
-    missing = [key for key in _GATE_REQUIRED_KEYS if key not in gate]
-    if missing:
-        raise ValueError(
-            f"{path}: [train.performance_gate] replaces the recipe's gate "
-            f"wholesale and must define {missing}"
-        )
-    known_keys = _gate_known_keys()
-    unknown = sorted(set(gate) - set(known_keys))
-    if unknown:
-        suggestions = difflib.get_close_matches(unknown[0], known_keys, n=3)
-        hint = (
-            f"; did you mean {', '.join(map(repr, suggestions))}?"
-            if suggestions
-            else ""
-        )
-        raise ValueError(
-            f"{path}: unknown [train.performance_gate] key(s) "
-            f"{unknown}{hint} (train() reads exactly "
-            f"{list(known_keys)}, so anything else would be "
-            f"silently ignored)"
-        )
-    if not isinstance(gate["metric_key"], str):
-        raise ValueError(
-            f"{path}: [train.performance_gate] metric_key must be a "
-            f"string, got {gate['metric_key']!r}"
-        )
-    threshold = gate["threshold"]
-    if isinstance(threshold, bool) or not isinstance(
-        threshold, (int, float)
-    ):
-        raise ValueError(
-            f"{path}: [train.performance_gate] threshold must be a "
-            f"number, got {threshold!r}"
-        )
-    sustain = gate["sustain_evals"]
-    if isinstance(sustain, bool) or not isinstance(sustain, int):
-        raise ValueError(
-            f"{path}: [train.performance_gate] sustain_evals must be an "
-            f"integer, got {sustain!r}"
-        )
-    stages = gate["stages"]
-    if (
-        not isinstance(stages, list)
-        or not stages
-        or not all(isinstance(stage, dict) and stage for stage in stages)
-    ):
-        raise ValueError(
-            f"{path}: [train.performance_gate.stages] must be a non-empty "
-            f"array of non-empty tables"
-        )
-    if "promotion_rule" in gate and not isinstance(
-        gate["promotion_rule"], str
-    ):
-        raise ValueError(
-            f"{path}: [train.performance_gate] promotion_rule must be a "
-            f"string, got {gate['promotion_rule']!r}"
-        )
-    if "advance_update_pause_steps" in gate:
-        pause = gate["advance_update_pause_steps"]
-        if isinstance(pause, bool) or not isinstance(pause, int):
-            raise ValueError(
-                f"{path}: [train.performance_gate] "
-                f"advance_update_pause_steps must be an integer, "
-                f"got {pause!r}"
-            )
-    if "clear_replay_buffer_on_advance" in gate and not isinstance(
-        gate["clear_replay_buffer_on_advance"], bool
-    ):
-        raise ValueError(
-            f"{path}: [train.performance_gate] "
-            f"clear_replay_buffer_on_advance must be a boolean, got "
-            f"{gate['clear_replay_buffer_on_advance']!r}"
-        )
-    if "reset_entropy_on_advance" in gate and not isinstance(
-        gate["reset_entropy_on_advance"], bool
-    ):
-        raise ValueError(
-            f"{path}: [train.performance_gate] reset_entropy_on_advance "
-            f"must be a boolean, got {gate['reset_entropy_on_advance']!r}"
-        )
-    if "entropy_reset_value" in gate and gate["entropy_reset_value"] is not None:
-        value = gate["entropy_reset_value"]
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(
-                f"{path}: [train.performance_gate] entropy_reset_value "
-                f'must be a number (or the "none" sentinel), got {value!r}'
-            )
-    if "stage_eval_budget" in gate and gate["stage_eval_budget"] is not None:
-        budget = gate["stage_eval_budget"]
-        if isinstance(budget, bool) or not isinstance(budget, int) or budget < 1:
-            raise ValueError(
-                f"{path}: [train.performance_gate] stage_eval_budget "
-                f'must be a positive integer (or the "none" sentinel), '
-                f"got {budget!r}"
-            )
-    if "stage_eval_budget_action" in gate and gate[
-        "stage_eval_budget_action"
-    ] not in ("stop", "advance"):
-        raise ValueError(
-            f"{path}: [train.performance_gate] stage_eval_budget_action "
-            f"must be 'stop' or 'advance', got "
-            f"{gate['stage_eval_budget_action']!r}"
-        )
-
-
 def _is_number(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float))
 
@@ -396,117 +260,6 @@ def _validate_evaluation_fields(train: dict[str, Any], path: str) -> None:
             f"{path}: [train] eval_reset_options must be an array of "
             f'tables (e.g. [{{serve_side = "a"}}, {{serve_side = "b"}}]), '
             f"got {options!r}"
-        )
-
-
-def _ladder_cert_known_keys() -> tuple[str, ...]:
-    """The exact spec keys ``train()``'s startup certification reads.
-
-    Imported from ``ladder_certification`` (lazily, mirroring
-    :func:`_gate_known_keys`) so the allowlist tracks the certifier:
-    ``feasibility_ge2_floor`` shipped in 0.25.0 while the hand-copied
-    list here still rejected it.
-    """
-    from courtside_dynamics.training.ladder_certification import SPEC_KEYS
-
-    return tuple(sorted(SPEC_KEYS))
-
-
-def _validate_ladder_certification(spec: Any, path: str) -> None:
-    """Check the certification spec so a broken one fails here, with the
-    file named, instead of at ``train()`` startup with a bare KeyError.
-    Like ``performance_gate``, the table replaces the recipe's spec
-    wholesale, so a partial override that drops ``oracle_probes`` is a
-    load-time error, not a startup crash."""
-    from courtside_dynamics.training.ladder_certification import PROBE_KINDS
-
-    if not isinstance(spec, dict):
-        raise ValueError(
-            f"{path}: [train.ladder_certification] must be a table (or "
-            f'the "none" sentinel to disable the recipe\'s certification)'
-        )
-    known_keys = _ladder_cert_known_keys()
-    unknown = sorted(set(spec) - set(known_keys))
-    if unknown:
-        suggestions = difflib.get_close_matches(
-            unknown[0], known_keys, n=3
-        )
-        hint = (
-            f"; did you mean {', '.join(map(repr, suggestions))}?"
-            if suggestions
-            else ""
-        )
-        raise ValueError(
-            f"{path}: unknown [train.ladder_certification] key(s) "
-            f"{unknown}{hint} (train() reads exactly "
-            f"{list(known_keys)}, so anything else would be "
-            f"silently ignored)"
-        )
-    if "oracle_probes" not in spec:
-        raise ValueError(
-            f"{path}: [train.ladder_certification] replaces the recipe's "
-            f"spec wholesale and must define oracle_probes (one table "
-            f"with exactly one of "
-            f"{'/'.join(repr(kind) for kind in PROBE_KINDS)} per gate "
-            f"stage)"
-        )
-    probes = spec["oracle_probes"]
-    if not isinstance(probes, list) or not probes:
-        raise ValueError(
-            f"{path}: [train.ladder_certification] oracle_probes must be "
-            f"a non-empty array of tables"
-        )
-    for index, probe in enumerate(probes):
-        if (
-            not isinstance(probe, dict)
-            or len(probe) != 1
-            or next(iter(probe)) not in PROBE_KINDS
-        ):
-            raise ValueError(
-                f"{path}: [train.ladder_certification] oracle_probes"
-                f"[{index}] must be a table with exactly one of "
-                f"{', '.join(repr(kind) for kind in PROBE_KINDS)}, "
-                f"got {probe!r}"
-            )
-        value = next(iter(probe.values()))
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(
-                f"{path}: [train.ladder_certification] oracle_probes"
-                f"[{index}] value must be a number, got {value!r}"
-            )
-    for key, minimum in (("episodes", 1), ("seed_start", 0),
-                         ("max_episode_steps", 1)):
-        if key in spec:
-            value = spec[key]
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, int)
-                or value < minimum
-            ):
-                raise ValueError(
-                    f"{path}: [train.ladder_certification] {key} must be "
-                    f"an integer >= {minimum}, got {value!r}"
-                )
-    if "feasibility_ge2_floor" in spec:
-        floor = spec["feasibility_ge2_floor"]
-        if (
-            floor is None
-            or isinstance(floor, bool)
-            or not isinstance(floor, (int, float))
-            or not 0.0 < floor <= 1.0
-        ):
-            # None (the "none" sentinel) is rejected too: the certifier
-            # calls float() on the value, so omit the key to keep the
-            # stock floor instead.
-            raise ValueError(
-                f"{path}: [train.ladder_certification] "
-                f"feasibility_ge2_floor must be a number in (0, 1] "
-                f"(omit the key for the stock floor), got {floor!r}"
-            )
-    if "enforce" in spec and not isinstance(spec["enforce"], bool):
-        raise ValueError(
-            f"{path}: [train.ladder_certification] enforce must be a "
-            f"boolean, got {spec['enforce']!r}"
         )
 
 
@@ -659,12 +412,6 @@ def _parse_train_table(
         else:
             train["phase_labels"] = _convert_phase_labels(phase_labels, where)
     _validate_evaluation_fields(train, where)
-    gate = train.get("performance_gate")
-    if gate is not None:
-        _validate_performance_gate(gate, where)
-    ladder_cert = train.get("ladder_certification")
-    if ladder_cert is not None:
-        _validate_ladder_certification(ladder_cert, where)
     return train
 
 
@@ -776,6 +523,7 @@ def copy_starter_config(
     silently resetting those edits is exactly the kind of quiet config
     loss this module exists to prevent.
     """
+    refuse_closed(env_name)
     catalog = available_run_configs()
     if env_name not in catalog:
         raise KeyError(

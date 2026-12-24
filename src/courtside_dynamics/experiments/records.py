@@ -60,7 +60,11 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from courtside_dynamics.task_identity import check_task_identity, task_identity
+from courtside_dynamics.task_identity import (
+    check_task_identity,
+    refuse_closed,
+    task_identity,
+)
 
 #: ``run_record.json``'s schema tag; bump it with any incompatible change.
 RUN_RECORD_SCHEMA = "courtside-run-record/2"
@@ -86,8 +90,8 @@ RUNNING = "running"
 #: steps untrained: ``early_stop``.
 COMPLETED = "completed"
 #: A guard ended training before the budget: early-stop patience (the
-#: headline or the reward path), the degenerate-signal guard, or a
-#: performance gate's stage budget. ``stop_reason`` names which.
+#: headline or the reward path), the degenerate-signal guard, or the
+#: stage budget of a closed WallBall ladder. ``stop_reason`` names which.
 EARLY_STOP = "early_stop"
 #: ``KeyboardInterrupt`` (a stopped Colab cell): the salvage path saved
 #: what it could.
@@ -979,6 +983,7 @@ def check_checkpoint_environment(config: Mapping[str, Any], env: Any) -> None:
         observation_fingerprint_mismatch,
     )
 
+    refuse_closed(config)
     recorded = _mapping(config.get("env"))
     cls = env if isinstance(env, type) else type(env)
     expected = recorded.get("class")
@@ -1172,8 +1177,9 @@ def resolve_checkpoint(
     )
     config_path = locate_run_config(model)
     root = Path(config_path).parent if config_path else directory
-    # Stage champions carry a copy of config.json, but their run record
-    # and manifest are the parent run's. Its selection is the *last* stage.
+    # The stage champions of the closed WallBall ladders carry a copy of
+    # config.json, but their run record and manifest are the parent run's.
+    # Its selection is the *last* stage.
     stage = directory.parent.name == "stage_bests"
     if stage:
         root = directory.parent.parent

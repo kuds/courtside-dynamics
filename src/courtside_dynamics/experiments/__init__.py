@@ -18,15 +18,14 @@ saved. ``train()`` keeps an evaluation snapshot (policy plus
 normalizer) at every evaluation when ``TrainConfig.snapshot_evals`` is
 on (:mod:`snapshots`); :mod:`protocols` declares what a score is a
 score of (``paddle-npoint@v5``, the PaddleTennis selection protocol,
-its shaped control ``paddle-shaped@v5``, and one in-loop
-protocol per other ungated recipe; a performance-gated run has none)
-and what a run records of it;
-:mod:`harness` scores any model under any protocol with the in-loop
-evaluator's own code (``python -m
-courtside_dynamics.experiments.rescore``; ``notebooks/rescore_runs.ipynb``
-drives it over a Drive runs folder); :mod:`select` picks a best
-from the rows, purely; and :mod:`probe` scores the scripted witnesses
-(``python -m courtside_dynamics.experiments.probe``).
+its shaped control ``paddle-shaped@v5``, and one in-loop protocol per
+other recipe) and what a run records of it; :mod:`harness` scores any
+model under any protocol with the in-loop evaluator's own code
+(``python -m courtside_dynamics.experiments.rescore``;
+``notebooks/rescore_runs.ipynb`` drives it over a Drive runs folder);
+:mod:`select` picks a best from the rows, purely; and :mod:`probe`
+scores the scripted witnesses (``python -m
+courtside_dynamics.experiments.probe``).
 
 Importing this package needs neither Stable-Baselines3 nor torch, so a
 record, a manifest, a Drive mirror or a score file can be read and

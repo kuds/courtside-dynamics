@@ -426,12 +426,11 @@ def test_seed_once_carries_the_rng_and_the_serve_alternation():
 
 def test_ci_runs_the_training_path_resets():
     """Seed-once cases: PaddleTennis random and oracle over at least three
-    episodes (two unseeded resets), plus one WallBall case."""
+    episodes (two unseeded resets)."""
     once = {case.name: case for case in CI_CASES if case.reset == "seed_once"}
     assert sorted(once) == [
         "paddle_tennis/recipe/oracle_seed_once",
         "paddle_tennis/recipe/random_seed_once",
-        "wall_ball_true_baseline/oracle_seed_once",
     ]
     golden = golden_digest.load_golden(GOLDEN_PATH)["sets"]["ci"]
     for name, case in once.items():
@@ -454,7 +453,6 @@ def test_version_info_records_the_numpy_simd_path():
 #: keeps that true as the code changes.
 _DISPATCH_CASES = (
     "paddle_tennis/recipe/oracle_nan_contact_escrow",
-    "wall_ball_true_baseline/oracle",
     "ball_bounce/oracle",
     "ball_balance/random",
     "humanoid_tennis_coop/random",
@@ -496,7 +494,6 @@ def test_streams_do_not_depend_on_numpy_simd_dispatch():
 #: once reached BLAS (norm, dot, matrix-vector) on every step.
 _BLAS_CASES = (
     "paddle_tennis/recipe/oracle_nan_contact_escrow",
-    "wall_ball_true_baseline/oracle",
     "ball_bounce/oracle",
     "humanoid_tennis_coop/random",
 )
@@ -584,6 +581,7 @@ def test_info_values_hash_by_type_shape_and_content():
     assert encoded(frozenset({"x", "y"})) == encoded(frozenset({"y", "x"}))
     assert encoded(((1, 2), ())) != encoded(((1,), (2,)))  # nesting is framed
     assert encoded(1) != encoded(1.0) and encoded(np.float64(0.5)) == encoded(0.5)
+    assert encoded(None) not in {encoded(0), encoded(False), encoded("None")}
     with pytest.raises(TypeError, match="no canonical form"):
         encoded(object())
     with pytest.raises(TypeError, match="object-dtype"):

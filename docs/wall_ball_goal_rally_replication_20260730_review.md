@@ -1,5 +1,9 @@
 # WallBallGoalRally replication — 2 of 3 seeds pass, one guarded collapse, deep play everywhere
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version. To play a policy of these runs, check out `5f38c82`,
+> which trained them.
+
 Status: review snapshot, 2026-07-30, covering the three seed runs of
 `WallBallGoalRally` (v0.24.0, git `5f38c82`): `20260728_225217`
 (seed 0, reviewed in `wall_ball_goal_rally_20260728_225217_review.md`),

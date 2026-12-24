@@ -50,7 +50,7 @@ HOLD_CALIBRATION = (6200, 6299)
 K2_HARVEST = (9030, 9099)
 K2_REPLAY_RESET = (9147, 9147)
 
-# The shipped WallBall ladders certify on the same 30 seeds at startup
+# The closed WallBall ladders certified on the same 30 seeds at startup
 # (wall_ball_rally_diagnosis_20260728_review.md, section 8).
 LADDER_CALIBRATION = (30_000, 30_029)
 

@@ -1,5 +1,9 @@
 # True-baseline replication — the split verdict: reliability 2/2, era skill 1/2, and the volley loophole that closes the wall-ball chapter
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version. To play this run's policy, check out `f8886e2`,
+> which trained it. Seed 0 needs `877ca53`.
+
 Status: review snapshot, 2026-08-02, of run `20260801_144043` — the
 seed-1 replication of `WallBallTrueBaseline` (v0.25.0, git `f8886e2`,
 NVIDIA L4, starter TOML sha256 `57ea74df…` byte-identical to seed 0's).

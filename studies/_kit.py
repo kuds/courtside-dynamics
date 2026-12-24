@@ -55,10 +55,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 #: The named setup that every study starts from, and the sha256 of all that a
 #: run's config.json says about it. If the second changes, so must the name,
-#: unless config.json only gained a field for a new option that is off.
+#: unless config.json only gained or lost a field for an option that is off.
+#: It lost three with WallBall: env_attr_schedules, performance_gate and
+#: ladder_certification.
 SETUP = ROOT / "src/courtside_dynamics/run_configs/paddle_tennis_ppo.toml"
 SETUP_NAME = "paddle-ppo/1"
-SETUP_SHA256 = "337409378a4156ace3bb57b664a68205c19c1ab026ce25fd96f98c119d7c2d94"
+SETUP_SHA256 = "bf2a02b59a79514aecc5a8907a2fba9391a1fe4fd97e1a183fbfd546f9b0a9e7"
 PROTOCOL = "paddle-npoint@v5"
 SCRIPTED = "scripted"
 FIRST, SECOND, THIRD = LONG = (983_040, 1_966_080, 3_006_464)

@@ -375,6 +375,24 @@ class TestVolleyRule:
         with pytest.raises(ValueError, match="volley_rule"):
             PaddleTennisEnv(volley_rule="bogus")
 
+    def test_only_settings_that_are_read_again_can_change_later(self):
+        """``volley_rule`` is compiled into the rules at construction."""
+        env = PaddleTennisEnv()
+        try:
+            with pytest.raises(AttributeError, match="volley_rule"):
+                env.volley_rule = "legal"
+            env.reset(seed=23)
+            assert env.volley_rule == "fault"
+            assert env._rules.rules.require_bounce_before_return
+            env.points_per_episode = 2
+            assert env.points_per_episode == 2
+            with pytest.raises(ValueError, match="points_per_episode"):
+                env.points_per_episode = 0
+            with pytest.raises(ValueError, match="episode_len"):
+                env.episode_len = 0
+        finally:
+            env.close()
+
     def test_obs_index_pins_for_ground_controller(self):
         """envs/_paddle_court.py cannot import the env, so its obs
         indices are literals -- pin them against the frozen names."""

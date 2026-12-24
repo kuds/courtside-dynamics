@@ -11,8 +11,8 @@ from courtside_dynamics.run_config import (
     copy_starter_config,     # copy one next to your runs for editing
 )
 
-config_file = copy_starter_config("WallBallTrueBaseline", DRIVE_CONFIG_DIR)
-cfg = build_train_config("WallBallTrueBaseline", log_dir=LOG_DIR, seed=SEED,
+config_file = copy_starter_config("PaddleTennis", DRIVE_CONFIG_DIR)
+cfg = build_train_config("PaddleTennis", log_dir=LOG_DIR, seed=SEED,
                          config_file=config_file)
 ```
 
@@ -46,8 +46,8 @@ Conventions for these starters:
   copy), rename it, and edit the copy — don't accumulate variants in
   one file.
 - `[train.model_kwargs]` deep-merges onto the recipe's bundle, so
-  tweaking one key never discards the rest. `performance_gate`
-  replaces wholesale. `[env]` reaches both the training and eval envs.
+  tweaking one key never discards the rest. `[env]` reaches both the
+  training and eval envs.
 - Pass the master seed once via `build_train_config(..., seed=SEED)`.
   Flat and family-specific tables reject `seed`, including inside
   `model_kwargs`. Explicit `eval_reset_options` in either active table

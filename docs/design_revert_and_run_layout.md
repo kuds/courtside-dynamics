@@ -1,5 +1,8 @@
 # Design: recalibration revert, escalating wall reward, run-directory layout
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version.
+
 Status: implemented in 0.14.0 (approved 2026-07-19; Phase 2 ships dark with the enable block documented in the baseline starter). Motivated by run `20260718_213222`,
 which falsified the 0.13.0 recalibration bundle (best
 `bounce_count_ep_mean` 1.33 vs 3.23 for both references at identical

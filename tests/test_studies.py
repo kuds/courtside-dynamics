@@ -35,8 +35,9 @@ def module(request):
 def test_the_named_setup_is_still_the_same():
     """If this fails, the next study would start from something else.
 
-    Raise the number in ``SETUP`` and ``SETUP_NAME``, and record why. A new
-    option that is off changes the digest too. Then only the digest changes.
+    Raise the number in ``SETUP`` and ``SETUP_NAME``, and record why. The
+    digest also changes when an option that is off arrives or leaves. Then
+    only the digest changes.
     """
     assert kit.setup_digest() == kit.SETUP_SHA256
     assert f"# {kit.SETUP_NAME} --" in kit.SETUP.read_text().splitlines()[0]

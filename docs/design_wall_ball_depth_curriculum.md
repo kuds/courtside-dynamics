@@ -1,5 +1,8 @@
 # Design: WallBallDepthCurriculum — rally from the workspace baseline
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version.
+
 Status: implemented and pre-flight validated for 0.19.0, 2026-07-23.
 The first depth curriculum shipped in 0.15.0 and its gate/artifact
 refinements shipped through 0.18.0. The latest run showed that the policy

@@ -1,5 +1,9 @@
 # WallBallDepthCurriculum 20260727_233859 review — the 0.22.0 ladder stalls at stage 1
 
+> WallBall is closed, and its code is no longer in `main`. Commit `dfe644a` has
+> the last version. To play this run's policy, check out `e312486`,
+> which trained it.
+
 Status: review of run `WallBallDepthCurriculum/sac/20260727_233859`
 (v0.22.0, git `e312486`, seed 0, 6M-step budget). Written while the run
 was still in flight at ~5.5M steps (2026-07-28 ~18:00 UTC); the last

@@ -1,8 +1,8 @@
 """Tests for ``VideoRecordCallback`` and ``InfoDictEvalCallback``.
 
 The video recorder is the main entry point for per-step CSV logging, and
-its auto-detection of scalar ``info`` keys is what gives WallBall runs
-their bounce/hit-count diagnostics "for free". These tests verify:
+its auto-detection of scalar ``info`` keys is what gives every run its
+bounce and hit counts "for free". These tests verify:
 
 1. Scalar-only filtering (arrays and non-numeric keys are skipped).
 2. Explicit ``info_row_fn`` still wins over auto-detection.
@@ -154,18 +154,18 @@ def _run_callback_once(callback) -> None:
 
 
 def test_auto_log_populates_csv_and_tensorboard(tmp_path, _stub_video_recorder):
-    """End-to-end: WallBall's info keys land in CSV + TB on auto-detect."""
+    """End-to-end: BallBounce's info keys land in CSV + TB on auto-detect."""
     from courtside_dynamics.callbacks.video_record import VideoRecordCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.envs import BallBounceEnv
 
     cb = VideoRecordCallback(
-        env_fn=lambda: WallBallEnv(),
+        env_fn=lambda: BallBounceEnv(),
         save_path=str(tmp_path),
         video_length=20,
         save_freq=1,
         name_prefix="test",
     )
-    cb.model = _FakeModel(action_dim=3)
+    cb.model = _FakeModel(action_dim=6)
     _run_callback_once(cb)
 
     # CSV: the scalar info keys + default reward columns should be in the
@@ -178,10 +178,9 @@ def test_auto_log_populates_csv_and_tensorboard(tmp_path, _stub_video_recorder):
     header = rows[0]
     for required in (
         "bounce_count",
-        "wall_contact_count",
-        "paddle_hit_count",
-        "paddle_touch",
-        "wall_touch",
+        "valid_bounce",
+        "ball_paddle_height",
+        "contact_peak_force",
         "reward",
         "total_reward",
         "done",
@@ -198,15 +197,15 @@ def test_auto_log_populates_csv_and_tensorboard(tmp_path, _stub_video_recorder):
     assert "videorecord/total_reward" in tb
     assert "videorecord/episode_length" in tb
     assert "videorecord/bounce_count_mean" in tb
-    assert "videorecord/paddle_touch_mean" in tb
+    assert "videorecord/ball_paddle_height_mean" in tb
 
 
 def test_explicit_info_row_fn_overrides_auto_detection(tmp_path, _stub_video_recorder):
     from courtside_dynamics.callbacks.video_record import VideoRecordCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.envs import BallBounceEnv
 
     cb = VideoRecordCallback(
-        env_fn=lambda: WallBallEnv(),
+        env_fn=lambda: BallBounceEnv(),
         save_path=str(tmp_path),
         video_length=5,
         save_freq=1,
@@ -214,7 +213,7 @@ def test_explicit_info_row_fn_overrides_auto_detection(tmp_path, _stub_video_rec
         csv_header=["bounce_count", "reward"],
         info_row_fn=lambda info, r, tr, d: [info["bounce_count"], r],
     )
-    cb.model = _FakeModel(action_dim=3)
+    cb.model = _FakeModel(action_dim=6)
     _run_callback_once(cb)
 
     csv_files = list(tmp_path.glob("*.csv"))
@@ -288,7 +287,7 @@ def test_video_recording_failure_does_not_stop_training(
         video_length=5,
         save_freq=1,
     )
-    cb.model = _FakeModel(action_dim=3)
+    cb.model = _FakeModel(action_dim=6)
     cb.n_calls = cb.num_timesteps = 1
     assert cb._on_step() is True
     out = capsys.readouterr().out
@@ -320,7 +319,7 @@ def _video_callback(tmp_path, save_freq=1):
         video_length=5,
         save_freq=save_freq,
     )
-    cb.model = _FakeModel(action_dim=3)
+    cb.model = _FakeModel(action_dim=6)
     return cb
 
 
@@ -1041,16 +1040,16 @@ def test_info_dict_eval_callback_aggregates(tmp_path):
     from stable_baselines3.common.env_util import make_vec_env
 
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.envs import BallBounceEnv
 
-    eval_env = make_vec_env(lambda: WallBallEnv(episode_len=30), n_envs=1)
+    eval_env = make_vec_env(lambda: BallBounceEnv(episode_len=30), n_envs=1)
     cb = InfoDictEvalCallback(
         eval_env=eval_env,
         n_eval_episodes=2,
         eval_freq=1,
         log_prefix="eval_info",
     )
-    cb.model = _FakeModel(action_dim=3)
+    cb.model = _FakeModel(action_dim=6)
     cb.n_calls = cb.eval_freq
     cb.num_timesteps = cb.eval_freq
     cb._on_step()
@@ -1060,12 +1059,8 @@ def test_info_dict_eval_callback_aggregates(tmp_path):
     # Per-episode aggregates: final + max for counter-style keys.
     assert "eval_info/bounce_count_final" in tb
     assert "eval_info/bounce_count_max" in tb
-    assert "eval_info/paddle_hit_count_final" in tb
-    assert "eval_info/wall_contact_count_final" in tb
     # Mean metrics for continuous values.
-    assert "eval_info/paddle_touch_mean" in tb
-    assert "eval_info/wall_touch_mean" in tb
-    assert "eval_info/sensor_data_mean" in tb
+    assert "eval_info/ball_paddle_height_mean" in tb
     assert "eval_info/episode_length" in tb
     # No phase key configured -> no phase fractions.
     assert not any(k.startswith("eval_info/phase_frac") for k in tb)
@@ -1077,9 +1072,9 @@ def test_info_dict_eval_success_rate_and_ep_mean(tmp_path):
     from stable_baselines3.common.env_util import make_vec_env
 
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.envs import BallBounceEnv
 
-    eval_env = make_vec_env(lambda: WallBallEnv(episode_len=30), n_envs=1)
+    eval_env = make_vec_env(lambda: BallBounceEnv(episode_len=30), n_envs=1)
     cb = InfoDictEvalCallback(
         eval_env=eval_env,
         n_eval_episodes=2,
@@ -1088,7 +1083,7 @@ def test_info_dict_eval_success_rate_and_ep_mean(tmp_path):
         success_key="bounce_count",
         success_threshold=1.0,
     )
-    cb.model = _FakeModel(action_dim=3)
+    cb.model = _FakeModel(action_dim=6)
     cb.n_calls = cb.eval_freq
     cb.num_timesteps = cb.eval_freq
     cb._on_step()
@@ -1109,18 +1104,18 @@ def test_info_dict_eval_success_rate_omitted_when_key_absent(tmp_path):
     from stable_baselines3.common.env_util import make_vec_env
 
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.envs import BallBounceEnv
 
-    eval_env = make_vec_env(lambda: WallBallEnv(episode_len=30), n_envs=1)
+    eval_env = make_vec_env(lambda: BallBounceEnv(episode_len=30), n_envs=1)
     cb = InfoDictEvalCallback(
         eval_env=eval_env,
         n_eval_episodes=1,
         eval_freq=1,
         log_prefix="eval_info",
-        success_key="not_a_real_key",  # WallBall never emits this
+        success_key="not_a_real_key",  # BallBounce never emits this
         success_threshold=1.0,
     )
-    cb.model = _FakeModel(action_dim=3)
+    cb.model = _FakeModel(action_dim=6)
     cb.n_calls = cb.eval_freq
     cb.num_timesteps = cb.eval_freq
     cb._on_step()
@@ -1445,7 +1440,7 @@ def test_info_dict_eval_task_metric_selection_and_early_stop(tmp_path):
         early_stop_patience=2,
         early_stop_min_evals=0,
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
 
     class FakeNormalizer:
         @staticmethod
@@ -1521,7 +1516,7 @@ def test_info_dict_eval_min_delta_ignores_noise_improvements(tmp_path):
         # (1/30 ~= 0.033) clears it, float noise never does.
         best_metric_min_delta=0.5 / 30,
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
     cb.model.get_vec_normalize_env = lambda: None  # type: ignore[attr-defined]
 
     def best_timestep() -> int:
@@ -1576,7 +1571,7 @@ def test_info_dict_eval_warmup_does_not_count_against_patience():
         early_stop_patience=2,
         early_stop_min_evals=3,
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
 
     flat = {"bounce_count_ep_mean": 0.0}
     # Eval 1 sets the first best; evals 2-3 are warm-up and must not
@@ -1606,7 +1601,7 @@ def test_info_dict_eval_degenerate_signal_stops_dead_runs():
         degenerate_stop_evals=3,
         degenerate_guard_keys=("paddle_hit_count_ep_mean",),
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
 
     dead = {"bounce_count_ep_mean": 0.0, "paddle_hit_count_ep_mean": 0.0}
     cb.num_timesteps = 1
@@ -1640,7 +1635,7 @@ def test_info_dict_eval_degenerate_guard_needs_zero_contact():
             degenerate_stop_evals=3,
             degenerate_guard_keys=("paddle_hit_count_ep_mean",),
         )
-        cb.model = _FakeSavableModel(action_dim=3)
+        cb.model = _FakeSavableModel(action_dim=6)
         for step in (1, 2, 3, 4, 5):
             cb.num_timesteps = step
             assert cb._update_best_and_maybe_stop(metrics) is True, metrics
@@ -1663,7 +1658,7 @@ def test_info_dict_eval_degenerate_guard_tolerates_float_noise():
         degenerate_stop_evals=3,
         degenerate_guard_keys=("paddle_hit_count_ep_mean",),
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
 
     outcomes = []
     for step, reward in enumerate((-1.0, -1.0 + 1e-8, -1.0 - 2e-8), 1):
@@ -1694,7 +1689,7 @@ def test_info_dict_eval_degenerate_guard_warmup():
         degenerate_guard_keys=("paddle_hit_count_ep_mean",),
         degenerate_min_evals=3,
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
 
     dead = {"bounce_count_ep_mean": 0.0, "paddle_hit_count_ep_mean": 0.0}
     # Evals 1-3 are warm-up; evals 4-5 fill the window; stop at eval 5
@@ -1726,7 +1721,7 @@ def test_info_dict_eval_confirm_best_banks_weaker_by_delta_order(
         confirm_best=True,
         best_metric_min_delta=1.0 / 60,
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
 
     cb.num_timesteps = 100
     assert cb._update_best_and_maybe_stop(
@@ -1772,7 +1767,7 @@ def test_paired_confirm_best_compares_each_seed_block_with_itself():
         confirm_best=True,
         eval_seed=7,
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
     # policy -> (standard-block reading, confirmation-block reading); a
     # deterministic policy reads the same on a block at every evaluation.
     policy = {"blocks": None}
@@ -1823,9 +1818,6 @@ def test_paired_confirm_best_compares_each_seed_block_with_itself():
     evaluate(22, reading(2 * one, 2 * one, 1.6), reading(one, one, 1.3))
     assert confirmations == [1, 2, 21, 22]
     assert cb._best_score == (one, one, 1.6)
-    # A stage reset forgets both blocks' bests.
-    cb.reset_selection_state()
-    assert cb._best_score is None and cb._best_confirm_score is None
 
 
 def test_info_dict_eval_confirm_best_requires_second_batch(
@@ -1848,7 +1840,7 @@ def test_info_dict_eval_confirm_best_requires_second_batch(
         confirm_best=True,
         best_metric_min_delta=0.5 / 30,
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
     cb.model.get_vec_normalize_env = lambda: None  # type: ignore[attr-defined]
 
     def meta() -> dict:
@@ -1892,9 +1884,9 @@ def test_info_dict_eval_selection_writes_artifacts_end_to_end(tmp_path):
     from stable_baselines3.common.env_util import make_vec_env
 
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.envs import BallBounceEnv
 
-    eval_env = make_vec_env(lambda: WallBallEnv(episode_len=30), n_envs=1)
+    eval_env = make_vec_env(lambda: BallBounceEnv(episode_len=30), n_envs=1)
     cb = InfoDictEvalCallback(
         eval_env=eval_env,
         n_eval_episodes=2,
@@ -1907,7 +1899,7 @@ def test_info_dict_eval_selection_writes_artifacts_end_to_end(tmp_path):
         ),
         best_model_save_path=str(tmp_path),
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
     cb.n_calls = cb.eval_freq
     cb.num_timesteps = 12345
     cb._on_step()
@@ -1928,71 +1920,11 @@ def test_info_dict_eval_selection_writes_artifacts_end_to_end(tmp_path):
     assert set(meta["artifacts"]) == {"best_model.zip"}
 
 
-def test_info_dict_eval_archive_best_copies_the_best_triple(tmp_path):
-    """``archive_best`` snapshots whatever ``_save_best`` wrote -- the
-    stage-gated curriculum calls it just before ``reset_selection_state``
-    would let the next stage's first eval overwrite the champion."""
-    import json
-
-    from gymnasium.envs.classic_control import PendulumEnv
-    from stable_baselines3.common.env_util import make_vec_env
-
-    from courtside_dynamics.callbacks.info_dict_eval import (
-        InfoDictEvalCallback,
-    )
-
-    eval_env = make_vec_env(PendulumEnv, n_envs=1)
-    try:
-        save_dir = tmp_path / "model"
-        save_dir.mkdir()
-        callback = InfoDictEvalCallback(
-            eval_env, best_model_save_path=str(save_dir)
-        )
-
-        # Nothing saved yet: archiving is a clean no-op.
-        empty_dest = tmp_path / "stage_bests" / "stage_00"
-        assert callback.archive_best(str(empty_dest)) is None
-        assert not empty_dest.exists()
-
-        # Simulate a saved best triple (contents are opaque bytes to the
-        # archive; only the meta json is parsed).
-        (save_dir / "best_model.zip").write_bytes(b"model-bytes")
-        (save_dir / "best_vec_normalize.pkl").write_bytes(b"norm-bytes")
-        meta = {"timestep": 123, "context": {"curriculum_stage_index": 1.0}}
-        (save_dir / "best_model_meta.json").write_text(
-            json.dumps(meta) + "\n"
-        )
-
-        dest = tmp_path / "stage_bests" / "stage_01"
-        returned = callback.archive_best(str(dest))
-        assert returned == meta
-        assert (dest / "best_model.zip").read_bytes() == b"model-bytes"
-        assert (dest / "best_vec_normalize.pkl").read_bytes() == b"norm-bytes"
-        assert json.loads((dest / "best_model_meta.json").read_text()) == meta
-        # Originals stay in place: the archive is a copy, not a move.
-        assert (save_dir / "best_model.zip").exists()
-
-        # Without a normalizer file (non-VecNormalize runs), the model
-        # and meta still archive.
-        (save_dir / "best_vec_normalize.pkl").unlink()
-        dest2 = tmp_path / "stage_bests" / "stage_02"
-        assert callback.archive_best(str(dest2)) == meta
-        assert (dest2 / "best_model.zip").exists()
-        assert not (dest2 / "best_vec_normalize.pkl").exists()
-
-        # No save path configured: always a no-op.
-        callback_no_path = InfoDictEvalCallback(eval_env)
-        assert callback_no_path.archive_best(str(tmp_path / "x")) is None
-    finally:
-        eval_env.close()
-
-
-def test_confirmation_batch_is_published_for_pooling(tmp_path, monkeypatch):
+def test_confirmation_batch_is_published(tmp_path, monkeypatch):
     """``last_confirmation_metrics`` exposes the second batch.
 
-    It is a full ``n_eval_episodes`` rollout on the same distribution that
-    the run already paid for; the performance gate can pool it into the
-    promotion window instead of discarding it.
+    It is a full ``n_eval_episodes`` rollout on the same distribution, and
+    ``best_model_meta.json`` stores a copy of it.
     """
     import json
 
@@ -2005,7 +1937,7 @@ def test_confirmation_batch_is_published_for_pooling(tmp_path, monkeypatch):
         confirm_best=True,
         best_metric_min_delta=0.5 / 30,
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
     cb.model.get_vec_normalize_env = lambda: None  # type: ignore[attr-defined]
 
     # First evaluation: accepted unconfirmed, so there is no second batch.
@@ -2041,9 +1973,9 @@ def test_confirmation_slot_is_cleared_on_every_evaluation():
     from stable_baselines3.common.env_util import make_vec_env
 
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.envs import BallBounceEnv
 
-    eval_env = make_vec_env(lambda: WallBallEnv(episode_len=30), n_envs=1)
+    eval_env = make_vec_env(lambda: BallBounceEnv(episode_len=30), n_envs=1)
     try:
         cb = InfoDictEvalCallback(
             eval_env=eval_env,
@@ -2051,13 +1983,12 @@ def test_confirmation_slot_is_cleared_on_every_evaluation():
             eval_freq=1,
             success_key="bounce_count",
         )
-        cb.model = _FakeSavableModel(action_dim=3)
+        cb.model = _FakeSavableModel(action_dim=6)
         cb.model.get_vec_normalize_env = lambda: None  # type: ignore[attr-defined]
         cb.n_calls = 1
         cb.last_confirmation_metrics = {"stale": 1.0}
 
         assert cb._on_step() is True
-        assert cb.completed_evals == 1
         assert cb.last_confirmation_metrics is None
     finally:
         eval_env.close()
@@ -2095,9 +2026,9 @@ def test_info_dict_eval_accepts_a_single_worker_eval_env():
     from stable_baselines3.common.env_util import make_vec_env
 
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.envs import BallBounceEnv
 
-    eval_env = make_vec_env(lambda: WallBallEnv(episode_len=20), n_envs=1)
+    eval_env = make_vec_env(lambda: BallBounceEnv(episode_len=20), n_envs=1)
     try:
         cb = InfoDictEvalCallback(eval_env=eval_env, n_eval_episodes=1)
         assert cb.eval_env is eval_env
@@ -2121,10 +2052,10 @@ def test_evaluations_npz_records_the_primary_batch_not_the_confirmation(
     from stable_baselines3.common.env_util import make_vec_env
 
     from courtside_dynamics.callbacks.info_dict_eval import InfoDictEvalCallback
-    from courtside_dynamics.envs import WallBallEnv
+    from courtside_dynamics.envs import BallBounceEnv
 
     npz_path = tmp_path / "evaluations.npz"
-    eval_env = make_vec_env(lambda: WallBallEnv(episode_len=30), n_envs=1)
+    eval_env = make_vec_env(lambda: BallBounceEnv(episode_len=30), n_envs=1)
     try:
         cb = InfoDictEvalCallback(
             eval_env=eval_env,
@@ -2136,7 +2067,7 @@ def test_evaluations_npz_records_the_primary_batch_not_the_confirmation(
             best_model_save_path=str(tmp_path),
             confirm_best=True,
         )
-        cb.model = _FakeSavableModel(action_dim=3)
+        cb.model = _FakeSavableModel(action_dim=6)
         cb.model.get_vec_normalize_env = lambda: None  # type: ignore[attr-defined]
 
         # First evaluation: real rollout, no confirmation possible.
@@ -2299,12 +2230,14 @@ def test_unresolvable_metrics_flags_typos_only():
         "debug_mean",  # emitted by the env, filtered by info_keys
         "phase_frac_7",  # an undeclared integer phase label
         "phase_frac_serve",  # a label that was never declared
-        "curriculum_stage_index",  # a context metric set later
         "success_rate",  # no success_key configured
     ]
-    assert cb.unresolvable_metrics(
-        names, info_keys, context_names=("curriculum_stage_index",)
-    ) == ["corssings_ep_mean", "debug_mean", "phase_frac_serve", "success_rate"]
+    assert cb.unresolvable_metrics(names, info_keys) == [
+        "corssings_ep_mean",
+        "debug_mean",
+        "phase_frac_serve",
+        "success_rate",
+    ]
 
 
 def test_missing_selection_key_is_reported_every_evaluation(capsys):
@@ -2506,7 +2439,7 @@ def _run_guard(degenerate_flat_keys, evaluations: int = 12, stream=None):
         degenerate_guard_keys=("legal_hit_count_a_ep_mean",),
         degenerate_flat_keys=degenerate_flat_keys,
     )
-    cb.model = _FakeSavableModel(action_dim=3)
+    cb.model = _FakeSavableModel(action_dim=6)
     if stream is None:
         stream = _statue_stream(evaluations)
     for step, metrics in enumerate(stream, 1):

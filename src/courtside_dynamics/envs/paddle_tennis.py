@@ -8,8 +8,8 @@ the forward limit are version 3 (docs/design_paddle_tennis_ground3.md):
 - **Court**: half-length 6.5 m, regulation 0.914 m net, singles width
   ±4.115 m (``assets/paddle_court.xml``). A paddle can go back to 7.5 m
   from the net, 1 m behind the baseline.
-- **Ball**: the wall-ball ball, with a contact that keeps about 0.61 of
-  its speed at every bounce.
+- **Ball**: the ball of the closed WallBall, with a contact that keeps
+  about 0.61 of its speed at every bounce.
 - **Paddles**: an action sets the position a paddle goes to. For both
   players it moves forward at no more than 4.75 m/s.
 - **Task**: cooperative rally against an opponent controller on side
@@ -253,12 +253,6 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     #: The reference player for this task's rules and paddle control. It
     #: maps a side-local observation to an action, so it can play either side.
     scripted_player: OpponentController = staticmethod(scripted_ground_opponent)
-
-    # volley_rule is compiled into the rules machine at construction.
-    live_settings = CourtsideMujocoEnv.live_settings | {
-        "court_style",
-        "points_per_episode",
-    }
 
     #: Rally-rule profiles: "fault" (the ground-rules era default;
     #: striking the incoming ball pre-bounce is a VOLLEY_RETURN fault)
@@ -574,10 +568,9 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
         self._last_serve_state: tuple[np.ndarray, np.ndarray] | None = None
 
         # Court-style visibility lists are derived from the compiled
-        # model (the WallBall mechanism): court_tennis_* is the
-        # presentation set; every other court_* site is diagnostic,
-        # minus the preset-dependent serve markers repositioned at
-        # reset.
+        # model: court_tennis_* is the presentation set; every other
+        # court_* site is diagnostic, minus the preset-dependent serve
+        # markers repositioned at reset.
         court_sites = tuple(
             name
             for name in (self.model.site(i).name for i in range(self.model.nsite))
@@ -636,7 +629,7 @@ class PaddleTennisEnv(CourtsideMujocoEnv, utils.EzPickle):
     @court_style.setter
     def court_style(self, value: str | None) -> None:
         # TOML's "none" sentinel arrives as None; treat it as the
-        # "none" style (the WallBall contract).
+        # "none" style.
         if value is None:
             value = "none"
         if value not in self._COURT_STYLES:

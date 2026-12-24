@@ -8,6 +8,7 @@ importing a private helper from the other.
 """
 from __future__ import annotations
 
+import math
 import numbers
 from collections.abc import Mapping
 from typing import Any
@@ -56,3 +57,12 @@ def _scalar_info_keys(info: Mapping) -> list[str]:
         if _is_scalar_value(value):
             keys.append(name)
     return sorted(keys)
+
+
+def _finite_number(name: str, value: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise TypeError(f"{name} must be a real number")
+    resolved = float(value)
+    if not math.isfinite(resolved):
+        raise ValueError(f"{name} must be finite")
+    return resolved

@@ -178,8 +178,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     from courtside_dynamics.recipes import RECIPES
+    from courtside_dynamics.task_identity import refuse_closed
 
     try:
+        refuse_closed(args.recipe)
         if args.recipe not in RECIPES:
             raise ValueError(f"unknown recipe {args.recipe!r}; recipes: {sorted(RECIPES)}")
         base = get_protocol(args.protocol)
