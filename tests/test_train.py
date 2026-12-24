@@ -20,6 +20,7 @@ import hashlib
 import importlib
 import json
 import os
+import pickle
 from typing import Any, ClassVar
 
 import gymnasium as gym
@@ -642,7 +643,9 @@ def _record_warm_start_source(source_dir):
     records.write_sync_manifest(source_dir)
 
 
-def _make_ppo_warm_start_source(tmp_path, *, excluded_indices=(0,)):
+def _make_ppo_warm_start_source(
+    tmp_path, *, excluded_indices=(0,), normalize_reward=True
+):
     source_dir = tmp_path / "source"
     source_dir.mkdir()
 
@@ -655,7 +658,7 @@ def _make_ppo_warm_start_source(tmp_path, *, excluded_indices=(0,)):
         log_dir=str(source_dir),
         n_envs=1,
         normalize_obs=True,
-        normalize_reward=True,
+        normalize_reward=normalize_reward,
         normalize_obs_excluded_indices=tuple(excluded_indices),
         model_kwargs={"n_steps": 8, "batch_size": 4, "n_epochs": 1},
     )
@@ -663,7 +666,7 @@ def _make_ppo_warm_start_source(tmp_path, *, excluded_indices=(0,)):
     normalizer = SelectiveVecNormalize(
         raw_env,
         norm_obs=True,
-        norm_reward=True,
+        norm_reward=normalize_reward,
         normalize_obs_excluded_indices=tuple(excluded_indices),
     )
     model = _build_algo(
@@ -1120,6 +1123,109 @@ def test_train_warm_start_skips_sac_entropy_when_flagged(tmp_path):
     assert config["train_config"]["warm_start"]["transfer_log_ent_coef"] is False
 
 
+class _CaptureInputs(BaseCallback):
+    """Each step's raw observations, and what the policy got for them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.steps: list[tuple[np.ndarray, np.ndarray]] = []
+
+    def _on_step(self) -> bool:
+        raw = self.training_env.get_original_obs()
+        self.steps.append((raw, self.locals["new_obs"].copy()))
+        return True
+
+
+@pytest.mark.parametrize("algo", ["PPO", "SAC"])
+def test_frozen_normalizer_keeps_the_source_scaling_for_the_whole_run(tmp_path, algo):
+    if algo == "PPO":
+        source_dir, env_fn, _ = _make_ppo_warm_start_source(
+            tmp_path, normalize_reward=False
+        )
+        model_kwargs = {"n_steps": 8, "batch_size": 4, "n_epochs": 1}
+    else:
+        source_dir, env_fn, _ = _make_sac_warm_start_source(tmp_path)
+        model_kwargs = {"buffer_size": 64, "learning_starts": 8, "batch_size": 4}
+
+    def run(name, source, **options):
+        """The policy's inputs, config.json's block and every saved normalizer."""
+        capture, folder = _CaptureInputs(), tmp_path / name
+        train(
+            TrainConfig(
+                env_fn=env_fn,
+                algo=algo,
+                total_timesteps=24,
+                log_dir=str(folder),
+                n_envs=1,
+                seed=13,
+                eval_freq=8,
+                n_eval_episodes=1,
+                snapshot_evals=True,
+                checkpoint_freq=0,
+                record_video=False,
+                info_dict_eval=False,
+                early_stop_patience=None,
+                normalize_reward=False,
+                normalize_obs_excluded_indices=(0,),
+                warm_start=WarmStartConfig(source, **options),
+                model_kwargs=model_kwargs,
+                extra_callbacks=(capture,),
+            )
+        )
+        saved = {
+            path.name: pickle.loads(path.read_bytes())
+            for path in folder.rglob("*normalize*.pkl")
+        }
+        config = json.loads((folder / "config.json").read_text())
+        return capture.steps, config["initialization"], saved
+
+    def statistics(normalizer):
+        rms = normalizer.obs_rms
+        return [*rms.mean, *rms.var, rms.count]
+
+    # Observation 1 is reset once, at the start, and then stays as it is.
+    expected = pickle.loads((source_dir / "best_vec_normalize.pkl").read_bytes())
+    with env_fn() as env:
+        expected.obs_rms.mean[1] = env.reset(seed=13)[0][1]
+    expected.obs_rms.var[1] = 1.0
+    steps, block, saved = run(
+        "frozen", source_dir, freeze_normalizer=True, reset_observation_indices=(1,)
+    )
+    assert block["freeze_normalizer"] is True
+    assert set(saved) == {
+        "best_vec_normalize.pkl",
+        "vec_normalize.pkl",
+        *(f"snapshot_vecnormalize_{step}_steps.pkl" for step in (8, 16, 24)),
+    }
+    for name, normalizer in saved.items():
+        assert statistics(normalizer) == statistics(expected), name
+    assert len(steps) == 24
+    for raw, seen in steps:
+        np.testing.assert_array_equal(seen, expected.normalize_obs(raw))
+
+    # A start from the frozen run without the option moves the scaling again.
+    steps, block, saved = run("moving", tmp_path / "frozen")
+    assert block["freeze_normalizer"] is False
+    assert saved["vec_normalize.pkl"].obs_rms.count == expected.obs_rms.count + 25
+    assert not np.array_equal(steps[-1][1], expected.normalize_obs(steps[-1][0]))
+
+
+@pytest.mark.parametrize(("algo", "normalize_reward"), [("PPO", None), ("SAC", True)])
+def test_frozen_normalizer_refuses_reward_normalization(tmp_path, algo, normalize_reward):
+    cfg = TrainConfig(
+        env_fn=BallBalanceEnv,
+        algo=algo,
+        log_dir=str(tmp_path / "target"),
+        eval_freq=8_192,
+        checkpoint_freq=0,
+        normalize_reward=normalize_reward,
+        warm_start=WarmStartConfig(tmp_path, freeze_normalizer=True),
+    )
+    with pytest.raises(ValueError, match="Set normalize_reward=False"):
+        train(cfg)
+    assert not (tmp_path / "target").exists()
+
+
 def test_warm_start_enforces_expected_artifact_sha256(tmp_path):
     """A pinned source artifact is verified by content before any output:
     full digests and >=8-char lowercase prefixes both match; a mismatch
@@ -1196,6 +1302,8 @@ def test_config_json_records_every_warm_start_field(tmp_path):
 def test_warm_start_config_validates_new_fields(tmp_path):
     with pytest.raises(TypeError, match="allow_legacy"):
         WarmStartConfig("some_dir", allow_legacy="false")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="freeze_normalizer"):
+        WarmStartConfig("some_dir", freeze_normalizer=1)  # type: ignore[arg-type]
     with pytest.raises(TypeError, match="transfer_log_ent_coef"):
         WarmStartConfig("some_dir", transfer_log_ent_coef=1)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="unknown artifact"):
