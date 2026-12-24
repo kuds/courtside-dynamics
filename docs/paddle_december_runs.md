@@ -5,15 +5,22 @@ change.
 
 **Eight studies trained 102 PPO policies between 2026-12-21 and 2026-12-23.
 This page and the two files below hold what is needed to train them again from
-this repository.** The one exception is the command-limit cost study, which
-continues two policies that are not in git.
+this repository.** The command-limit cost study also needs two policies of the
+long runs. They are not in git, so use the owner's copies or train them first.
 
 - [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl) has one line per
   run.
 - [`constraints/studies-2026-12.txt`](../constraints/studies-2026-12.txt) has
   the exact library versions, with the CPU build of PyTorch.
 
-The commands are at the end of each study page.
+The commands are at the end of each study page. Before you start:
+
+- **Python.** Ubuntu 24.04 itself has Python 3.12. Install 3.13.18 first, for
+  example with `uv`. If `uv` does not find this version, it may be too old.
+- **A second study.** The commands are written for an empty folder. If you have
+  the clone and the environment from another study, wait until its last job has
+  finished, because the next step changes the code. Then go to the clone, run
+  `. ../study-venv/bin/activate` and start at the first `git checkout` line.
 
 | Study | Repeat it | Commit | Runs | Steps per run | Hours per run | Hours in all |
 |---|---|---|---|---|---|---|
@@ -26,9 +33,9 @@ The commands are at the end of each study page.
 | Plain view, `plain` | [`paddle_plain_view.md`](paddle_plain_view.md#reproduce) | `f142b50` | 6 | 3,006,464 | 1.9-2.0 | 11.6 |
 | Late fall of the learning rate, `late` | [`paddle_late_fall.md`](paddle_late_fall.md#reproduce) | `16e376c` | 6 | 3,006,464 | 1.9-2.0 | 11.6 |
 
-The hours are training time. Scoring took 4 to 19 minutes more per run, read
-from file times and not in the ledger. The computer had four cores. Up to four
-jobs ran at once, and up to six in the last two studies.
+The hours are training time. Scoring took 4 to 19 more minutes per run. That
+comes from file times and is not in the ledger. The computer had four cores. Up
+to four jobs ran at once, and up to six in the last two studies.
 
 ## What a line says
 
@@ -43,13 +50,12 @@ jobs ran at once, and up to six in the last two studies.
 | `task_id`, `env_class` | The task version and the environment class |
 | `run_id`, `versions` | As in the run's own record |
 | `config_sha256`, `final_model_sha256`, `final_vec_normalize_sha256` | SHA-256 of `config.json`, `final_model.zip` and `vec_normalize.pkl` |
-| `snapshot_983040_sha256` | SHA-256 of the policy file saved at 983,040 steps of this run, just before that step's update |
+| `snapshot_983040_sha256` | SHA-256 of the policy file saved at 983,040 steps of this run, just before that step's update. For a run of 983,040 steps this is not the final policy, because one more update follows |
 | `final_weights_sha256` | SHA-256 of `policy.pth` inside `final_model.zip` |
 
-The trained policies are not in git, and the owner holds them. That is the
-final policy of every run. Of the policies at 983,040 steps the owner has those
-of the forward-limit, plain-view and late-fall runs and of the long runs
-`seed-3` and `seed-4`.
+The trained policies are not in git. The owner has the final policy of every
+run. The owner also has the policies at 983,040 steps of the forward-limit,
+plain-view and late-fall runs and of the long runs `seed-3` and `seed-4`.
 
 ## One CPU thread
 
@@ -62,22 +68,26 @@ for these reasons:
 - So did all eight scripts that started the jobs, and each was written before
   its study's first run. They are not in the repository.
 - Ten runs, at least one from each study, were started again with one thread,
-  and all ten gave [the same log](#what-was-checked). With two threads, the two
-  runs tried already differed after the first policy update.
+  and all ten gave [the same log](#what-was-checked) until they were stopped.
+  With two threads, the two runs tried already differed after the first policy
+  update.
 
 So the number is checked for these ten runs and inferred for the other 92.
 
 ## How to compare a repeat
 
-- **By scores.** Each page ends with a `cmp` against the published evidence. An
-  exact repeat gives the same file.
-- **By weights.** This gives `final_weights_sha256`:
-  `unzip -p JOB/train/model/final_model.zip policy.pth | sha256sum`. In
+- **By scores.** The commands on each page compare the new scores with the
+  published ones. An exact repeat gives the same file.
+- **By weights.** This gives `final_weights_sha256`, where `JOB` is the job's
+  folder: `unzip -p JOB/train/model/final_model.zip policy.pth | sha256sum`. In
   December, 12 pairs of runs trained in the same way for their first 983,040
-  steps. Each pair had equal weights there, although it ran at two commits.
-- **Not by the other hashes.** A saved model contains the time of saving, and
-  `config.json` the folder of the run, so their hashes are new each time. They
-  only identify the original files.
+  steps. Both runs of each pair had the same weights there, although they used
+  different commits.
+- **Not by the hashes of `final_model.zip`, the policy at 983,040 steps or
+  `config.json`.** A saved model contains the time of saving, and `config.json`
+  the folder of the run, so these hashes are new each time. They only identify
+  the original files. `vec_normalize.pkl` contains neither, so an exact repeat
+  should give its hash again.
 
 ## What was checked
 
@@ -89,13 +99,15 @@ On 2026-12-24, with the libraries and the system version of the December runs:
   file, with packages from a local cache.
 - **One job to its end.** `s3-start`, which scores a policy and trains nothing,
   gave a score file identical to the original.
-- **The commands on the pages.** The job names they give are the published
-  ones, and the part after the last job was run as written.
+- **The commands on the pages.** The job lists give exactly the published job
+  names. The commands under "After the last job" were run as written, on the
+  original job folders.
 - **All eight reports.** From the original job folders, each tool at `dfe644a`
   writes exactly the published evidence file. It does so at the study's own
-  commit too. The pages use `dfe644a` because there the reach tool prints the
-  published tables and the plain-view tool finds the scores it compares with.
-- **The files of all 102 runs** against their hashes.
+  commit too. The pages still use `dfe644a`, for two reasons. At its own commit
+  the reach tool leaves out a column of the published tables, and the plain-view
+  tool does not find the scores it compares with.
+- **The files of all 102 runs.** They match their hashes.
 
 **Not checked:** a full-length repeat of any run, another kind of computer, and
-the download of the listed versions from the internet.
+the download of Python and the listed versions from the internet.

@@ -9,8 +9,19 @@ centralise. It replaces section 7 of
 **Decisions, 2026-12-24.** The owner approved changes 1, 2, 3 and 6 of section
 7, and a study that starts PPO from a copy of the scripted player. **The
 humanoid environment stays as it is,** robot files included, and is refactored
-when it is needed, so change 4 is off. The before-and-after table in section 7
-still counts its removal. Change 5 is not decided.
+when it is needed, so change 4 is off. Change 5 is not decided.
+
+The rest of this page was written before these decisions. Sections 1 to 3 and
+6 to 8 still remove the humanoid environment, and their numbers count that.
+**Do not follow them there:** the environment, its recipes, its notebook and
+the robot files stay.
+
+**Change 1 is done,** so the gaps it lists are closed: see
+[`experiments.md`](experiments.md) and
+[`paddle_december_runs.md`](paddle_december_runs.md). Sections 4 and 5 describe
+the state before it. Two of their warnings still hold: a run with the defaults
+of the recipe or the notebooks can end early, and no rerun on another machine
+was tried.
 
 Six reviewers each measured one part of the repository in scratch copies.
 Four more then attacked their claims, and one of the four carried out the
@@ -21,8 +32,9 @@ at this commit unless a document is named.
 
 1. **Close two of the five environments.** WallBall reached its goal and
    nothing planned needs it. The humanoid environment was barely tried, and
-   the plan for humanoid doubles does not use it. Keep PaddleTennis as the one
-   active task, and BallBalance and BallBounce as cheap checks.
+   the plan for humanoid doubles does not use it (closing it is **off, see the
+   note at the top**). Keep PaddleTennis as the one active task, and BallBalance
+   and BallBounce as cheap checks.
 2. **There is a better structure, and it is small.** Give each open study one
    short file in `studies/` and one page in `docs/`. When its question is
    answered, delete the code and keep the page. The core code can stay as it
@@ -74,7 +86,7 @@ uses its own clone.
 | BallBalance | PPO solved it: 750 of 750 on 20 held-out seeds (`DECISIONS.md`). Doing nothing scores 477. About 9 times as fast per step as PaddleTennis | **Keep** as the check that training works |
 | BallBounce | A script makes 10.9 bounces, doing nothing makes 0. The README shows a trained agent, but no score or run of it is on record. One PPO run of 85 seconds reached 2.05 | **Keep** as the cheap contact check, with no further work |
 | WallBall, 8 recipes | Rally goal met on 2 of 3 seeds. Last run 2026-08-01. Closed because a wall never returns a deep ball | **Close**, delete the code |
-| HumanoidTennisCoop, 4 recipes | One training run of 25,000 steps in July, 1 success in 177 episodes. Scripts solve the first two stages | **Close**, delete the environment, its recipes and its notebook. Keep the robot and the court |
+| HumanoidTennisCoop, 4 recipes | One training run of 25,000 steps in July, 1 success in 177 episodes. Scripts solve the first two stages | **Off, see the note at the top.** Close, delete the environment, its recipes and its notebook. Keep the robot and the court |
 
 **One active environment is the right number.** PaddleTennis already accepts a
 trained policy as its opponent, so self-play needs no new environment.
@@ -238,7 +250,7 @@ The two designs of 2026-10-16 have 24 steps, M0 to M13 and L0 to L9.
 | Status | Steps |
 |---|---|
 | Done | M0 to M3, L0 to L3 |
-| Still worth doing | M8 (retire the humanoid environment), L7 (delete finished options), M13 (start PPO from a teacher) with M9's critic warm-up |
+| Still worth doing | M8 (retire the humanoid environment: **off, see the note at the top**), L7 (delete finished options), M13 (start PPO from a teacher) with M9's critic warm-up |
 | Only with the next observation change | M5 (named observations) |
 | Dropped or overtaken | M4, M6, M7, M10, M11, M12, L4, L5, L6, L8, L9 |
 
@@ -265,7 +277,7 @@ run.
 | — | **Write and start the next training study** | Progress on rallies | Needs the choice in section 8. A start from a copy also needs new code, as one more pull request |
 | 2 | Delete the finished studies: 23 modules in `experiments/` and the December tools. The forward-limit study stays, on the kit | 19 of the 51 files that version 3 touched are gone | Only after change 1, because the run commands are written only in the tools that go. Rehearsed with an earlier kit that still held the plain-view and late-fall studies |
 | 3 | Delete WallBall and its staging code. README and the training notebook stop pointing at it | 8 recipes and 2,161 lines of trainer code nobody uses are gone | Rehearsed |
-| 4 | Delete the humanoid environment and drop the robot shells. README, `index.html` and the package description call humanoid tennis the long-term goal, not something the package contains | With changes 2 and 3, the package shrinks from 9.35 to 0.46 MB. A cap on the MuJoCo version can be reviewed | Rehearsed, except the text |
+| 4 | **Off, see the note at the top.** Delete the humanoid environment and drop the robot shells. README, `index.html` and the package description call humanoid tennis the long-term goal, not something the package contains | With changes 2 and 3, the package shrinks from 9.35 to 0.46 MB. A cap on the MuJoCo version can be reviewed | Rehearsed, except the text |
 | 5 | Delete finished PaddleTennis options: hold shaping, crossing shaping, demonstration SAC and five one-off tools | A smaller task to carry into the next version | Rehearsed. 16 golden tests fail until the golden file is recorded again, and nothing else fails |
 | 6 | Close the October plans in writing. Add the seven missing studies to `DECISIONS.md` and the test for the index | One place that says what was tried | Text and one small test |
 
@@ -288,7 +300,8 @@ one paired run, less than the difference between two runs of the same code.
 ## 8. Decisions for the owner
 
 1. **Approve changes 1 to 4 and 6?** Recommended: yes, with change 1 first.
-   - *Removed from `main`:* two environments, 12 recipes, the notebook
+   - *Removed from `main`* (the humanoid part is **off, see the note at the
+     top**): two environments, 12 recipes, the notebook
      `humanoid_tennis_training.ipynb`, 23 study modules and the eight December
      tools. The forward-limit study stays, rewritten on the kit.
    - *Changed:* `sb3_training.ipynb` starts with BallBalance.

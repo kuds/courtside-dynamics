@@ -356,14 +356,19 @@ is wrong.
 
 The 24 runs trained for 0.5 to 0.6 hours each on one CPU thread, 13.5 hours in
 all. Scoring took about 12 more minutes per run. Use Python 3.13.18 on Ubuntu
-24.04. [`paddle_december_runs.md`](paddle_december_runs.md) says what was
-checked and what is not known.
+24.04. If you do not have this Python, or if you already have the clone from
+another study, first read [`paddle_december_runs.md`](paddle_december_runs.md).
+It also says what was checked.
 
 **This study needs two policies that are not in git:** those of the long runs
-`seed-3` and `seed-4` at 983,040 steps. The owner holds them. Put the folders
-`seed-3` and `seed-4` in `../long-jobs`. Without them, train these two jobs
-first with the commands in
-[`paddle_long_runs.md`](paddle_long_runs.md#reproduce).
+`seed-3` and `seed-4` at 983,040 steps. The owner has them. Put the folders
+`seed-3` and `seed-4` in `../long-jobs`.
+
+**Without them, train these two jobs first.** Follow the commands in
+[`paddle_long_runs.md`](paddle_long_runs.md#reproduce) up to "One job", and run
+that line with `seed-3` and with `seed-4` instead of `seed-1`. When both have
+finished, skip the first three lines below: in the clone, run
+`. ../study-venv/bin/activate` and go on with `git checkout 673ef00`.
 
 ```bash
 git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
@@ -394,8 +399,8 @@ python tools/paddle_bound_cost.py report --read docs/paddle_bound_evidence.json
   remove it before you repeat a job.
 - **Compare with** [`paddle_bound_evidence.json`](paddle_bound_evidence.json),
   which holds the published scores. An exact repeat gives the same file. If you
-  trained the two long runs yourself, only the hashes under `source` should
-  differ, because a saved model contains the time of saving. That was not
-  tried.
+  trained the two long runs yourself, only the first hash under each `source`
+  should differ, because a saved model contains the time of saving. That was
+  not tried.
 - **The trained policies are not in git.** The owner holds them. Their hashes
   are in [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl).

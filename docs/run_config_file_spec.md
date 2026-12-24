@@ -67,8 +67,8 @@ serve_vy_max = 1.1
 ```
 
 - `requires_algo = "PPO"`, above the first table, says that the file is for
-  one algorithm only. `build_train_config` then refuses every other one, and
-  the recipe's default too when it is another one. A file cannot choose the
+  one algorithm only. `build_train_config` then refuses every other one, also
+  when it is only the recipe's default. A file cannot choose the
   algorithm, so the caller still passes `algo=`. Without the key a file works
   with any algorithm. Use it for a file whose budget or reward was tuned for
   one algorithm, as in `paddle_tennis_ppo.toml`.

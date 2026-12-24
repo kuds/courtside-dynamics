@@ -268,8 +268,9 @@ was tried on those two and did not pass its test
 
 The 12 runs trained for about 0.3 hours each on one CPU thread, 3.9 hours in
 all. Scoring took about 5 more minutes per run. Use Python 3.13.18 on Ubuntu
-24.04. [`paddle_december_runs.md`](paddle_december_runs.md) says what was
-checked and what is not known.
+24.04. If you do not have this Python, or if you already have the clone from
+another study, first read [`paddle_december_runs.md`](paddle_december_runs.md).
+It also says what was checked.
 
 ```bash
 git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics

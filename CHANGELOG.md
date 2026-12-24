@@ -36,11 +36,12 @@ policies. Rebuild normalization statistics on the new task.
   runs `tools/ppo_learning_probe.py` on the weekly schedule and on request,
   never on a pull request. It trains for the full 1,000,000 steps, so a slow
   runner takes longer instead of training less.
-- **December studies can be repeated.** The eight PaddleTennis study pages
-  end with a "Reproduce" section.
+- **The December studies have the commands and versions to repeat them.** The
+  eight PaddleTennis study pages end with a "Reproduce" section.
   [`docs/paddle_december_runs.md`](docs/paddle_december_runs.md) lists all
   102 runs, and `constraints/studies-2026-12.txt` has the exact library
-  versions. No code changed.
+  versions. The first 49,152 steps or more of ten runs were repeated exactly.
+  No run was repeated in full. This entry changes no code.
 - **BallBounce.** Match the pre-impact and release samples and check
   drops at the final pose. Seed 3 no longer earns a bounce bonus on
   a downward rebound.

@@ -258,8 +258,9 @@ In the second, three numbers in a cell are the 10%, 50% and 90% points. The forw
 
 The 24 runs trained for 0.3 to 0.4 hours each on one CPU thread, 9.0 hours in
 all. Scoring took about 10 more minutes per run. Use Python 3.13.18 on Ubuntu
-24.04. [`paddle_december_runs.md`](paddle_december_runs.md) says what was
-checked and what is not known.
+24.04. If you do not have this Python, or if you already have the clone from
+another study, first read [`paddle_december_runs.md`](paddle_december_runs.md).
+It also says what was checked.
 
 ```bash
 git clone https://github.com/kuds/courtside-dynamics.git && cd courtside-dynamics
