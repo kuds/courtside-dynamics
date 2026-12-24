@@ -6,8 +6,10 @@ Kind: **Measured**, 2026-12-24. The plan was committed before the first run.
 tuned setup `paddle-ppo/1` erases it. With noise drawn at every step PPO keeps
 most of it: 3.53 rally returns per episode, against 4.39 for the copies. Eight
 runs from scratch with the same noise make 0.09. Freezing the input scaling is
-not shown to help. A check after the runs points to the training noise as the
-main cause of the loss. The [results](#results) are below the plan.
+not shown to help. A check after the runs shows that the training noise breaks
+the copies' play: with it they make 0.98 rally returns instead of 4.39. Whether
+that is why PPO loses part of the skill is not tested. The [results](#results)
+are below the plan.
 
 Can PPO train on from a copy of the scripted player without losing its
 rallies, and what does it need for that?
@@ -211,9 +213,18 @@ python -m studies.copy_start report ../copy-jobs --write  # after the last job
   changed since the copy was scored.
 - **If a job dies,** the list says which one stopped early and goes on with the
   rest. Wait until no job is running and start the same list again. It skips
-  every job that it calls already scored. A job that died while it was scored
-  goes on from there. If a job says that it is unfinished, delete its folder
-  and start the list once more.
+  every job that it calls already scored. It then prints `stopped early` for
+  that job too, which you can ignore. A job that died while it was scored goes
+  on from there. If a job says that it is unfinished, delete its folder and
+  start the list once more.
+- **Compare a repeat by its tables.** An exact repeat prints the same tables as
+  below. The evidence file is different every time, because it also holds run
+  times and hashes of files that contain the time of saving. For a copy,
+  `weights_sha256` in its `score.json` should be the same too. After the study
+  `copy-1` and the scripted player ran again from a fresh clone on the same
+  machine, with the same weights and the same scores. The first 122,880 steps
+  of `fresh-1` and `frozen-1`, run with the code that has this page, gave the
+  same policies again. No full PPO run was repeated.
 
 ## Results
 
@@ -250,9 +261,10 @@ The setup to train on from a copy: **NOTHING**
   pairs 1 and 8.
 - **No arm improves on its copy.** One pair in `fresh` and one in `frozen` end
   above their copy.
-- **All three arms learned.** Their training reward rose in all eight pairs,
-  while their rally returns fell. [The check below](#why-the-skill-gets-worse)
-  looks into this.
+- **All three arms learned, by the rule.** Their training reward rose in all
+  eight pairs. The average rally returns also rose after the first checkpoint,
+  but they stayed below the copies. [The check below](#play-with-noise) looks at
+  the difference between the two scores.
 - **By the plan** no setup is adopted for training from a copy. `paddle-ppo/1`
   stays the setup for training from scratch.
 
@@ -266,15 +278,20 @@ same strength.
   at the end. With `paddle-ppo/1` all six runs of
   [`paddle_limit_runs.md`](paddle_limit_runs.md) did after the same number of
   steps. They have other seeds and other scored episodes. So the noise that
-  keeps a copied skill is not a better setup for finding one.
+  saves more of a copied skill does not look like the better one for finding a
+  skill.
+- **`paddle-ppo/1` gained nothing from the copy.** At the end `held` averages
+  0.11 rally returns. Those six runs from scratch average 0.60.
 - **The first steps cost the most.** At 122,880 steps `fresh` averages 2.95
   rally returns and `frozen` 2.20. By 491,520 steps they are back at 4.01 and
-  3.95. After that they stop rising. The value network is untrained at the
-  start, which could be a reason. Nothing here tests it.
-- **The losses are mostly on the first shot.** When receiving, the copies land
-  94.7% of their first shots. `fresh` lands 76.2% and `frozen` 82.1%.
+  3.95. After that there is no lasting gain: both drop, to 3.21 and 3.57 at
+  737,280 steps, and end at 3.87 and 3.70.
+- **The first shot gets worse.** The copies land it in 94.7% of the points they
+  receive, `fresh` in 76.2% and `frozen` in 82.1%. More than half of this loss
+  is balls that they do not reach: the copies touch the ball in 97.5% of these
+  points, `fresh` in 86.0% and `frozen` in 90.6%.
 
-#### Why the skill gets worse
+#### Play with noise
 
 PPO learns while noise is added to its actions, but the study scores policies
 without noise. To see what that does, the copies and the final policies played
@@ -283,17 +300,28 @@ replays give exactly the published scores.
 
 | Rally returns per episode, average of the 8 pairs | Copy | `fresh` | `frozen` |
 |---|---|---|---|
-| Without noise, as the study scores | 4.39 | 3.87 | 3.70 |
-| With the noise at the end of its training | 1.47 and 1.56 | 3.49 | 3.27 |
+| Without noise | 4.39 | 3.87 | 3.70 |
+| With the noise at the end of the run | 1.47 and 1.56 | 3.49 | 3.27 |
 | With the noise at the start, 0.37 | 0.98 | – | – |
+
+The copy has two numbers in the second row: with the final noise of `fresh`,
+and with that of `frozen`. The table has the final policies only. The study's
+measure is the average of the last four, which is 3.53 for `fresh` and 3.75 for
+`frozen`.
 
 - **The training noise breaks the copied play.** At the noise PPO starts with,
   a copy makes about one rally return per episode instead of more than four.
-- **PPO learned what it was trained on.** Each of the 16 final policies plays
-  better with its own noise than its copy does with that same noise.
-- **Most of the same policies play worse without noise.** In 14 of the 16 runs
-  the final policy makes fewer rally returns than its copy. In five of the 14
-  the gap is less than 0.2, which is within the noise of 50 episodes.
+  The scripted player itself is no better: with this noise it makes 1.02
+  instead of 4.52. So the copying is not the reason.
+- **PPO got better at what it trains.** Each of the 16 final policies plays
+  better with its own noise than its copy does with that same noise. Over the
+  last four checkpoints this holds for 15 of the 16. The exception is `fresh`
+  in pair 8.
+- **Without noise most of them are below their copy.** In 14 of the 16 runs the
+  final policy makes fewer rally returns than its copy. In five of the 14 the
+  gap is less than 0.2, which can be chance with 50 episodes. Four of these
+  five are in `fresh`, so at the end only pairs 2, 3 and 8 of that arm are
+  clearly worse.
 
 The reward itself does not prefer the new play. Without noise the copies also
 earn more of the training reward, shaping included:
@@ -301,11 +329,27 @@ earn more of the training reward, shaping included:
 | Training reward per episode, average of the 8 pairs | Copy | `fresh` | `frozen` |
 |---|---|---|---|
 | Without noise | 13.99 | 12.66 | 12.43 |
-| With the noise at the end of its training | 8.01 and 8.21 | 12.07 | 11.86 |
+| With the noise at the end of the run | 8.01 and 8.21 | 12.07 | 11.86 |
 
-So the runs seem to give up precise play for play that survives noise. That
-does not prove that the noise causes the loss. Only runs with less noise can
-show it.
+**But the runs do not simply trade one kind of play for the other.** The
+training log has the play with noise at every step:
+
+| Rally returns per episode, average of the 8 pairs | At the start | At 122,880 steps | At 491,520 | At 983,040 |
+|---|---|---|---|---|
+| `fresh`, scored without noise | 4.39 | 2.95 | 4.01 | 3.87 |
+| `fresh`, in training, with noise | 1.05 | 1.41 | 2.81 | 3.25 |
+| `frozen`, scored without noise | 4.39 | 2.20 | 3.95 | 3.70 |
+| `frozen`, in training, with noise | 1.02 | 1.11 | 2.80 | 3.41 |
+
+The rows with noise come from the training episodes of the last 24,576 steps
+before each checkpoint, and at the start of the first 24,576. These episodes
+have other serves than the scored ones.
+
+Most of the loss came in the first 122,880 steps, when the play with noise had
+hardly improved. After that both got better together. **So what damages the copy
+at the start is not known.** The noise is one candidate. Others are the
+untrained value network, the learning rate and the size of the updates. No run
+here tests any of them.
 
 How much noise a copy can take, as an average over the eight copies:
 
@@ -321,6 +365,9 @@ returns without noise, 3.92 at 0.10 and 3.73 at 0.20.
 The script is in the [appendix](#appendix-play-with-noise).
 
 ### Every pair and every run
+
+In the training tables, the first real noise is the one at 122,880 steps, not
+at the start.
 
 #### Rally returns of every pair (runs: average of the last 4 checkpoints)
 
@@ -446,19 +493,22 @@ The script is in the [appendix](#appendix-play-with-noise).
 ## Appendix: play with noise
 
 Exploratory, written after the results. Save it outside the clone as
-`noisy_play.py`. Run it from the clone at `d7d3f68`, with the same three
-variables as above and `PYTHONPATH=$PWD/src:$PWD`:
+`noisy_play.py`. Run it from the clone at `d7d3f68`, in the same environment as
+above. Only `PYTHONPATH` changes:
 
 ```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src:$PWD
 python ../noisy_play.py ../copy-jobs copy-1:0             # without noise
 python ../noisy_play.py ../copy-jobs copy-1:0.1           # with this much noise
+python ../noisy_play.py ../copy-jobs scripted:0.1         # the scripted player
 python ../noisy_play.py ../copy-jobs copy-1:own           # as PPO starts from it
 python ../noisy_play.py ../copy-jobs copy-1:fresh         # as fresh-1 ends
 python ../noisy_play.py ../copy-jobs fresh-1@983040:own   # as fresh-1 ends
 ```
 
 It needs the policies of the runs, which are not in git. One call takes about
-two minutes.
+two minutes. The play during training is `episode_rally_returns_a` in
+`train/metrics/monitor/` of each run.
 
 ```python
 import sys
@@ -502,14 +552,20 @@ class Paid(PaddleTennisEnv):
         return result
 
 
-policy, published = load(name)
+if name == "scripted":
+    command = PaddleTennisEnv.scripted_player
+    score = kit.records.read_json_object(jobs / name / "score.json")
+    published = score["scores"]["0"]["episodes"]
+else:
+    policy, published = load(name)
+    command = kit.Watched(policy).command
 if noise == "own":
     std = own_noise(policy)
 elif noise[0].isdigit():
     std = np.full(3, float(noise))
 else:
     std = own_noise(load(f"{noise}-{name.split('@')[0][-1]}@{LAST}")[0])
-watched, rallies, reward = kit.Watched(policy), [], []
+rallies, reward = [], []
 task = kit.get_protocol(kit.PROTOCOL).env_kwargs
 shaping = {"reach_mode": "approach", "reach_shaping": 0.25, "contact_shaping": 0.25}
 with Paid(**{**task, **shaping}) as env:
@@ -517,7 +573,7 @@ with Paid(**{**task, **shaping}) as env:
         rng = np.random.default_rng([seed, 1])
 
         def act(observation, rng=rng):
-            return np.clip(watched.command(observation) + std * rng.normal(size=3), -1, 1)
+            return np.clip(command(observation) + std * rng.normal(size=3), -1, 1)
 
         env.paid = 0.0
         points, _ = kit.run_episode(env, act, seed, first_server="ab"[index % 2])

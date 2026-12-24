@@ -126,6 +126,7 @@ def test_the_evaluation_seeds_of_the_paddle_studies_stay_reserved():
         (63_000_000, 1, 0, 240),  # docs/paddle_receiving.md
         (64_000_000, 6, 1_000_000, 100),  # the reach reward to the pass marks
         (83_000_000, 1, 0, 100),  # docs/paddle_limit_runs.md
+        (88_000_000, 1, 0, 50),  # docs/paddle_copy_start.md
     ):
         for low in (first + step * number for number in range(blocks)):
             assert (low, low + episodes - 1) in ledger

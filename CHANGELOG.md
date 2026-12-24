@@ -75,9 +75,10 @@ policies. Rebuild normalization statistics on the new task.
 - **A study can start PPO from a copy of the scripted player.**
   [`docs/paddle_copy_start.md`](docs/paddle_copy_start.md) is the first one.
   No tested setup keeps enough of the copied skill, so none is adopted.
-  `studies/_copy.py` makes the copies by imitation. The kit makes and scores such a job once, pins its files for the
-  runs that start from it, and can average a score over several checkpoints.
-  New evidence also has the explained variance and the training reward.
+  `studies/_copy.py` makes the copies by imitation. The kit makes and scores
+  such a job once, pins its files for the runs that start from it, and can
+  average a score over several checkpoints. New evidence also has the explained
+  variance and the training reward.
 - **Run records name the CPU threads.** `config.json` and
   `run_record.json` have a `cpu_threads` block: the number torch used,
   `OMP_NUM_THREADS` and `MKL_NUM_THREADS`. Two threads instead of one

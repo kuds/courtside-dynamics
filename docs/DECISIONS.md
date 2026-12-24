@@ -101,15 +101,25 @@ were needed. Freezing the input scaling on top is not shown to help.
 
 - **The noise setting depends on the start.** After a copy, noise drawn at
   every step beats the held noise of `paddle-ppo/1` in eight of eight pairs.
-  From scratch it looks worse: one of eight runs makes second hits, against
-  six of six with `paddle-ppo/1`. That second comparison was not planned.
+  From scratch it looks worse: one of eight runs makes second hits on at least
+  10% of the points it receives, against six of six with `paddle-ppo/1`. The
+  study had no rule for this second comparison, because the six runs have other
+  seeds and other scored episodes.
 - **Score a policy with its training noise too when it gets worse.** With the
   noise that PPO starts with, the copies make 0.98 rally returns instead of
-  4.39. All 16 runs learned to play better with noise, and 14 of them play
-  worse without it. A rising training reward says nothing about play without
-  noise.
-- **The next thing to test is less noise.** These runs start at 0.37 and end
-  near 0.3. Whether less noise keeps the skill is not tested.
+  4.39. The 16 final policies of `fresh` and `frozen` all beat their copy when
+  both play with the run's noise. Without noise 14 of them are below their
+  copy. So a run can beat its copy at what PPO trains and still lose at what
+  the study scores.
+- **The cause of the loss is not known.** Most of it comes in the first 122,880
+  steps, when the play with noise has hardly improved. After that both get
+  better together.
+- **Two things to test next: less noise, and the first updates.** These runs
+  start at a noise of 0.37 and end near 0.3. The copies lose 0.7 rally returns
+  at 0.10 and 1.8 at 0.20. `paddle-ppo/1` never lets the noise go below 0.2, so
+  such a test must lower both `log_std_init` and `action_noise_floor`. It should
+  score earlier policies too. The value network is untrained at the start, and
+  the size of the updates is untested as well.
 
 ### Replace the task by `paddle-tennis-ground/3` with a forward limit · Implemented 2026-12-23
 
