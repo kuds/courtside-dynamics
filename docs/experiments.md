@@ -77,10 +77,11 @@ verifies and its policies still score.
 
 The number matters because it can change a run. Two PaddleTennis PPO
 runs with the same seed and one thread logged the same values. With two
-threads the values differed from the first policy update on, at first in
-about the eighth digit. The effect on final scores was not measured. So
-compare runs only at the same number of threads. `train()` records the
-number and refuses nothing.
+threads the values differed from the first policy update on. With the
+study setup `paddle-ppo/1` the difference was already in the third to
+fifth digit. The effect on final scores was not measured. So compare
+runs only at the same number of threads. `train()` records the number
+and refuses nothing.
 
 ### Closing a killed run
 
@@ -91,15 +92,19 @@ directory is still there, close it with
 
 ```bash
 python -m courtside_dynamics.experiments.seal <run_dir>
+# Only if the first refuses because a file changed in the last 15 minutes,
+# and you know that the process is gone:
 python -m courtside_dynamics.experiments.seal --dead <run_dir>
 ```
 
 The command marks the run as `crashed` in `run_record.json`, with a
 `stop_reason` that names the command, and then writes the manifest. It
 changes and deletes nothing else. `finished_at` is the time of the last
-write to the run. The number of steps trained stays `null`, because only
-the dead process knew it. The snapshots, the best model and the periodic
-checkpoints can then be loaded and scored like those of any other run.
+write to the run, or of the copy, if the copy did not keep file times.
+The number of steps trained stays `null`, because only the dead process
+knew it. The snapshots, the best model and the periodic checkpoints can
+then be loaded and scored like those of any other run. The command needs
+the `train` extra.
 
 It refuses, and writes nothing, when
 
@@ -107,11 +112,16 @@ It refuses, and writes nothing, when
   mirror that `sync_dir` keeps has one. Its files can be scored as they
   are, unless the process died while it was copying. Then close the local
   directory and copy it again with `sync_run_dir`;
+- the run was sealed before and its files have changed since. That is how
+  an unfinished or damaged copy looks. Copy it again from the original;
 - a process on this machine has a file of the run open for writing. This
   check works on Linux only. Stop that process first;
 - a file of the run changed in the last 15 minutes. Pass `--dead` if you
   know that the process is gone. Think of other machines too: the
   command cannot see a process there.
+
+If the command itself is stopped halfway, for example by a full disk, run
+it again. It then only adds the manifest.
 
 A process that dies while it writes a snapshot leaves one of two things.
 Neither is ever scored:
@@ -120,8 +130,12 @@ Neither is ever scored:
   out of the manifest and named in the output. `verify` calls the
   directory incomplete until you delete that file.
 - **A snapshot that `snapshots/index.json` does not name.** The record
-  lists it, and `verify` calls the directory not clean. `rescore` then
-  needs `--steps` with the steps of the good snapshots.
+  lists it, and `verify` calls the directory not clean.
+
+`rescore` refuses the whole run when one file in it is damaged, and names
+that file. `seal` warns about files that were cut short. Leave the damaged
+file out: `--steps` takes the steps of the good snapshots and checkpoints,
+and `--which` the kinds to score, for example `--which best,snapshots`.
 
 ### Reading training reports
 

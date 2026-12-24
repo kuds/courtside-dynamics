@@ -13,7 +13,11 @@ closing code would have written: ``run_record.json`` with status
 ``"crashed"``, then the manifest. It changes and deletes nothing else.
 
 It refuses a run that ended by itself, and one that already has a
-manifest. It also refuses a run that may still be alive:
+manifest. A call that was stopped between its two files can be repeated.
+A copy of a sealed run can look the same, so the record holds a digest
+of the files (``sealed_files_sha256``), and a folder whose files no
+longer match it is refused. It also refuses a run that may still be
+alive:
 
 - **A process on this machine has a file of the run open for writing.**
   A training run keeps its logs open from start to end. This is only
@@ -29,7 +33,12 @@ or a file that ``snapshots/index.json`` does not name. The first kind is
 left out of the manifest. The second is listed in the run record as
 damage. No reader accepts either of them.
 
-Exit status: 0 sealed; 1 refused, and nothing was written.
+It needs the ``train`` extra, because it looks files up with the
+trainer's own code.
+
+Exit status: 0 sealed; 1 refused or not finished. A refused run is
+unchanged. One that was not finished (a full disk, for example) can be
+sealed with the same command again, and the message says so.
 """
 
 from __future__ import annotations
@@ -50,10 +59,12 @@ from courtside_dynamics.experiments.records import (
     SYNC_MANIFEST_NAME,
     _checkpoint_record,
     build_run_record,
+    canonical_sha256,
     is_temporary_path,
     read_json_object,
     record_warnings,
     run_files,
+    sha256_file,
     utc_now,
     write_run_record,
     write_sync_manifest,
@@ -82,16 +93,31 @@ def writers(run_dir: Path) -> list[int]:
     found = set()
     for process in Path("/proc").glob("[0-9]*"):
         try:
-            for name in os.listdir(process / "fd"):
+            descriptors = os.listdir(process / "fd")
+        except OSError:  # it ended meanwhile, or belongs to another user
+            continue
+        for name in descriptors:
+            try:
                 if not os.readlink(process / "fd" / name).startswith(prefix):
                     continue
                 info = (process / "fdinfo" / name).read_text()
-                flags = re.search(r"^flags:\s*([0-7]+)", info, re.MULTILINE)
-                if flags and int(flags[1], 8) & (os.O_WRONLY | os.O_RDWR):
-                    found.add(int(process.name))
-        except OSError:  # it ended meanwhile, or belongs to another user
-            continue
+            except OSError:  # this one was closed meanwhile; look at the rest
+                continue
+            flags = re.search(r"^flags:\s*([0-7]+)", info, re.MULTILINE)
+            if flags and int(flags[1], 8) & (os.O_WRONLY | os.O_RDWR):
+                found.add(int(process.name))
     return sorted(found)
+
+
+def _files_sha256(root: Path) -> str:
+    """One digest of all files but the record and temporary ones."""
+    return canonical_sha256(
+        {
+            name: sha256_file(root / name)
+            for name in run_files(root)
+            if name != RUN_RECORD_NAME and not is_temporary_path(name)
+        }
+    )
 
 
 def _closing_record(
@@ -168,35 +194,57 @@ def seal_killed_run(
             f"{root} already has a {SYNC_MANIFEST_NAME}. Check it with python -m "
             f"courtside_dynamics.experiments.verify"
         )
-    # An earlier call that was stopped between its two files has done
-    # the checks and written the record. Only the manifest is missing.
-    if not str(record["stop_reason"]).startswith(STOP_REASON):
-        if record["status"] != RUNNING:
+    sealed_before = str(record["stop_reason"]).startswith(STOP_REASON)
+    if record["status"] != RUNNING and not sealed_before:
+        raise ValueError(
+            f"{root} is not a killed run: its record says {record['status']!r}. "
+            f"If this is an unfinished copy, copy it again from the original"
+        )
+    pids = writers(root)
+    if pids:
+        raise ValueError(
+            f"{root} is still being written by process {', '.join(map(str, pids))}. "
+            f"Stop it first"
+        )
+    if sealed_before:
+        # An earlier call was stopped between its two files, or this is a
+        # copy that lacks the manifest. Only unchanged files may get one.
+        if record.get("sealed_files_sha256") != _files_sha256(root):
             raise ValueError(
-                f"{root} is not a killed run: its record says {record['status']!r}. "
-                f"If this is an unfinished copy, copy it again from the original"
+                f"{root} was sealed before, and its files have changed since. If "
+                f"this is an unfinished copy, copy it again from the original"
             )
-        pids = writers(root)
-        if pids:
+    else:
+        last_write, newest = max(
+            ((root / name).stat().st_mtime, name) for name in run_files(root)
+        )
+        now = time.time()
+        if now < last_write and not dead:
             raise ValueError(
-                f"{root} is still being written by process {', '.join(map(str, pids))}. "
-                f"Stop it first"
+                f"{root / newest} is dated in the future, so the run's last write "
+                f"is unknown. Pass --dead if you know that its process is gone"
             )
-        last_write = max((root / name).stat().st_mtime for name in run_files(root))
-        age = time.time() - last_write
-        if age < QUIET_SECONDS and not dead:
+        if now - last_write < QUIET_SECONDS and not dead:
             raise ValueError(
-                f"{root} changed {max(age, 0):.0f} seconds ago, so the run may still "
-                f"be alive. Wait until it has been quiet for {QUIET_SECONDS // 60} "
-                f"minutes, or pass --dead if you know that its process is gone"
+                f"{root} changed {now - last_write:.0f} seconds ago, so the run may "
+                f"still be alive. Wait until it has been quiet for "
+                f"{QUIET_SECONDS // 60} minutes, or pass --dead if you know that its "
+                f"process is gone"
             )
-        finished_at = datetime.fromtimestamp(last_write, UTC).isoformat(
+        finished_at = datetime.fromtimestamp(min(last_write, now), UTC).isoformat(
             timespec="seconds"
         )
         record = _closing_record(root, config, record, finished_at)
+        record["sealed_files_sha256"] = _files_sha256(root)
         write_run_record(root, record)
     half_written = [name for name in run_files(root) if is_temporary_path(name)]
-    write_sync_manifest(root, run_id=record["run_id"], leave_out=half_written)
+    try:
+        write_sync_manifest(root, run_id=record["run_id"], leave_out=half_written)
+    except OSError as error:
+        raise OSError(
+            f"{error}. The run is marked as crashed, but its {SYNC_MANIFEST_NAME} "
+            f"is still missing. Solve this, then run the same command again"
+        ) from error
     return record, half_written
 
 
@@ -213,9 +261,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
+        from courtside_dynamics.training.algos import checkpoint_zip_problem
+
         record, half_written = seal_killed_run(args.run_dir, dead=args.dead)
     except (OSError, ValueError) as error:
         print(f"seal: {error}", file=sys.stderr)
+        return 1
+    except ImportError as error:
+        print(
+            f"seal: {error}. Sealing needs the train extra: pip install -e '.[train]'",
+            file=sys.stderr,
+        )
         return 1
     steps = (record["snapshots"] or {}).get("timesteps") or []
     print(
@@ -225,6 +281,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     for warning in record_warnings(record):
         print(f"  WARNING: {warning}")
+    for path in sorted(args.run_dir.expanduser().glob("checkpoints/*.zip")):
+        problem = checkpoint_zip_problem(path, label=f"checkpoints/{path.name}")
+        if problem:
+            print(
+                f"  WARNING: {problem}. rescore refuses the run unless you pass "
+                f"--which best,snapshots"
+            )
     if half_written:
         print(
             "  half-written, not in the manifest (verify fails until you delete "

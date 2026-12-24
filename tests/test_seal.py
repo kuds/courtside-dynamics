@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -187,6 +188,42 @@ def test_a_run_that_a_process_still_writes_is_refused_even_with_dead(killed):
     with open(log):
         assert seal.writers(killed) == []
         seal_killed_run(killed)
+    # Finishing an interrupted seal makes the same check.
+    (killed / SYNC_MANIFEST_NAME).unlink()
+    with open(log, "a"), pytest.raises(ValueError, match="still being written"):
+        seal_killed_run(killed)
+
+
+@pytest.mark.skipif(not Path("/proc/self/fdinfo").is_dir(), reason="needs /proc")
+def test_a_descriptor_that_closes_during_the_check_hides_no_writer(killed, monkeypatch):
+    readlink = os.readlink
+
+    def closed(path):
+        target = readlink(path)
+        if not target.startswith(str(killed)):
+            raise FileNotFoundError(path)
+        return target
+
+    with open(killed / "metrics" / "progress.csv", "a"):
+        monkeypatch.setattr(seal.os, "readlink", closed)
+        assert seal.writers(killed) == [os.getpid()]
+
+
+def test_a_file_from_the_future_does_not_become_the_end_time(killed):
+    ahead = time.time() + 3 * 86_400
+    os.utime(killed / "metrics" / "progress.csv", (ahead, ahead))
+    with pytest.raises(ValueError, match="progress.csv is dated in the future"):
+        seal_killed_run(killed)
+    record, _ = seal_killed_run(killed, dead=True)
+    assert datetime.fromisoformat(record["finished_at"]) <= datetime.now(UTC)
+
+
+def test_without_the_train_extra_the_command_says_so(killed, monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "courtside_dynamics.training.algos", None)
+    before = _bytes(killed)
+    assert main([str(killed)]) == 1
+    assert "needs the train extra" in capsys.readouterr().err
+    assert _bytes(killed) == before
 
 
 def test_half_written_files_never_become_acceptable(killed, capsys):
@@ -212,6 +249,7 @@ def test_half_written_files_never_become_acceptable(killed, capsys):
     assert "WARNING: snapshots: index.json does not bind the snapshot at 200" in out
     assert "snapshot_800_steps.zip" in out
     assert f"until you delete them): snapshots/{temporary.name}" in out
+    assert "WARNING: checkpoints/rl_model_600_steps.zip is not a readable zip" in out
     for path, reason in (
         (temporary, "not bound by snapshots/index.json"),
         (_snapshot(killed, 800), "not bound by snapshots/index.json"),
@@ -238,18 +276,45 @@ def test_a_first_best_save_cut_short_is_marked_unbound(killed):
         resolve_best_checkpoint(killed)
 
 
-def test_a_seal_that_was_stopped_halfway_can_be_finished(killed, monkeypatch):
-    def stopped(*_args, **_kwargs):
-        raise KeyboardInterrupt
+def test_a_seal_that_was_stopped_halfway_can_be_finished(killed, monkeypatch, capsys):
+    def disk_full(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
 
     with monkeypatch.context() as patch:
-        patch.setattr(seal, "write_sync_manifest", stopped)
-        with pytest.raises(KeyboardInterrupt):
-            seal_killed_run(killed)
+        patch.setattr(seal, "write_sync_manifest", disk_full)
+        assert main([str(killed)]) == 1
+    assert "then run the same command again" in capsys.readouterr().err
     record = read_json_object(killed / RUN_RECORD_NAME)
     assert record["status"] == "crashed"
     assert seal_killed_run(killed)[0] == record
     assert verify_run_dir(killed).clean
+
+
+@pytest.mark.parametrize(
+    "damaged", ["snapshots/snapshot_200_steps.zip", "metrics/progress.csv"]
+)
+def test_a_damaged_copy_of_a_sealed_run_is_refused(killed, tmp_path, damaged):
+    """Without its manifest it looks like a seal that was stopped halfway."""
+    seal_killed_run(killed)
+    whole, copy = tmp_path / "whole", tmp_path / "copy"
+    for target in (whole, copy):
+        shutil.copytree(killed, target)
+        (target / SYNC_MANIFEST_NAME).unlink()
+    seal_killed_run(whole)
+    assert verify_run_dir(whole).clean
+    # Cut short, with its size as the only trace: the file time is kept.
+    path = copy / damaged
+    then = path.stat().st_mtime
+    os.truncate(path, 5)
+    os.utime(path, (then, then))
+    before = _bytes(copy)
+    with pytest.raises(ValueError, match="copy it again from the original"):
+        seal_killed_run(copy, dead=True)
+    path.unlink()
+    with pytest.raises(ValueError, match="copy it again from the original"):
+        seal_killed_run(copy, dead=True)
+    assert _bytes(copy).items() <= before.items()
+    assert not (copy / SYNC_MANIFEST_NAME).exists()
 
 
 def test_a_real_run_killed_inside_a_snapshot_write_is_sealed_and_scored(tmp_path):

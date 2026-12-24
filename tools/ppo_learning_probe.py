@@ -41,6 +41,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+# The package first: it pins MKL's CPU numerics, which must happen before
+# torch is loaded (courtside_dynamics.numerics).
+import courtside_dynamics  # noqa: F401
+
+# isort: split
 from stable_baselines3.common.callbacks import BaseCallback
 
 try:
