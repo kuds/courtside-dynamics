@@ -21,9 +21,7 @@ code of today:
   `DECISIONS.md`.
 
 The page of a run from before December 2026 does not always record the commit.
-Then the row names the run or the date instead. Four commits from July, `0d294f2`,
-`cdb17d4`, `1330509` and `3fd9fb3`, are older than the shallow clone in which
-this page was checked. Look for them in a full clone.
+Then the row names the run or the date instead.
 
 **When a study is closed, its code leaves `main`.** Its page and its evidence
 stay, and the page names the commit for its commands. Commit `dfe644a` has the
