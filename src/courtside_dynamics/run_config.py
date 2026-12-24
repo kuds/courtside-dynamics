@@ -1,6 +1,8 @@
 """TOML run-configuration files for :func:`recipes.build_train_config`.
 
-One file describes one experiment (docs/run_config_file_spec.md). Three
+One file describes one experiment (docs/run_config_file_spec.md). A file
+for one algorithm only says so in its first key, ``requires_algo = "PPO"``,
+and :func:`recipes.build_train_config` refuses it for any other. Three
 optional top-level tables:
 
 - ``[train]``: :class:`~courtside_dynamics.training.train.TrainConfig`
@@ -116,6 +118,8 @@ class RunFileConfig:
     #: The ``[train.algo.<family>]`` tables, parsed like ``train`` and
     #: keyed by family name (``"SAC"``, ``"PPO"``).
     train_algo: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: The only algorithm the file may be used with. ``None`` allows any.
+    requires_algo: str | None = None
 
 
 def _convert_none_sentinels(value: Any) -> Any:
@@ -689,11 +693,21 @@ def load_run_config(path: str | Path) -> RunFileConfig:
         # class) and chain the original for the parse position.
         raise ValueError(f"{resolved}: invalid TOML: {error}") from error
 
-    unknown_tables = sorted(set(raw) - set(_ALLOWED_TABLES))
+    requires_algo = raw.get("requires_algo")
+    if requires_algo is not None:
+        from courtside_dynamics.training.algos import ALGOS
+
+        if str(requires_algo).upper() not in ALGOS:
+            raise ValueError(
+                f"{resolved}: requires_algo must be one of {sorted(ALGOS)}, "
+                f"got {requires_algo!r}"
+            )
+    unknown_tables = sorted(set(raw) - {*_ALLOWED_TABLES, "requires_algo"})
     if unknown_tables:
         raise ValueError(
             f"{resolved}: unknown table(s) {unknown_tables}; a run config "
-            f"may only contain {list(_ALLOWED_TABLES)}"
+            f"may only contain {list(_ALLOWED_TABLES)} and the key "
+            f"'requires_algo'"
         )
     for name in _ALLOWED_TABLES:
         if name in raw and not isinstance(raw[name], dict):
@@ -723,6 +737,7 @@ def load_run_config(path: str | Path) -> RunFileConfig:
         eval_env=eval_env,
         raw=raw,
         train_algo=train_algo,
+        requires_algo=requires_algo,
     )
 
 

@@ -1532,8 +1532,11 @@ RECIPES: dict[str, Recipe] = {
                     "train_freq": (64, "step"),
                 },
             },
-            # The PPO starting profile (PPO plan Step 3). Not yet
-            # probed. One rollout is 8 x 1,024 = 8,192 env steps
+            # The PPO starting profile (PPO plan Step 3). On
+            # paddle-tennis-ground/2 it reached fewer serves than the
+            # settings that run_configs/paddle_tennis_ppo.toml builds
+            # on (docs/paddle_reach_reward.md). Start PPO from that file.
+            # One rollout is 8 x 1,024 = 8,192 env steps
             # (16,384 at 16 workers): an evaluation every 4 rollouts,
             # so the degenerate guard's 6 evaluations cannot stop the
             # run before 23 updates, and patience 20 not before 159.
@@ -2270,6 +2273,8 @@ def build_train_config(
         else replaces); its ``[env]`` table reaches both the training
         and evaluation environments below the recipe's evaluation
         overrides; its ``[eval_env]`` table wins last for evaluation.
+        Its ``requires_algo`` key, if it has one, must name the run's
+        algorithm.
         Always explicit -- nothing is auto-discovered -- and the parsed
         file (path, sha256, content) rides on the returned config so
         the training artifacts can record and copy it. Supplying a file
@@ -2331,6 +2336,14 @@ def build_train_config(
         from courtside_dynamics.run_config import load_run_config
 
         file_config = load_run_config(config_file)
+        needed = file_config.requires_algo
+        if needed and needed.upper() != resolved_algo.upper():
+            raise ValueError(
+                f"{file_config.path} requires {needed}, but this run uses "
+                f"{resolved_algo}{'' if algo else ', the default of ' + env_name}. "
+                f"A file cannot choose the algorithm: pass algo={needed!r} "
+                f"to build_train_config"
+            )
 
     cfg_kwargs: dict[str, Any] = {
         "env_fn": make_env_fn(

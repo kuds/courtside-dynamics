@@ -212,6 +212,8 @@ the package (`courtside_dynamics/run_configs/`, see its README): discover them
 with `run_config.available_run_configs()` and copy one for editing with
 `run_config.copy_starter_config(env_name, dest_dir)` — so Colab's
 pip-installed sessions can bootstrap a config without cloning the repo.
+For PPO on PaddleTennis, use `paddle_tennis_ppo.toml` in the same folder with
+`algo="PPO"`.
 
 ### Notebooks
 
@@ -549,12 +551,13 @@ courtside-dynamics/
 │   ├── training/                # SAC/PPO training, artifacts, and promotion
 │   ├── experiments/             # Run records, sync manifests, verification, run index,
 │   │                            #   snapshots, eval protocols, re-scoring harness, select, probe
-│   ├── run_configs/             # Packaged starter TOMLs, one per recipe
+│   ├── run_configs/             # Packaged starter TOMLs, one per recipe, and the PPO setup
 │   ├── digests.py               # Golden env-stream digests (the refactor gate)
 │   ├── recipes.py               # Curated environment/training presets
 │   ├── run_config.py            # TOML run-config loading, merge, provenance
 │   ├── notebook_utils.py        # Colab setup, plots, replay, and audits
 │   └── scripted_policies.py     # Deterministic validation oracles
+├── studies/                     # Open training studies and the kit that runs them
 ├── tools/                       # Calibration sweeps, packaging checks, refactor gates
 ├── notebooks/
 └── tests/                       # golden/: the recorded digests and snapshot

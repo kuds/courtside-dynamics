@@ -12,6 +12,16 @@ statistics with their producing revision. Follow the
 [spin migration](docs/paddle_tennis_world_spin.md) before transferring
 policies. Rebuild normalization statistics on the new task.
 
+- **One PPO setup and one kit for PaddleTennis studies.**
+  `run_configs/paddle_tennis_ppo.toml`, named `paddle-ppo/1`, has the
+  settings of the constant-rate runs in
+  [the forward-limit study](docs/paddle_limit_runs.md), for 983,040 steps.
+  Its new key `requires_algo = "PPO"` makes any other algorithm an error. Run
+  configuration files without the key work as before. The recipe still trains
+  SAC by default. `studies/_kit.py` runs, scores and reports a study, and
+  `studies/limit_runs.py` gives the published report of the forward-limit
+  study. The kit refuses a run that does not use one CPU thread.
+  [How to add a study](docs/experiments.md#adding-a-paddletennis-study).
 - **BallBounce.** Match the pre-impact and release samples and check
   drops at the final pose. Seed 3 no longer earns a bounce bonus on
   a downward rebound.

@@ -166,7 +166,7 @@ ignore_missing_imports = true
 check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
-files = ["src/courtside_dynamics", "tools"]
+files = ["src/courtside_dynamics", "tools", "studies"]
 
 [[tool.mypy.overrides]]
 # glfw >= 2.10.1 ships a stub written with PEP 695 `type` aliases,

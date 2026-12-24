@@ -554,6 +554,115 @@ The same witness under `--protocol paddle-npoint@v5` scores the bare
 task. The lever "audit mode" (a reward term logged but not paid)
 arrives with the levers (design L6).
 
+## Adding a PaddleTennis study
+
+[`studies/_kit.py`](../studies/_kit.py) trains, scores and reports PPO runs.
+A study file only names its arms, its seeds and its rule. Every arm starts
+from the setup `paddle-ppo/1`, which is the file
+[`paddle_tennis_ppo.toml`](../src/courtside_dynamics/run_configs/paddle_tennis_ppo.toml).
+The kit needs a clone of the repository, because the installed package does
+not have `studies/`.
+
+1. **Write the plan** in `docs/paddle_start_noise.md`: the question, the arms,
+   the seeds, the budget and the rule for the verdict. Add its row to
+   `docs/README.md`.
+2. **Reserve the evaluation seeds.** Add a constant and a row for a new block
+   to [`seed_ledger.py`](../src/courtside_dynamics/seed_ledger.py), as
+   `LIMIT_RUNS` has. Pick training seeds that no other study used.
+3. **Write the study** as `studies/start_noise.py`:
+
+```python
+"""PPO that starts with more exploration noise.
+
+The plan, its decision rule and the results are in docs/paddle_start_noise.md.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+
+from courtside_dynamics.seed_ledger import START_NOISE
+from courtside_dynamics.training import TrainConfig
+from studies import _kit as kit
+
+
+def loud(base: TrainConfig) -> TrainConfig:
+    policy = {**base.model_kwargs["policy_kwargs"], "log_std_init": -0.5}
+    return dataclasses.replace(
+        base, model_kwargs={**base.model_kwargs, "policy_kwargs": policy}
+    )
+
+
+STUDY = kit.Study(
+    name="start_noise",
+    page=kit.DOCS / "paddle_start_noise.md",
+    evidence=kit.DOCS / "paddle_start_noise.json",
+    schema="paddle-start-noise/1",
+    arms={"base": kit.Arm(), "loud": kit.Arm(loud)},
+    seeds={"1": 15_021_000, "2": 15_022_000, "3": 15_023_000},
+    score_seeds=START_NOISE,
+)
+COLUMNS = [
+    ("First hit, receiving", "receiving_k1", ".1%"),
+    ("First shot in", "receiving_landed", ".1%"),
+    ("Shots landed per episode", "returns", ".2f"),
+    ("Real noise", "noise", ".2f"),
+]
+
+
+def report(results: kit.Results) -> list[str]:
+    better = kit.pair_rule(results, "returns", kit.FIRST, enough=3)
+    return [
+        *kit.seed_table(results, "base", COLUMNS, updates=True),
+        *kit.seed_table(results, "loud", COLUMNS, updates=True),
+        *kit.average_table(results, COLUMNS),
+        f"More shots landed, by the rule: **{better}**",
+    ]
+
+
+if __name__ == "__main__":
+    kit.main(STUDY, report)
+```
+
+4. **Test and commit.** `pytest tests/test_studies.py` finds the new file by
+   itself. Commit the plan and the code before the first run.
+5. **Run every job** from a clean clone, one CPU thread each:
+
+```bash
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONPATH=$PWD/src
+python -m studies.start_noise run DIR base-1
+python -m studies.start_noise report DIR --write docs/paddle_start_noise.json
+```
+
+6. **Publish.** Copy the printed tables and the verdict to the page. The test
+   compares them with the evidence file. When the question is answered, delete
+   the study's code and keep the page and the evidence.
+
+`run` refuses to start when torch uses more than one CPU thread, when code is
+not committed, when the setup no longer gives `paddle-ppo/1`, or when no
+policy would be saved at a scored step. Two threads give other results than
+one, from the first policy update on. If a job dies while it trains, delete
+its folder and run it again. If it dies while it scores, run it again as it is.
+
+**Compare the numbers of studies and protocols only on the same seeds.** A
+study plays the episodes of `paddle-npoint@v5` and counts them the same way,
+but on seeds of its own.
+
+The evidence has one row per scored policy:
+
+| Field | What it holds |
+|---|---|
+| `returns`, `rally_returns` | Shots landed per episode, and those after the first of a point |
+| `receiving`, `serving` | Points in that role. Then the points with a hit, with a first shot over the net, with one that landed in, and with a second hit |
+| `balls`, `swings` | Balls the policy had to play, and those at which the paddle moved forward at 0.5 m/s or more |
+| `top_speed`, `command` | For each of these balls: the paddle's top forward speed in m/s, and the mean forward command before it is clipped to -1 and 1 |
+| `hit_speed`, `depth` | For the first shot of each receiving point: the paddle's forward speed at the hit, and how many metres past the net it landed, in or out |
+
+Three numbers are the 10%, 50% and 90% points. The scripted player has only
+the first two rows of this table. Each trained job also has its setup,
+protocol, seed, library versions, number of CPU threads and the sha256 of its
+policies.
+
 ## On Colab
 
 ```python
