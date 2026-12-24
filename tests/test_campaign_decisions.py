@@ -375,6 +375,9 @@ def test_episode_details_must_support_the_aggregate(damage):
     elif damage == "points":
         episode["points"] = []
     else:
+        # The decision ignores a missing value, so check what the record says.
+        endings = [point["termination"] for point in episode["points"][-2:]]
+        assert endings == ["second_bounce", "none"]
         episode["points"][-1]["termination"] = "nonfinite_state"
     result = campaign_decisions(probes, run_record=_record())
     assert result["verdict"] == "REVIEW"

@@ -66,8 +66,10 @@ closing evaluations and fresh scoring are additional. Recorded cost
 was 10,296.499 job seconds, about 2.86 job hours. Concurrent jobs
 overlapped. The protected holdout remains sealed. No extension ran.
 
-The code of this study is no longer in `main`. For the commands below, check
-out commit `a614266`.
+The code of this study is no longer in `main`. For the evidence test below,
+check out commit `a614266`. The audit of `paddle-phase5.zip` needs commit
+`9233972`, because it compares the code with the plan. It also needs the
+Python, glibc and library versions in the plan.
 
 The [frozen plan](paddle_serve_evidence/plan.json) and
 [verified report](paddle_serve_evidence/report.json) link to the four

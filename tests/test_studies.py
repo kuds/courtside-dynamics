@@ -353,7 +353,7 @@ def test_a_job_from_training_to_its_score(tmp_path, monkeypatch, study):
     policy = CheckpointPolicy(records.resolve_checkpoint(final), TrialEnv, algo="PPO")
     assert saved["scores"]["384"] == kit.score(policy, study.score_seeds)
     for seen in np.random.default_rng(0).normal(size=(5, 48)):
-        assert kit.Watched(policy)(seen) == pytest.approx(policy(seen), abs=1e-5)
+        np.testing.assert_array_equal(kit.Watched(policy)(seen), policy(seen))
 
     # Scoring was killed. Only the study that trained this folder may go on.
     (folder / "score.json").unlink()
@@ -444,11 +444,12 @@ def test_the_log_gives_the_real_noise_and_each_thirds_updates(tmp_path):
         "time/total_timesteps,train/action_std,train/std,"
         "train/approx_kl,train/clip_fraction\n"
         "100,,,,\n200,0.9,9,0.1,0.2\n300,0.5,9,0.3,0.4\n400,0.2,9,0.5,0.6\n"
+        "500,0.2,9,0.7,0.8\n"
     )
     config = SimpleNamespace(log_dir=tmp_path, action_noise_floor=0.2)
-    assert kit.logged(config, (250, 400)) == {
-        "noise": {"250": 0.5, "400": 0.2, "first_at_floor": 400},
-        "updates": {"approx_kl": [0.1, 0.3, 0.5], "clip_fraction": [0.2, 0.4, 0.6]},
+    assert kit.logged(config, (250, 300, 500)) == {
+        "noise": {"250": 0.5, "300": 0.5, "500": 0.2, "first_at_floor": 400},
+        "updates": {"approx_kl": [0.2, 0.5, 0.7], "clip_fraction": [0.3, 0.6, 0.8]},
     }
 
 

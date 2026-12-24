@@ -62,5 +62,10 @@ All three jobs completed without failed attempts or unsafe endings.
 Recorded time totaled 1.345 job hours including the benchmark and fresh
 scoring. The two pilots overlapped. See the [evidence and replay
 instructions](paddle_pilot_evidence/README.md) for the frozen settings,
-per-job timing, manifests and point records. The code of this study is no
-longer in `main`. For the commands there, check out commit `a614266`.
+per-job timing, manifests and point records.
+
+The code of this study is no longer in `main`, so the commands in those
+instructions need an old commit. For the evidence test, check out `a614266`.
+The audit of `pilot.zip` needs `cdb9eda`, because it compares the code with the
+plan. It also needs the Python, glibc and library versions in the
+[plan](paddle_pilot_evidence/plan.json).

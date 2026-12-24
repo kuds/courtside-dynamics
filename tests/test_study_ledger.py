@@ -102,6 +102,8 @@ def test_each_page_says_how_to_repeat_its_runs(study):
 def test_closed_studies_do_not_change():
     """The code that counted these tables is gone, so nothing else guards them.
 
+    Each evidence file needs a line. That includes the forward-limit study:
+    tests/test_studies.py counts its page, but reads only part of its evidence.
     If you correct a page, replace its line (``sha256sum``, in docs/), and
     check in the diff that no result moved.
     """
@@ -109,8 +111,14 @@ def test_closed_studies_do_not_change():
     for line in (DOCS / "closed_studies.sha256").read_text().splitlines():
         digest, name = line.split("  ")
         frozen[name] = digest
-    for study in PAGES.keys() - {"limit"}:  # tests/test_studies.py counts that one
-        assert {PAGES[study], f"paddle_{study}_evidence.json"} <= frozen.keys()
+    needed = {
+        path.relative_to(DOCS).as_posix()
+        for path in DOCS.glob("paddle_*_evidence/**/*")
+        if path.is_file() and path.name != ".gitattributes"
+    }
+    needed |= {f"paddle_{study}_evidence.json" for study in PAGES}
+    needed |= {PAGES[study] for study in PAGES.keys() - {"limit"}}
+    assert needed | {"paddle_reward_report.json"} <= frozen.keys()
     assert {
         name: hashlib.sha256((DOCS / name).read_bytes()).hexdigest() for name in frozen
     } == frozen

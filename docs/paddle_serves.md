@@ -58,8 +58,10 @@ extra seed, automatic promotion or change to the Phase 4 verdict.
 
 ## Run and audit
 
-The code of this study is no longer in `main`. For the commands below, check
-out commit `a614266`.
+The code of this study is no longer in `main`. To start a new study with the
+commands below, check out commit `a614266`. To audit the original one, use
+commit `9233972`, which produced it. No other version of the code passes the
+check against its plan.
 
 Use the training dependencies on a clean revision with the registered
 CPU settings. Start a new study once. Archive the printed digest and

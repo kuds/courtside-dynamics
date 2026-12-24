@@ -342,6 +342,9 @@ one paired run, less than the difference between two runs of the same code.
      whether the drill goes, whether the old rule that lets volleys count goes,
      and whether to replace three `np.hypot` calls. The last one makes the
      digests equal on Ubuntu 26.04 too. None of the three was rehearsed.
+   - Added after change 2: whether the command-limit cost of PPO goes
+     (`action_bound_cost` and `action_bound_ramp_steps`). Only a deleted tool
+     set it, no weight passed its test, and the golden recipe file names it.
 
 **Left over from the overnight report.**
 
