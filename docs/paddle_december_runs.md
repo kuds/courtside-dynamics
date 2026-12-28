@@ -7,6 +7,8 @@ change.
 This page and the two files below hold what is needed to train them again from
 this repository.** The command-limit cost study also needs two policies of the
 long runs. They are not in git, so use the owner's copies or train them first.
+The [copy study](paddle_copy_start.md) of 24 December is not in this ledger. Its
+page has the commands, and its evidence file has the seeds, versions and hashes.
 
 - [`paddle_december_runs.jsonl`](paddle_december_runs.jsonl) has one line per
   run.

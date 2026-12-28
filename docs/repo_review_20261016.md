@@ -1,5 +1,20 @@
 # Repository review: bugs, cleanup and consolidation (2026-10-16)
 
+> **The batches in section 8 are closed as a plan (2026-12-24).** The text below
+> is as written. The
+> [closing entry](DECISIONS.md#close-the-plans-of-october-2026)
+> covers all October plans.
+>
+> - **State of the 98 findings on 2026-11-27:** 12 fixed, 4 partly fixed, 82
+>   open. [Appendix A](repo_review_20261127.md#appendix-a-status-of-the-2026-10-16-findings-at-head)
+>   of the November review lists each one. `79abd1a` and `d59fd8d` fixed more in
+>   December. Nobody has counted again.
+> - **Batch B** is done, except that the test of the scripted humanoid player
+>   still wants exactly 129 steps. MuJoCo stays below 3.16 because that player
+>   misses its target there.
+> - **The humanoid archive** that this review suggests is off. The owner keeps
+>   that environment.
+
 Kind: **Review snapshot**, pinned to `main`@`b9585e2` (2026-10-05) and
 conducted 2026-10-16.
 

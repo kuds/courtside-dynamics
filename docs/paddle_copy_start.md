@@ -229,7 +229,8 @@ python -m studies.copy_start report ../copy-jobs --write  # after the last job
 ## Results
 
 Run on 2026-12-24 at commit `d7d3f68`. All 41 jobs finished in about 6 hours,
-with no crash or rerun. Each policy played 50 episodes.
+with no crash or rerun. Each policy played 50 episodes. These scores are in
+[`paddle_copy_evidence.json`](paddle_copy_evidence.json).
 
 | Arm | Pairs that keep the skill | Verdict | Pairs above their copy | Above its copy | Average change from the copy | Pairs whose training reward rose |
 |---|---|---|---|---|---|---|

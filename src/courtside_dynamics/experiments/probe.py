@@ -25,9 +25,6 @@ unregistered protocol from ``--protocol``; its fingerprint is printed
 with the metrics, so a probe result names exactly what it measured. A
 protocol that scores on a run's own seed block needs ``--seed-start``
 unless the model sits in a run directory.
-
-The lever "audit mode" (a reward term logged, not paid) arrives with
-the levers (design L6); a probe scores the task env as it is.
 """
 
 from __future__ import annotations

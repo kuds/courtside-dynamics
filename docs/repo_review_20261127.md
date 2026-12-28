@@ -3,6 +3,12 @@
 Kind: **Review snapshot**, pinned to `main`@`8df9277` (the merge of
 PR #81, "week-1 foundations", 2026-10-18) and conducted 2026-11-27.
 
+**Update, 2026-12-24.** Most next steps in section 10 come from the October
+plans, which are closed. The
+[closing entry](DECISIONS.md#close-the-plans-of-october-2026) says what is still
+open. The humanoid environment stays, so do not follow the passages in sections
+2, 6.1 and 10.3 that archive it (step M8).
+
 ## Method
 
 - **Scoped reviewers.** Each scope read its code and docs and

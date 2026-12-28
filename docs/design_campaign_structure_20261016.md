@@ -1,6 +1,25 @@
 # Campaign structure: tasks, levers, instruments and experiments (2026-10-16)
 
-Kind: **Adopted design — week 1 in progress (2026-10-16).** A design study of how an environment that needs many experiments should be organized. It had three inputs:
+> **Closed on 2026-12-24.** This plan is no longer a list of work. The text
+> below the table is as written in October. The
+> [closing entry](DECISIONS.md#close-the-plans-of-october-2026)
+> says where each open point is tracked. New studies follow
+> [`experiments.md`](experiments.md#adding-a-paddletennis-study).
+
+| Step | State, checked against the code on 2026-12-24 |
+|---|---|
+| L0 | Done (`4eb86cb`) |
+| L1 | Done (`d273409`, `4445669`) |
+| L2 | Done (`0be8d77`), except the audit mode |
+| L3 | Done (`09779fa`). Nothing records that the August runs were scored again, and the current task refuses their policies |
+| L4 | Replaced: a commit has each old task, so no code turns old settings into new ones |
+| L5 | Replaced by [`studies/_kit.py`](../studies/_kit.py) (`668f744`). An experiment file cannot hold a changed class or function, and three of the eight December studies needed one |
+| L6 | Dropped, with the audit mode of L2 |
+| L7 | Not started. Other code was deleted instead: that of the finished studies (`dbdb243`) and of WallBall (`cac9967`). Hold shaping, crossing shaping, the drill, demonstration SAC, the temperature skip and their tools are still in the code. **Open:** change 5 in the [December review](repo_review_20261223.md#7-recommended-order) covers all of these but the temperature skip, and it is not decided |
+| L8 | Dropped. Evaluation runs in parallel instead (`c58126e`) |
+| L9 | Replaced by one page per study, [`README.md`](README.md) and [`DECISIONS.md`](DECISIONS.md) |
+
+Kind: **Closed design** (adopted 2026-10-16). A design study of how an environment that needs many experiments should be organized. It had three inputs:
 - an archaeology of every lever in the WallBall and PaddleTennis campaigns, taken from git, docs and the Drive `configs/` folder;
 - a prototype that moved contact, reach and hold shaping out of `PaddleTennisEnv` with bit-identical streams;
 - a prior-art survey covering Isaac Lab/mjlab manager-based envs, Hydra, RL Zoo and others.

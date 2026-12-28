@@ -1,5 +1,23 @@
 # Repository review and baseline-rally plan — 2026-10-05
 
+> **The plan in this review is closed (2026-12-24).** The text below is as
+> written. The
+> [closing entry](DECISIONS.md#close-the-plans-of-october-2026)
+> covers all October plans.
+>
+> - **4.1, instruments:** done the same day (`fa90657`, `125c4ed`, `05f5233`).
+> - **4.2, a view without the labels:** this pilot never ran. The spin was
+>   corrected later (`bfe0a25`), and the nearest test is the
+>   [plain-view study](paddle_plain_view.md). The labels stay.
+> - **4.3, cheaper runs:** training (`dd3c00e`) and evaluation (`c58126e`) can
+>   use parallel processes.
+> - **4.4, a ball machine:** not built. Whether the drill option stays is open
+>   (change 5 in the [December review](repo_review_20261223.md#7-recommended-order)).
+> - **4.5, play from the baseline:** only the room behind it exists. Paddles can
+>   go back to 7.5 m since `501ec13`.
+> - **4.6, process:** replaced by the [study kit](experiments.md#adding-a-paddletennis-study).
+> - **7.1, archive the humanoid code:** off. The owner keeps that environment.
+
 Kind: **Review snapshot**, pinned to `main`@`08b86c2` (2026-09-27),
 conducted 2026-10-05. Scope: the whole repository, with the PaddleTennis
 campaign and the next milestone in front: **a paddle that rallies from

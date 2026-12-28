@@ -1,8 +1,29 @@
 # Making PPO a first-class algorithm (2026-10-16)
 
+> **Done, and closed on 2026-12-24.** All 15 steps were built: Step 0
+> (`4eb86cb`), 1 (`6c6521d`), 2 (`55ad948`), 3 to 5 (`4c49cef`), 6 to 9 and 13
+> (`dd3c00e`), 10 to 12 and 14 (`5bc652d`), with fixes in `09f202a`. The part of
+> Step 6 for stage changes left with WallBall (`cac9967`). The
+> [closing entry](DECISIONS.md#close-the-plans-of-october-2026)
+> covers all October plans. What the paragraph below calls open:
+>
+> - **The learning probe** runs weekly in CI (`df47f24`).
+> - **The PaddleTennis profile** failed its test. In the
+>   [pilot](paddle_pilot_results.md) the two policies hit 9 of 105 and 23 of 101
+>   balls they received. Studies now use `paddle-ppo/1`
+>   ([`paddle_tennis_ppo.toml`](../src/courtside_dynamics/run_configs/paddle_tennis_ppo.toml)).
+> - **The WallBall profile** left with WallBall (`cac9967`), and so did the
+>   gate that `reset_log_std_on_advance` was meant for.
+> - **The critic warm-up** (`critic_warmup_rollouts`) is still open. The first
+>   study of step M13 of the [ladder design](design_env_ladder_and_structure_20261016.md)
+>   ran without it ([copy study](paddle_copy_start.md)).
+> - **The humanoid profile** and its subprocess workers were never tested. That
+>   waits until the humanoid environment is needed. Its notebook was pinned
+>   (`6bfee45`).
+
 Status (2026-10-17): **Steps 0–14 implemented** on `claude/week1-foundations` (Step 0 as the recipe snapshot plus the trainer digest; see `DECISIONS.md`, "PPO is first-class" and the entries before it). Open: the section 4 "Build" items beyond Step 9 (`reset_log_std_on_advance`, `critic_warmup_rollouts`); scheduling the learning probe (nightly or workflow_dispatch); probing the WallBall, PaddleTennis and humanoid profiles, including the learning rate against `target_kl` on the gSDE profiles (PaddleTennis, the humanoid stages), whose first quick tests ended every update inside its first epoch, so their `n_epochs` (10 and 5) never acted (the summary's epochs-per-update flag now reports it); moving the humanoid profile to 8 subprocess workers × n_steps 512 (`vec_env="subproc"`; needs a probe); and bumping the humanoid notebook's `REPO_REF` to the merged SHA, a merge prerequisite for this branch: until then its default `AUTO_ADVANCE = True` refuses the pinned package (`b9585e2` predates `WarmStartConfig.reset_log_std`) before any stage trains.
 
-Kind: **Adopted plan — implemented on the week-1 branch (2026-10-17).** The 2026-10-16 PPO audit at `main`@`b9585e2` ran three passes:
+Kind: **Implemented plan** (2026-10-17). The 2026-10-16 PPO audit at `main`@`b9585e2` ran three passes:
 - a static pass over every algorithm-dependent path;
 - an empirical pass that ran PPO end to end through `train()` on five recipes, including a learning smoke test on BallBalance;
 - a pass on test coverage and the gaps.

@@ -86,16 +86,17 @@ below are an instance of one of these.
 
 ## PaddleTennis — the rally campaign
 
-### Adopt no setup for PPO from a copied player yet · Tested 2026-12-24
+### Adopt no setup for PPO from a copied player yet
 
-**Decision.** No setup is adopted for training on from a copy of the scripted
-player. `paddle-ppo/1` stays the setup for training from scratch.
-
-**Evidence.** [Eight pairs](paddle_copy_start.md#results), with a rule fixed
-before the first run. The copies make 4.39 rally returns per episode.
-`paddle-ppo/1` erases the skill in all eight. With `use_sde` false PPO keeps
-3.53 on average, but only three pairs stay within 0.5 of their copy, and seven
-were needed. Freezing the input scaling on top is not shown to help.
+Can PPO train on from a copy of the scripted player without losing its rallies,
+and what does it need for that? The copies make 4.39 rally returns per episode:
+shots that land after the first one of a point. The rule was fixed before the
+first run. A setup had to end no more than 0.5 below its copy in at least seven
+of eight pairs, and none did. `paddle-ppo/1` erases the skill in all eight. With
+`use_sde` false (the arm `fresh`) PPO keeps 3.53 on average, but only three
+pairs stay within 0.5. Freezing the input scaling on top (`frozen`) is not shown
+to help. See the [copy study](paddle_copy_start.md#results), 32 PPO runs of
+983,040 steps at commit `d7d3f68`.
 
 **What to know when working on it**
 
@@ -120,6 +121,47 @@ were needed. Freezing the input scaling on top is not shown to help.
   such a test must lower both `log_std_init` and `action_noise_floor`. It should
   score earlier policies too. The value network is untrained at the start, and
   the size of the updates is untested as well.
+
+**Status** — Complete on eight pairs. No setup is adopted for training on from a
+copy. `paddle-ppo/1` stays the setup for training from scratch.
+
+### Stop PPO runs from scratch at 983,040 steps
+
+Are more steps worth it if the learning rate falls to 0 after 983,040 steps?
+Six runs of 3,006,464 steps did not show it. They landed more shots than runs
+with a constant rate, 2.75 against 2.36 per episode, and more in five of six
+pairs. But only three of the six seeds landed more than they had at 983,040
+steps, and the rule needed five. Runs from scratch now stop there, and
+`paddle-ppo/1` has that budget. See the
+[late-fall study](paddle_late_fall.md), run at commit `16e376c`.
+
+**Status** — Complete on six seeds. The budget is in
+[`paddle_tennis_ppo.toml`](../src/courtside_dynamics/run_configs/paddle_tennis_ppo.toml).
+
+### Keep the labels "serve" and "return" in the observation
+
+PPO lands far fewer returned balls than serves. Do the ten observation values
+that tell the two kinds apart get in its way? At 1,966,080 steps, the point
+fixed for the verdict, runs without them landed more returned balls in four of
+six pairs, and the rule needed five. On average it was 0.93 per episode against
+1.26 with the labels, and two seeds landed no shot at all. See the
+[plain-view study](paddle_plain_view.md), six runs at commit `f142b50`.
+
+**Status** — Complete on six seeds. The observation stays as it is.
+
+### Keep PPO's learning rate constant
+
+With the forward limit, does PPO make second hits reliably from scratch, and
+does a falling learning rate help? A second hit means that the policy touches
+the ball again in the same point. With a constant rate all six seeds made one
+on at least 10% of the points they received (15% to 48%), so it counts as
+reliable. With a rate that falls from the start four of six did, and the rule
+needed five. PPO still rallies very little: 0.47 rally returns per episode
+against 4.45 for the scripted player. See the
+[forward-limit study](paddle_limit_runs.md), 12 runs of 3,006,464 steps at
+commit `eb0d433`.
+
+**Status** — Complete on six seeds. `paddle-ppo/1` uses the constant rate.
 
 ### Replace the task by `paddle-tennis-ground/3` with a forward limit · Implemented 2026-12-23
 
@@ -154,9 +196,9 @@ interval 0.93 to 1.03). The mark is 0.9.
 drill libraries of `paddle-tennis-ground/2` and of the three trials are
 refused. `paddle-npoint@v5` and `paddle-shaped@v5` replace the v4 protocols.
 The code of the closed studies is no longer in `main`. Their published tables
-can be recounted at commit `dfe644a`. Commit `a614266` has the old task. It is
-the one for the tag `paddle-tennis-ground-2-final`, which was not on GitHub yet
-when this was written. Commit `3adaa85` has the trial controls.
+can be recounted at commit `dfe644a`. Commit `a614266` has the old task and is
+part of `main`, so it needs no tag. Older pages call it
+`paddle-tennis-ground-2-final`. Commit `3adaa85` has the trial controls.
 
 **What stays.** The observation has the same 48 values, names and units, so
 its version stays `paddle-world-spin/2`. The
@@ -182,6 +224,68 @@ three BallBalance trainer jobs match `3adaa85`.
 - With `volley_rule="legal"`, the scripted opponent now uses the longer
   court. In the trials it still aimed for the old one. That is the only
   measured difference from the trial with the limit.
+
+### Do not use a cost on commands beyond their limits
+
+Two of the six long runs never learned to swing at the balls they receive, and
+in at least one of them the forward command was far beyond its limits. Does a
+cost on such commands free them? Both policies trained on for 983,040 steps,
+three times with each of three weights and three times without the cost. A run
+counted as freed if it landed its first shot on at least 20% of the points it
+received, and a weight had to free both policies in two of three runs. The
+largest weight, 0.1, freed one policy in three of three runs and the other in
+one of three. Without the cost none of six runs was freed. So the six runs from
+scratch that a pass allowed were not started, and the paddle's speed control
+came next. See the [bound-cost study](paddle_bound_cost.md), 24 runs at commit
+`673ef00`.
+
+**Status** — Complete. `action_bound_cost` stays off by default. Whether its
+code goes is open: it is part of change 5 in the
+[December review](repo_review_20261223.md#8-decisions-for-the-owner).
+
+### Do not expect rallies from a longer budget alone
+
+Do the slow seeds catch up with three times the steps? Three of six seeds made
+second hits on at least 10% of the points they received, against one of six at
+983,040 steps, and the rule needed five. Rally returns stayed at 0.05 per
+episode, against 3.91 for the scripted player, and two seeds never learned to
+swing when receiving. See the [long runs](paddle_long_runs.md), six runs of
+3,006,464 steps at commit `b7ba000`. With the forward limit of the next version
+the same test passed (see "Keep PPO's learning rate constant" above).
+
+**Status** — Complete on six seeds. The noise floor of 0.2 that these runs used
+is part of `paddle-ppo/1`.
+
+### Leave the pay for crossing the net and quieter noise off
+
+PPO hit most shots out or short. Does pay for getting the ball over the net, or
+less exploration noise, land more first shots? No: against the control, the
+share of points on which the first shot landed in changed by -10.2 percentage
+points with the pay, -9.4 with quieter noise and -15.5 with both, on average
+over three seeds. Runs with the same settings differed so much that even a large
+gain could have been missed. The best run used neither option. See the
+[shot study](paddle_shot_reward.md), 12 runs of 983,040 steps at commit
+`7b028c9`.
+
+**Status** — Complete on three seeds. `crossing_shaping` stays off by default.
+Whether its code goes is open: it is part of change 5 in the
+[December review](repo_review_20261223.md#8-decisions-for-the-owner).
+
+### Pay PPO for closing in on the ball
+
+The recipe pays the paddle once, for being near the spot where the ball
+bounces. Does pay for every step closer to the ball teach PPO to hit more
+serves? With tuned PPO settings the policy hit the ball on 57.5, 26.5 and 89.0
+percentage points more of the points it received, 57.7 on average, and the rule
+was met. With the recipe's own PPO settings the average gain was 12.5 points
+and one seed got worse, so the rule was not met. Reaching the ball improved,
+playing it did not: no run made rally returns. See the
+[reach study](paddle_reach_reward.md), 12 runs of 983,040 steps at commit
+`08f9f3c`.
+
+**Status** — Complete on three seeds. `reach_mode="approach"` and the tuned
+settings are in `paddle-ppo/1`. The recipe and the environment still default to
+`"bounce"`.
 
 ### Test paddle withdrawal after receiving contact
 
@@ -984,6 +1088,53 @@ exactly one return. It is not one bug — it is the confluence of rules 2, 3, an
 ---
 
 ## Training harness & instrumentation
+
+### Close the plans of October 2026
+
+**Decision.** The plans of October 2026 are no longer lists of work: the
+[ladder design](design_env_ladder_and_structure_20261016.md) (steps M0 to M13,
+spikes S1 to S4), the [campaign design](design_campaign_structure_20261016.md)
+(L0 to L9), the [PPO plan](design_ppo_first_class_20261016.md) (Steps 0 to 14)
+and the next steps in the reviews of [5 October](repo_review_20261005.md) and
+[16 October](repo_review_20261016.md). A note at the top of each page has the
+status of every step, checked against the code and the commits.
+
+**Built.** M0 to M3, L0 to L3 and all 15 steps of the PPO plan. Their entries
+are below in this section, except M0 (`0ffc0df`), which has none. One part of
+M10 came later: the task and the probe scene draw their serves with the same
+code (`4f347f6`).
+
+**Replaced by something smaller**
+
+| Planned | In its place |
+|---|---|
+| Every old version of a task stays registered (M6, L4) | `main` has one version, and a commit has each old one. `task_identity.py` refuses a policy of another version |
+| Experiment files in TOML, a registry of training aids, computed verdicts and a status page (M7, L5, L9) | [`studies/_kit.py`](../studies/_kit.py), one page per study, [`docs/README.md`](README.md) and this file |
+| Small test tasks for both algorithms (M4) | One PPO learning check on BallBalance, weekly in CI (`df47f24`) |
+| One large new PaddleTennis version (M12) | `paddle-tennis-ground/2` corrected the spin (`bfe0a25`). `paddle-tennis-ground/3` corrected the bounce and added room and the forward limit (`501ec13`) |
+| A run without the values that label a ball | The [plain-view study](paddle_plain_view.md). The labels stay |
+| A PPO reference of 10 million steps, and new scores for the August policies | The December studies have their own reference runs on the current task, which refuses the August policies. Nothing records that the planned runs happened |
+
+**Dropped.** Splitting up `step()` (M11), the rest of M10, the hook for training
+aids with its "audit mode" (L6) and choosing policies only after the run (L8).
+M8 is off, and so is every other proposal to archive or delete the humanoid
+code, in these pages or later ones: the owner keeps the humanoid environment and
+refactors it when it is needed.
+
+**Still open, and where it is tracked**
+
+| What | Where |
+|---|---|
+| PPO that starts from a copy of the scripted player, with a warm-up for its critic (M13, part of M9) | The first study is done, and no setup is adopted. [Its entry](#adopt-no-setup-for-ppo-from-a-copied-player-yet) says what to test next. The warm-up is not built, and the study did not test it |
+| Deleting hold shaping, crossing shaping, demonstration SAC and other options that no recipe uses (L7) | Change 5 in the [December review](repo_review_20261223.md#8-decisions-for-the-owner). Not decided |
+| GPU speed test S1, then S2 to S4 and the robot rungs H0 to H4 | The entry on [spike S1](#humanoid-tennis-environment) and the table of spikes in [`docs/README.md`](README.md#spikes). S1 has never run on an L4. S2 to S4 and H0 to H4 are in sections 5 and 3 of the ladder design |
+| The paddle rungs after rallies, P2 to P6 | Section 3 of the ladder design. No code exists |
+| Observations read by name instead of by number (M5) | The ladder design. Only together with the next change of the observation |
+| Time-outs in PaddleTennis | This entry. The observation contains the time left, as if time were part of the task, but learning also counts on play going on after a time-out. Nobody has measured how much this shifts what the policy learns. A time-out also takes back pay that was advanced and not yet earned. That was decided on 2026-10-05 and stays. Its expected bias was put at about 1.7e-4 per step ("Truncation clawback is kept" above) |
+| Golden digests on Colab | "CI pins its runner OS" below. They were never recorded |
+| The 98 findings of 16 October | [Appendix A](repo_review_20261127.md#appendix-a-status-of-the-2026-10-16-findings-at-head) of the November review has the state of 2026-11-27: 82 open. `79abd1a` and `d59fd8d` fixed more in December. Nobody has counted again |
+
+**Status** — Closed 2026-12-24.
 
 ### Record evaluations at the measured step · Implemented
 
@@ -3144,8 +3295,8 @@ leaves four things open, and the notebook settles them as follows.
   verdict. Results go to the Drive root's
   `diagnostics/s1_gpu_throughput/` and are rewritten whole after every
   section; the notebook refuses a folder inside `training_runs/`.
-- **Pins.** `REPO_REF` is `b9585e2`: the G1 assets, the court and
-  `robot_models` are unchanged since then. The GPU stack is pinned to
+- **Pins.** `REPO_REF` was `b9585e2` and is `95fb930` since `6bfee45`. The
+  GPU stack is pinned to
   `jax[cuda12]==0.11.2`, `mujoco==3.15.0`, `mujoco-mjx==3.15.0`,
   `warp-lang==1.18.0`, `playground==0.2.0` and `brax==0.14.2`, and the
   optional stack to `mjlab==1.6.0`.
@@ -3216,12 +3367,17 @@ humanoid notebook's Stage-1 preflight.
   a declared task change, not hygiene. The review (§2.1) advised against a
   global cap. On this evidence it costs the paddle work nothing, and
   3.15.0 ships wheels for cp310–cp315.
-- **Lift when** the humanoid code is archived (design M8), or the env
-  refreshes the racket body's bounds itself and the oracle is
-  recalibrated on them. The golden digests (M1) then prove the paddle
-  streams unchanged under the new MuJoCo. Notebooks pinned to
-  `REPO_REF` = `b9585e2` still resolve 3.16 until that pin moves past
-  this change.
+- **Lift when** the scripted player of humanoid Stage 1 (the oracle above)
+  is recalibrated on the new bounds and the golden digests are checked and
+  recorded again. The other way, archiving the humanoid code (design M8), is
+  off since 2026-12-24, because the owner keeps that environment.
+  - The player misses on 3.17 too, after 138 steps
+    ([November review](repo_review_20261127.md), section 9). Its test wants
+    exactly 129 steps, so lifting the cap alone brings the failure back.
+  - On 3.17 only the humanoid digest moved, and on 4.0.1 all 22 did (sections
+    5 and 9). Those checks and the equal PaddleTennis digests above are older
+    than `paddle-tennis-ground/3`, which changed the physics step. Run them
+    again before you lift the cap.
 
 ### Update `geom_rbound`/AABB when resizing a MuJoCo geom at runtime — *implemented (0.16.0)*
 The stringbed enlargement for "early contact forgiveness" writes `geom_size` and
